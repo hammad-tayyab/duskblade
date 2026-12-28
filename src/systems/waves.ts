@@ -211,8 +211,14 @@ function buildWaveQueue(
       if (stage === 1) {
         archetypeId = i === basicCount - 1 ? 'stray_dog' : 'villager';
       } else {
-        const slot = (i + (wave === 2 ? 1 : 0)) % 4;
-        archetypeId = slot === 1 ? 'stray_dog' : slot === 3 ? 'thrower' : 'villager';
+        // Halve rock-thrower frequency: 1 in 8 basic spawns (12.5%) vs previous 1 in 4 (25%)
+        const slot = (i + (wave === 2 ? 4 : 0)) % 8;
+        archetypeId =
+          slot === 1 || slot === 5
+            ? 'stray_dog'
+            : slot === 3
+              ? 'thrower'
+              : 'villager';
       }
       queue.push({ archetypeId, tier: 'basic' });
     }

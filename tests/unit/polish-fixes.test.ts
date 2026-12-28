@@ -199,4 +199,26 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
       }
     }
   });
+
+  it('spawns rock-throwers at half frequency (1 in 8 basic Urban enemies)', () => {
+    const data = loadGameData();
+    const manager = new WaveManager({
+      spawnPoints: [[0, -24], [24, 0], [0, 24], [-24, 0]],
+      spawnIntervalSeconds: 0.01,
+      minSpawnDistance: 16,
+      wave2DelayAfterClearSeconds: data.stages.wave2DelayAfterClearSeconds,
+      wave2ForcedStartSeconds: data.stages.wave2ForcedStartSeconds,
+      difficulty: data.stages.difficulty,
+      burstWaveSpawn: true,
+    });
+    // Stage 10 Urban: total 24 enemies (4 elites, 20 basic -> 10 basic per wave)
+    manager.startStage(10, 'urban');
+    const allSpawned = manager.update(40, { x: 0, y: 0, z: 0 }).spawned;
+    const basicCount = allSpawned.filter((s) => s.tier === 'basic').length;
+    const throwerCount = allSpawned.filter((s) => s.archetypeId === 'thrower').length;
+    expect(basicCount).toBe(20);
+    // Previously 25% (~5 throwers); now 12.5% (2–3 throwers)
+    expect(throwerCount).toBeLessThanOrEqual(3);
+    expect(throwerCount).toBeGreaterThanOrEqual(1);
+  });
 });
