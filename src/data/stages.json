@@ -33,9 +33,11 @@
     "minDistance": 0.8
   },
   "combat": {
-    "playerHitInvulnerabilitySeconds": 0.35,
+    "playerHitInvulnerabilitySeconds": 0.55,
     "hitFlashSeconds": 0.12,
-    "villagerRespawnDelaySeconds": 2.0
+    "villagerRespawnDelaySeconds": 2.5,
+    "spawnIntervalSeconds": 2.8,
+    "minSpawnDistance": 14.0
   },
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,

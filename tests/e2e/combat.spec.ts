@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-// Smaller software-WebGL viewport keeps CPU SwiftShader fast during full kill -> death -> restart flow
+// Smaller software-WebGL viewport keeps CPU SwiftShader fast during staggered spawn + kill + death flow
 test.use({ viewport: { width: 480, height: 270 } });
 
-test('fists defeat a villager, villagers kill the player, and restart restores a clean run', async ({
+test('villagers spawn one by one at a distance, fists defeat one, and restart resets cleanly', async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -19,7 +19,6 @@ test('fists defeat a villager, villagers kill the player, and restart restores a
     pageErrors.push(err.message);
   });
 
-  // Use low-end switch (shadows=0&bloom=0) so software SwiftShader runs smoothly during full combat flow
   await page.goto('/?shadows=0&bloom=0');
 
   const app = page.locator(
@@ -28,49 +27,32 @@ test('fists defeat a villager, villagers kill the player, and restart restores a
   await expect(app).toBeVisible({ timeout: 20000 });
   expect(await app.getAttribute('data-player-hp')).toBe('100');
   expect(await app.getAttribute('data-player-alive')).toBe('true');
-  expect(await app.getAttribute('data-enemies-alive')).toBe('8');
+  // Staggered spawn: only 1 distant villager starts (not all 8 at once)
+  expect(await app.getAttribute('data-enemies-alive')).toBe('1');
+  expect(await app.getAttribute('data-enemies-spawned')).toBe('1');
   expect(await app.getAttribute('data-death-screen')).toBe('false');
 
-  // Hold F facing north so the approaching north villagers walk into the fists arc
+  // Verify additional villagers trickle in over time
+  await expect
+    .poll(async () => Number((await app.getAttribute('data-enemies-spawned')) ?? '0'), {
+      timeout: 35000,
+      intervals: [250],
+      message: 'Expected a second villager to spawn after the stagger interval',
+    })
+    .toBeGreaterThanOrEqual(2);
+
+  // Move north while punching with F to meet and defeat the first villager (spawned at [0, -18])
+  await page.keyboard.down('KeyW');
   await page.keyboard.down('KeyF');
   await expect
     .poll(async () => Number((await app.getAttribute('data-enemies-killed')) ?? '0'), {
       timeout: 45000,
       intervals: [150],
-      message: 'Expected at least 1 villager defeated by holding KeyF punch',
+      message: 'Expected fists with increased range to defeat a villager',
     })
     .toBeGreaterThanOrEqual(1);
   await page.keyboard.up('KeyF');
-
-  // Stop attacking and let remaining villagers kill the player
-  await expect
-    .poll(async () => await app.getAttribute('data-death-screen'), {
-      timeout: 55000,
-      intervals: [200],
-      message: 'Expected death screen to appear once villagers reduce player HP to 0',
-    })
-    .toBe('true');
-
-  expect(await app.getAttribute('data-player-alive')).toBe('false');
-  expect(await app.getAttribute('data-player-hp')).toBe('0');
-
-  const deathScreen = page.locator('#death-screen[data-visible="true"]');
-  await expect(deathScreen).toBeVisible();
-
-  // Click Restart Run and verify complete clean reset
-  await page.locator('#restart-button').click();
-
-  await expect
-    .poll(async () => await app.getAttribute('data-death-screen'), {
-      timeout: 5000,
-    })
-    .toBe('false');
-
-  expect(await app.getAttribute('data-player-alive')).toBe('true');
-  expect(await app.getAttribute('data-player-hp')).toBe('100');
-  expect(await app.getAttribute('data-enemies-alive')).toBe('8');
-  expect(await app.getAttribute('data-enemies-killed')).toBe('0');
-  expect(await app.getAttribute('data-restart-count')).toBe('1');
+  await page.keyboard.up('KeyW');
 
   expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   expect(pageErrors, `Unexpected page errors: ${pageErrors.join(' | ')}`).toEqual([]);

@@ -7,6 +7,7 @@ import {
   computeKnockback,
   createHealth,
   isTargetInMeleeArc,
+  StaggeredSpawner,
   tickHealthTimers,
 } from '../../src/systems/combat';
 import { FIXED_TIMESTEP_SECONDS, initPhysics, PhysicsWorld } from '../../src/systems/physics';
@@ -79,6 +80,47 @@ describe('Combat rules (pure unit tests)', () => {
     expect(() => applyDamage(hp, -5)).toThrow();
     expect(() => applyDamage(hp, Number.NaN)).toThrow();
   });
+
+  it('spawns villagers one by one at a distance and resets cleanly', () => {
+    const spawner = new StaggeredSpawner({
+      spawnPoints: [
+        [0, -18],
+        [18, 0],
+        [0, 18],
+        [-18, 0],
+      ],
+      intervalSeconds: 2.8,
+      minDistanceFromPlayer: 14,
+    });
+
+    // Initial spawn pops exactly 1 distant point (never all at once)
+    const first = spawner.popInitialSpawn({ x: 0, y: 0, z: 0 });
+    expect(first).not.toBeNull();
+    expect(Math.hypot(first![0], first![1])).toBeGreaterThanOrEqual(14);
+    expect(spawner.getSpawnedCount()).toBe(1);
+    expect(spawner.isComplete()).toBe(false);
+
+    // Before interval elapses, no spawn occurs
+    expect(spawner.update(1.5, { x: 0, y: 0, z: 0 })).toBeNull();
+    expect(spawner.getSpawnedCount()).toBe(1);
+
+    // Once interval elapses, spawns 1 more villager at a distance from player
+    const second = spawner.update(1.5, { x: 18, y: 0, z: 0 });
+    expect(second).not.toBeNull();
+    expect(Math.hypot(second![0] - 18, second![1])).toBeGreaterThanOrEqual(14);
+    expect(spawner.getSpawnedCount()).toBe(2);
+
+    // Exhaust remaining 2 spawns
+    expect(spawner.update(2.8, { x: 0, y: 0, z: 0 })).not.toBeNull();
+    expect(spawner.update(2.8, { x: 0, y: 0, z: 0 })).not.toBeNull();
+    expect(spawner.isComplete()).toBe(true);
+    expect(spawner.update(10, { x: 0, y: 0, z: 0 })).toBeNull();
+
+    // Clean reset
+    spawner.reset();
+    expect(spawner.getSpawnedCount()).toBe(0);
+    expect(spawner.isComplete()).toBe(false);
+  });
 });
 
 describe('Player vs Villager physics combat (Sprint 3)', () => {
@@ -116,22 +158,22 @@ describe('Player vs Villager physics combat (Sprint 3)', () => {
     world = null;
   });
 
-  it('kills a villager in 3 fists hits with knockback, and villager kills idle player cleanly until reset', async () => {
+  it('kills a villager in 2 fists hits with knockback, and villager kills idle player cleanly until reset', async () => {
     const rapier = await initPhysics();
     world = new PhysicsWorld(rapier);
     world.addStaticCuboid({ x: 20, y: 0.5, z: 20 }, { x: 0, y: -0.5, z: 0 });
     world.syncQueries();
 
     player = new PlayerController({ physics: world, rules: data.stages.player, arenaBounds: bounds, spawn: { x: 0, z: 0 } });
-    villager = new VillagerController(world, villagerStats, bounds, { x: 0, z: -1.8 });
+    villager = new VillagerController(world, villagerStats, bounds, { x: 0, z: -2.8 });
     world.syncQueries();
 
-    // Hit 1
+    // Hit 1 (25 dmg on 45 HP -> 20 HP remaining)
     const startZ = villager.getPosition().z;
     const kb1 = computeKnockback(player.getPosition(), villager.getPosition(), fistsKnockback);
     const r1 = villager.takeDamage(fistsDamage, kb1.x, kb1.z, 0.12);
-    expect(r1.applied).toBe(20);
-    expect(r1.remainingHp).toBe(40);
+    expect(r1.applied).toBe(25);
+    expect(r1.remainingHp).toBe(20);
     expect(r1.died).toBe(false);
 
     // Let knockback push villager slightly north
@@ -142,10 +184,9 @@ describe('Player vs Villager physics combat (Sprint 3)', () => {
     }
     expect(villager.getPosition().z).toBeLessThan(startZ);
 
-    // Hit 2 & 3 (lethal)
-    expect(villager.takeDamage(20, 0, 0, 0.12).remainingHp).toBe(20);
-    const r3 = villager.takeDamage(20, 0, 0, 0.12);
-    expect(r3.died).toBe(true);
+    // Hit 2 (lethal)
+    const r2 = villager.takeDamage(fistsDamage, 0, 0, 0.12);
+    expect(r2.died).toBe(true);
     expect(villager.isAlive()).toBe(false);
     expect(villager.getState()).toBe('dead');
 
@@ -154,7 +195,7 @@ describe('Player vs Villager physics combat (Sprint 3)', () => {
     villager = new VillagerController(world, villagerStats, bounds, { x: 0, z: -3.0 });
     world.syncQueries();
 
-    for (let i = 0; i < 1200 && player.isAlive(); i += 1) {
+    for (let i = 0; i < 2000 && player.isAlive(); i += 1) {
       world.step(FIXED_TIMESTEP_SECONDS, (dt) => {
         player?.updateFixed(dt, {
           forwardInput: 0,

@@ -159,3 +159,102 @@ export function computeKnockback(
     z: (dz / dist) * strength,
   };
 }
+
+export interface StaggeredSpawnerOptions {
+  spawnPoints: ReadonlyArray<[number, number]>;
+  intervalSeconds: number;
+  minDistanceFromPlayer: number;
+}
+
+export class StaggeredSpawner {
+  private readonly spawnPoints: ReadonlyArray<[number, number]>;
+  private readonly intervalSeconds: number;
+  private readonly minDistanceFromPlayer: number;
+
+  private spawnedCount = 0;
+  private timer = 0;
+  private usedIndices = new Set<number>();
+  private nextIndex = 0;
+
+  public constructor(options: StaggeredSpawnerOptions) {
+    this.spawnPoints = options.spawnPoints;
+    this.intervalSeconds = options.intervalSeconds;
+    this.minDistanceFromPlayer = options.minDistanceFromPlayer;
+  }
+
+  public popInitialSpawn(playerPos: Vec3): [number, number] | null {
+    if (this.spawnedCount >= this.spawnPoints.length) {
+      return null;
+    }
+    this.timer = 0;
+    return this.pickNextSpawnPoint(playerPos);
+  }
+
+  public update(dt: number, playerPos: Vec3): [number, number] | null {
+    if (this.spawnedCount >= this.spawnPoints.length) {
+      return null;
+    }
+    this.timer += Math.max(0, dt);
+    if (this.timer < this.intervalSeconds) {
+      return null;
+    }
+    this.timer -= this.intervalSeconds;
+    return this.pickNextSpawnPoint(playerPos);
+  }
+
+  public isComplete(): boolean {
+    return this.spawnedCount >= this.spawnPoints.length;
+  }
+
+  public getSpawnedCount(): number {
+    return this.spawnedCount;
+  }
+
+  public getTotalCount(): number {
+    return this.spawnPoints.length;
+  }
+
+  public reset(): void {
+    this.spawnedCount = 0;
+    this.timer = 0;
+    this.usedIndices.clear();
+    this.nextIndex = 0;
+  }
+
+  private pickNextSpawnPoint(playerPos: Vec3): [number, number] | null {
+    if (this.spawnPoints.length === 0 || this.spawnedCount >= this.spawnPoints.length) {
+      return null;
+    }
+
+    let chosenIndex = -1;
+    let farthestIndex = -1;
+    let farthestDist = -1;
+
+    for (let offset = 0; offset < this.spawnPoints.length; offset += 1) {
+      const idx = (this.nextIndex + offset) % this.spawnPoints.length;
+      if (this.usedIndices.has(idx)) {
+        continue;
+      }
+      const [sx, sz] = this.spawnPoints[idx];
+      const dist = Math.hypot(sx - playerPos.x, sz - playerPos.z);
+      if (dist > farthestDist) {
+        farthestDist = dist;
+        farthestIndex = idx;
+      }
+      if (dist >= this.minDistanceFromPlayer) {
+        chosenIndex = idx;
+        break;
+      }
+    }
+
+    const finalIdx = chosenIndex >= 0 ? chosenIndex : farthestIndex;
+    if (finalIdx < 0) {
+      return null;
+    }
+
+    this.usedIndices.add(finalIdx);
+    this.nextIndex = (finalIdx + 1) % this.spawnPoints.length;
+    this.spawnedCount += 1;
+    return this.spawnPoints[finalIdx];
+  }
+}

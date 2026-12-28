@@ -149,6 +149,8 @@ export interface CombatRules {
   playerHitInvulnerabilitySeconds: number;
   hitFlashSeconds: number;
   villagerRespawnDelaySeconds: number;
+  spawnIntervalSeconds: number;
+  minSpawnDistance: number;
 }
 
 export interface DifficultyRules {
@@ -410,6 +412,16 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     stages.combat.villagerRespawnDelaySeconds,
     'INVALID_COMBAT_RULE',
     'combat.villagerRespawnDelaySeconds',
+  );
+  assertPositiveFinite(
+    stages.combat.spawnIntervalSeconds,
+    'INVALID_COMBAT_RULE',
+    'combat.spawnIntervalSeconds',
+  );
+  assertPositiveFinite(
+    stages.combat.minSpawnDistance,
+    'INVALID_COMBAT_RULE',
+    'combat.minSpawnDistance',
   );
   const villager = enemies.maps.urban.basic.find((e) => e.id === 'villager');
   if (

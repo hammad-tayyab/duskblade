@@ -182,3 +182,76 @@ export class DamageNumberOverlay {
     this.layer.remove();
   }
 }
+
+export class PunchArcEffect {
+  public readonly mesh: THREE.Mesh;
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly material: THREE.MeshBasicMaterial;
+  private age = 0;
+  private readonly life = 0.18;
+  private targetScale = 1;
+  private active = false;
+
+  public constructor(arcDeg = 135) {
+    const halfArcRad = ((arcDeg / 2) * Math.PI) / 180;
+    this.geometry = new THREE.RingGeometry(0.68, 1.0, 20, 1, -halfArcRad, halfArcRad * 2);
+    // Align ring center arc to point along local +Z when rotated flat onto XZ plane
+    this.geometry.rotateX(-Math.PI / 2);
+    this.geometry.rotateY(Math.PI / 2);
+
+    this.material = new THREE.MeshBasicMaterial({
+      color: 0xffe4a8,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh.name = 'punch-arc-fx';
+    this.mesh.visible = false;
+  }
+
+  public trigger(
+    origin: Vec3,
+    dirX: number,
+    dirZ: number,
+    range: number,
+    hand: 'left' | 'right',
+  ): void {
+    this.age = 0;
+    this.active = true;
+    this.targetScale = range * 0.72;
+    this.mesh.position.set(origin.x, origin.y + 1.05, origin.z);
+    this.mesh.rotation.set(0, Math.atan2(dirX, dirZ) + (hand === 'left' ? 0.08 : -0.08), 0);
+    this.mesh.scale.setScalar(this.targetScale * 0.45);
+    this.material.opacity = 0.55;
+    this.mesh.visible = true;
+  }
+
+  public update(deltaSeconds: number): void {
+    if (!this.active) {
+      return;
+    }
+    this.age += deltaSeconds;
+    if (this.age >= this.life) {
+      this.active = false;
+      this.mesh.visible = false;
+      return;
+    }
+    const t = this.age / this.life;
+    const easeOut = 1 - (1 - t) * (1 - t);
+    this.mesh.scale.setScalar(this.targetScale * (0.45 + easeOut * 0.55));
+    this.material.opacity = 0.55 * (1 - t);
+  }
+
+  public clear(): void {
+    this.active = false;
+    this.mesh.visible = false;
+  }
+
+  public dispose(): void {
+    this.clear();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}

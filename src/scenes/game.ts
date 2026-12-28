@@ -15,12 +15,12 @@ import {
 } from '../entities/enemy';
 import { PlayerController, PlayerVisual } from '../entities/player';
 import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
-import { DamageNumberOverlay, HitParticlePool } from '../render/combat-fx';
+import { DamageNumberOverlay, HitParticlePool, PunchArcEffect } from '../render/combat-fx';
 import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
-import { computeKnockback, isTargetInMeleeArc } from '../systems/combat';
+import { computeKnockback, isTargetInMeleeArc, StaggeredSpawner } from '../systems/combat';
 import { OrbitCameraRig } from '../systems/camera';
 import { DesktopInput } from '../systems/input';
 import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
@@ -66,9 +66,11 @@ export class GameScene {
   private hpTextEl: HTMLSpanElement | null = null;
   private deathOverlay: DeathOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
+  private punchArc: PunchArcEffect | null = null;
   private damageNumbers: DamageNumberOverlay | null = null;
   private villagerAssets: VillagerSharedAssets | null = null;
   private villagers: ActiveVillager[] = [];
+  private spawner: StaggeredSpawner | null = null;
   private arenaBounds: ArenaBounds | null = null;
   private villagerSpawns: Array<[number, number]> = [];
   private villagerStats: VillagerStats | null = null;
@@ -263,8 +265,16 @@ export class GameScene {
     this.hitParticles = new HitParticlePool();
     scene.add(this.hitParticles.group);
 
+    this.punchArc = new PunchArcEffect(this.fistsStats.arcDeg);
+    scene.add(this.punchArc.mesh);
+
     this.villagerAssets = createVillagerSharedAssets();
-    this.spawnVillagers();
+    this.spawner = new StaggeredSpawner({
+      spawnPoints: this.villagerSpawns,
+      intervalSeconds: this.gameData.stages.combat.spawnIntervalSeconds,
+      minDistanceFromPlayer: this.gameData.stages.combat.minSpawnDistance,
+    });
+    this.startVillagerWave();
 
     this.cameraRig = new OrbitCameraRig({
       rules: cameraRules,
@@ -337,11 +347,15 @@ export class GameScene {
     this.damageNumbers = null;
 
     this.clearVillagers();
+    this.spawner = null;
     this.villagerAssets?.dispose();
     this.villagerAssets = null;
 
     this.hitParticles?.dispose();
     this.hitParticles = null;
+
+    this.punchArc?.dispose();
+    this.punchArc = null;
 
     for (const geometry of this.disposableGeometries) {
       geometry.dispose();
@@ -426,24 +440,30 @@ export class GameScene {
     return { crosshair, lockHint, hpBar, hpFill, hpText };
   }
 
-  private spawnVillagers(): void {
+  private startVillagerWave(): void {
+    this.clearVillagers();
+    if (!this.spawner || !this.playerController) {
+      return;
+    }
+    this.spawner.reset();
+    const initial = this.spawner.popInitialSpawn(this.playerController.getPosition());
+    if (initial) {
+      this.spawnSingleVillager(initial[0], initial[1]);
+    }
+  }
+
+  private spawnSingleVillager(sx: number, sz: number): void {
     if (!this.physics || !this.scene || !this.arenaBounds || !this.villagerStats || !this.villagerAssets) {
       return;
     }
-    this.clearVillagers();
-    for (let i = 0; i < this.villagerSpawns.length; i += 1) {
-      const [sx, sz] = this.villagerSpawns[i];
-      const controller = new VillagerController(this.physics, this.villagerStats, this.arenaBounds, {
-        x: sx,
-        z: sz,
-      });
-      const visual = new VillagerVisual(
-        this.villagerAssets,
-        VILLAGER_TUNICS[i % VILLAGER_TUNICS.length],
-      );
-      this.scene.add(visual.root);
-      this.villagers.push({ controller, visual });
-    }
+    const colorIdx = (this.spawner?.getSpawnedCount() ?? this.villagers.length) % VILLAGER_TUNICS.length;
+    const controller = new VillagerController(this.physics, this.villagerStats, this.arenaBounds, {
+      x: sx,
+      z: sz,
+    });
+    const visual = new VillagerVisual(this.villagerAssets, VILLAGER_TUNICS[colorIdx]);
+    this.scene.add(visual.root);
+    this.villagers.push({ controller, visual });
   }
 
   private clearVillagers(): void {
@@ -475,6 +495,7 @@ export class GameScene {
     this.respawnTimer = 0;
     this.deathOverlay?.hide();
     this.hitParticles?.clear();
+    this.punchArc?.clear();
     this.damageNumbers?.clear();
     this.playerController.reset({ x: 0, z: 0 });
     this.cameraRig = new OrbitCameraRig({
@@ -482,7 +503,7 @@ export class GameScene {
       initialYaw: 0,
       initialFocus: { x: 0, y: this.gameData.stages.camera.pivotHeight, z: 0 },
     });
-    this.spawnVillagers();
+    this.startVillagerWave();
     this.physics.syncQueries();
     this.updateHpBar();
     this.syncTelemetry();
@@ -1315,6 +1336,7 @@ export class GameScene {
         const attack = this.playerController.tryTriggerFistsAttack(cameraYaw, fistsStats);
         if (attack.triggered) {
           const pPos = this.playerController.getPosition();
+          this.punchArc?.trigger(pPos, attack.dirX, attack.dirZ, fistsStats.range, attack.hand);
           for (const v of this.villagers) {
             if (!v.controller.isAlive()) {
               continue;
@@ -1399,11 +1421,20 @@ export class GameScene {
         }
       }
 
-      if (aliveCount === 0 && this.playerController.isAlive()) {
+      // Spawn remaining villagers one by one at a distance
+      if (this.spawner && pAlive) {
+        const nextSpawn = this.spawner.update(fixedDt, pPos);
+        if (nextSpawn) {
+          this.spawnSingleVillager(nextSpawn[0], nextSpawn[1]);
+          aliveCount += 1;
+        }
+      }
+
+      if (aliveCount === 0 && (this.spawner?.isComplete() ?? true) && this.playerController.isAlive()) {
         this.respawnTimer += fixedDt;
         if (this.respawnTimer >= combatRules.villagerRespawnDelaySeconds) {
           this.respawnTimer = 0;
-          this.spawnVillagers();
+          this.startVillagerWave();
         }
       } else {
         this.respawnTimer = 0;
@@ -1434,6 +1465,7 @@ export class GameScene {
     }
 
     this.hitParticles?.update(deltaSeconds);
+    this.punchArc?.update(deltaSeconds);
     this.damageNumbers?.update(
       deltaSeconds,
       this.camera,
@@ -1501,6 +1533,7 @@ export class GameScene {
       }
     }
     this.container.dataset.enemiesAlive = String(aliveEnemies);
+    this.container.dataset.enemiesSpawned = String(this.spawner?.getSpawnedCount() ?? 0);
     this.container.dataset.enemiesKilled = String(this.villagersKilled);
     this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
     this.container.dataset.restartCount = String(this.restartCount);
