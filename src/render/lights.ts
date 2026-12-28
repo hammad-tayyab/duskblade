@@ -57,6 +57,7 @@ export function createLightingRig(
   const envTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
   const envMapTexture = envTarget.texture;
   scene.environment = envMapTexture;
+  scene.environmentIntensity = palette.environmentIntensity;
 
   roomEnvironment.dispose();
   pmremGenerator.dispose();

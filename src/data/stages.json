@@ -12,8 +12,25 @@
     "dashSpeed": 20.0,
     "dashDurationSeconds": 0.18,
     "dashInvulnerabilitySeconds": 0.22,
+    "jumpSpeed": 9.2,
+    "gravity": 24.0,
+    "coyoteTimeSeconds": 0.1,
+    "jumpBufferSeconds": 0.1,
     "colliderRadius": 0.45,
     "colliderHalfHeight": 0.45
+  },
+  "camera": {
+    "distance": 6,
+    "initialHeight": 2.5,
+    "pivotHeight": 1.5,
+    "fov": 70,
+    "minPitchDeg": -20,
+    "maxPitchDeg": 50,
+    "mouseSensitivity": 0.0024,
+    "followDamping": 12,
+    "minGroundClearance": 0.35,
+    "collisionPadding": 0.35,
+    "minDistance": 0.8
   },
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,

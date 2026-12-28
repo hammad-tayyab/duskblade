@@ -30,8 +30,15 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.stages.player.dashInvulnerabilitySeconds).toBeGreaterThanOrEqual(
       data.stages.player.dashDurationSeconds,
     );
+    expect(data.stages.player.jumpSpeed).toBeGreaterThan(0);
+    expect(data.stages.player.gravity).toBeGreaterThan(0);
     expect(data.stages.player.colliderRadius).toBeGreaterThan(0);
     expect(data.stages.player.colliderHalfHeight).toBeGreaterThan(0);
+    expect(data.stages.camera.distance).toBe(6);
+    expect(data.stages.camera.initialHeight).toBe(2.5);
+    expect(data.stages.camera.fov).toBe(70);
+    expect(data.stages.camera.minPitchDeg).toBe(-20);
+    expect(data.stages.camera.maxPitchDeg).toBe(50);
     expect(data.stages.maps).toHaveLength(3);
     for (const map of data.stages.maps) {
       expect(map.arenaBounds.halfWidth).toBeGreaterThan(data.stages.player.colliderRadius * 2);

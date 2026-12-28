@@ -5,7 +5,7 @@ import { FIXED_TIMESTEP_SECONDS, initPhysics, PhysicsWorld } from '../../src/sys
 
 function addPerimeterWalls(world: PhysicsWorld, bounds: ArenaBounds): void {
   const wallThickness = 2;
-  const wallHalfH = 2;
+  const wallHalfH = 6;
   world.addStaticCuboid(
     { x: bounds.halfWidth + wallThickness, y: wallHalfH, z: wallThickness / 2 },
     { x: 0, y: wallHalfH, z: -(bounds.halfDepth + wallThickness / 2) },
@@ -31,24 +31,34 @@ function addGround(world: PhysicsWorld, bounds: ArenaBounds): void {
   );
 }
 
+interface TestInput {
+  forward: number;
+  strafe: number;
+  cameraYaw?: number;
+  jumpRequested?: boolean;
+  dashRequested?: boolean;
+}
+
 function stepFrames(
   world: PhysicsWorld,
   player: PlayerController,
   frames: number,
-  input: { moveX: number; moveZ: number; dashRequested?: boolean },
+  input: TestInput,
 ): void {
   for (let i = 0; i < frames; i += 1) {
     world.step(FIXED_TIMESTEP_SECONDS, (dt) => {
       player.updateFixed(dt, {
-        moveX: input.moveX,
-        moveZ: input.moveZ,
+        forwardInput: input.forward,
+        strafeInput: input.strafe,
+        cameraYaw: input.cameraYaw ?? 0,
+        jumpRequested: Boolean(input.jumpRequested && i === 0),
         dashRequested: Boolean(input.dashRequested && i === 0),
       });
     });
   }
 }
 
-describe('PlayerController (Sprint 1 movement)', () => {
+describe('PlayerController (Sprint 1 camera-relative movement, jump & dash)', () => {
   const data = loadGameData();
   const rules: PlayerRules = data.stages.player;
   const urban = data.stages.maps.find((m) => m.id === 'urban');
@@ -69,22 +79,67 @@ describe('PlayerController (Sprint 1 movement)', () => {
     world = null;
   });
 
-  it('moves at moveSpeed and normalizes diagonal input', async () => {
+  it('moves relative to camera yaw, normalizes diagonals, and turns toward movement', async () => {
+    const rapier = await initPhysics();
+    world = new PhysicsWorld(rapier);
+    addGround(world, bounds);
+    addPerimeterWalls(world, bounds);
+
+    // At cameraYaw = 0, forward is -Z, right is +X
+    player = new PlayerController({ physics: world, rules, arenaBounds: bounds });
+    stepFrames(world, player, 60, { forward: 1, strafe: 0, cameraYaw: 0 });
+    expect(player.getPosition().z).toBeLessThan(-6);
+    const cardinalDist = Math.hypot(player.getPosition().x, player.getPosition().z);
+    expect(cardinalDist).toBeCloseTo(rules.moveSpeed, 0);
+
+    // At cameraYaw = Math.PI / 2, forward is -X
+    player.dispose();
+    player = new PlayerController({ physics: world, rules, arenaBounds: bounds });
+    stepFrames(world, player, 60, { forward: 1, strafe: 0, cameraYaw: Math.PI / 2 });
+    expect(player.getPosition().x).toBeLessThan(-6);
+    expect(Math.abs(player.getPosition().z)).toBeLessThan(0.1);
+    // Character model faces -X => yaw ≈ -PI/2
+    expect(Math.sin(player.getFacingYaw())).toBeLessThan(-0.95);
+
+    // Diagonal input is normalized to the same speed
+    player.dispose();
+    player = new PlayerController({ physics: world, rules, arenaBounds: bounds });
+    stepFrames(world, player, 60, { forward: 1, strafe: 1, cameraYaw: 0 });
+    const diagonalDist = Math.hypot(player.getPosition().x, player.getPosition().z);
+    expect(diagonalDist).toBeCloseTo(cardinalDist, 1);
+  });
+
+  it('jumps with Space, lands back on ground, and disallows mid-air double jump', async () => {
     const rapier = await initPhysics();
     world = new PhysicsWorld(rapier);
     addGround(world, bounds);
     addPerimeterWalls(world, bounds);
 
     player = new PlayerController({ physics: world, rules, arenaBounds: bounds });
-    stepFrames(world, player, 60, { moveX: 1, moveZ: 0 });
-    const cardinalDist = Math.hypot(player.getPosition().x, player.getPosition().z);
-    expect(cardinalDist).toBeCloseTo(rules.moveSpeed, 0);
+    expect(player.isGrounded()).toBe(true);
+    expect(player.getPosition().y).toBeCloseTo(0, 3);
 
-    player.dispose();
-    player = new PlayerController({ physics: world, rules, arenaBounds: bounds });
-    stepFrames(world, player, 60, { moveX: 1, moveZ: -1 });
-    const diagonalDist = Math.hypot(player.getPosition().x, player.getPosition().z);
-    expect(diagonalDist).toBeCloseTo(cardinalDist, 1);
+    // Trigger jump
+    stepFrames(world, player, 1, { forward: 0, strafe: 0, jumpRequested: true });
+    expect(player.isGrounded()).toBe(false);
+    expect(player.getVerticalVelocity()).toBeGreaterThan(0);
+
+    let peakY = player.getPosition().y;
+    for (let i = 0; i < 20; i += 1) {
+      stepFrames(world, player, 1, { forward: 0, strafe: 0 });
+      peakY = Math.max(peakY, player.getPosition().y);
+    }
+    expect(peakY).toBeGreaterThan(1.0);
+
+    // Mid-air jump press must NOT reset upward velocity
+    const midAirVy = player.getVerticalVelocity();
+    stepFrames(world, player, 1, { forward: 0, strafe: 0, jumpRequested: true });
+    expect(player.getVerticalVelocity()).toBeLessThanOrEqual(midAirVy);
+
+    // Let gravity bring player cleanly back to ground
+    stepFrames(world, player, 90, { forward: 0, strafe: 0 });
+    expect(player.isGrounded()).toBe(true);
+    expect(player.getPosition().y).toBeCloseTo(0, 2);
   });
 
   it('stays strictly inside arena bounds when walking into all four perimeter walls', async () => {
@@ -95,15 +150,15 @@ describe('PlayerController (Sprint 1 movement)', () => {
 
     player = new PlayerController({ physics: world, rules, arenaBounds: bounds });
 
-    const directions: Array<{ x: number; z: number }> = [
-      { x: 1, z: 0 },
-      { x: -1, z: 0 },
-      { x: 0, z: 1 },
-      { x: 0, z: -1 },
+    const inputs: Array<{ forward: number; strafe: number }> = [
+      { forward: 0, strafe: 1 },
+      { forward: 0, strafe: -1 },
+      { forward: -1, strafe: 0 },
+      { forward: 1, strafe: 0 },
     ];
 
-    for (const dir of directions) {
-      stepFrames(world, player, 420, { moveX: dir.x, moveZ: dir.z });
+    for (const dir of inputs) {
+      stepFrames(world, player, 420, { forward: dir.forward, strafe: dir.strafe });
       const pos = player.getPosition();
       expect(player.isInsideBounds()).toBe(true);
       expect(Math.abs(pos.x)).toBeLessThanOrEqual(maxX + 1e-4);
@@ -124,14 +179,14 @@ describe('PlayerController (Sprint 1 movement)', () => {
       spawn: { x: 0, z: -(bounds.halfDepth - 1.2) },
     });
 
-    stepFrames(world, player, 30, { moveX: 0, moveZ: -1, dashRequested: true });
+    stepFrames(world, player, 30, { forward: 1, strafe: 0, dashRequested: true });
     const pos = player.getPosition();
     expect(player.isInsideBounds()).toBe(true);
     expect(pos.z).toBeGreaterThanOrEqual(-maxZ - 1e-4);
     expect(pos.z).toBeLessThanOrEqual(maxZ + 1e-4);
   });
 
-  it('grants short invulnerability on dash and enforces the 1.5s cooldown', async () => {
+  it('grants short invulnerability on Shift dash and enforces the 1.5s cooldown', async () => {
     const rapier = await initPhysics();
     world = new PhysicsWorld(rapier);
     addGround(world, bounds);
@@ -141,28 +196,23 @@ describe('PlayerController (Sprint 1 movement)', () => {
     expect(player.isDashing()).toBe(false);
     expect(player.isInvulnerable()).toBe(false);
 
-    // Trigger dash
-    stepFrames(world, player, 1, { moveX: 1, moveZ: 0, dashRequested: true });
+    stepFrames(world, player, 1, { forward: 1, strafe: 0, dashRequested: true });
     expect(player.isDashing()).toBe(true);
     expect(player.isInvulnerable()).toBe(true);
     expect(player.getDashCooldownRemaining()).toBeGreaterThan(1.4);
 
-    // Wait past invulnerability (~0.25s = 15 frames)
-    stepFrames(world, player, 18, { moveX: 0, moveZ: 0 });
+    stepFrames(world, player, 18, { forward: 0, strafe: 0 });
     expect(player.isDashing()).toBe(false);
     expect(player.isInvulnerable()).toBe(false);
 
-    // Attempt rapid re-dash while on cooldown — must be ignored
-    stepFrames(world, player, 1, { moveX: 1, moveZ: 0, dashRequested: true });
+    stepFrames(world, player, 1, { forward: 1, strafe: 0, dashRequested: true });
     expect(player.isDashing()).toBe(false);
     expect(player.isInvulnerable()).toBe(false);
 
-    // Advance past remaining 1.5s cooldown (total > 90 frames)
-    stepFrames(world, player, 80, { moveX: 0, moveZ: 0 });
+    stepFrames(world, player, 80, { forward: 0, strafe: 0 });
     expect(player.getDashCooldownRemaining()).toBe(0);
 
-    // Dash again succeeds
-    stepFrames(world, player, 1, { moveX: 0, moveZ: -1, dashRequested: true });
+    stepFrames(world, player, 1, { forward: 1, strafe: 0, dashRequested: true });
     expect(player.isDashing()).toBe(true);
     expect(player.isInvulnerable()).toBe(true);
   });
@@ -173,7 +223,6 @@ describe('PlayerController (Sprint 1 movement)', () => {
     addGround(world, bounds);
     addPerimeterWalls(world, bounds);
 
-    // Static obstacle box centered at (5, 1, 0) with half extents (1, 1, 2) => x in [4, 6]
     world.addStaticCuboid({ x: 1, y: 1, z: 2 }, { x: 5, y: 1, z: 0 });
 
     player = new PlayerController({
@@ -183,11 +232,9 @@ describe('PlayerController (Sprint 1 movement)', () => {
       spawn: { x: 2, z: 0 },
     });
 
-    // Walk diagonally (+X, +Z) into the obstacle face so character slides down +Z
-    stepFrames(world, player, 60, { moveX: 1, moveZ: 0.4 });
+    stepFrames(world, player, 60, { forward: -0.4, strafe: 1 });
     const pos = player.getPosition();
     expect(player.isInsideBounds()).toBe(true);
-    // Player should slide past the obstacle along +Z rather than freezing or tunneling through x=4..6 at z=0
     expect(pos.z).toBeGreaterThan(1.0);
   });
 });

@@ -4,6 +4,7 @@ import { PlayerController, PlayerVisual } from '../entities/player';
 import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
+import { OrbitCameraRig } from '../systems/camera';
 import { DesktopInput } from '../systems/input';
 import { initPhysics, PhysicsWorld } from '../systems/physics';
 
@@ -13,13 +14,6 @@ export interface GameSceneOptions {
   shadowsEnabled?: boolean;
   bloomEnabled?: boolean;
 }
-
-const CAMERA_OFFSET = new THREE.Vector3(0, 14, 12);
-const CAMERA_LOOK_HEIGHT = 0.9;
-const CAMERA_AIM_LEAD_FACTOR = 0.1;
-const CAMERA_AIM_LEAD_MAX = 1.6;
-const CAMERA_FOLLOW_DAMPING = 8.5;
-const GROUND_AIM_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
 export class GameScene {
   private readonly container: HTMLElement;
@@ -34,21 +28,19 @@ export class GameScene {
   private effects: PostEffects | null = null;
   private physics: PhysicsWorld | null = null;
   private input: DesktopInput | null = null;
+  private cameraRig: OrbitCameraRig | null = null;
   private playerController: PlayerController | null = null;
   private playerVisual: PlayerVisual | null = null;
-  private reticleGroup: THREE.Group | null = null;
+  private crosshairEl: HTMLDivElement | null = null;
+  private lockHintEl: HTMLDivElement | null = null;
 
-  private readonly raycaster = new THREE.Raycaster();
-  private readonly pointerVec2 = new THREE.Vector2();
-  private readonly aimHitPoint = new THREE.Vector3();
-  private readonly desiredFocus = new THREE.Vector3();
-  private readonly currentFocus = new THREE.Vector3();
   private readonly sunOffset = new THREE.Vector3(...MAP_PALETTES.urban.sunPosition);
 
-  private hasAimPoint = false;
   private rafId: number | null = null;
   private lastTimestamp = 0;
   private lastReportedSteps = -1;
+  private lastCameraDistance = 0;
+  private lastCameraY = 0;
   private reducedMotion = false;
   private disposed = false;
 
@@ -76,12 +68,14 @@ export class GameScene {
     this.container.dataset.rendererReady = 'false';
     this.container.dataset.physicsReady = 'false';
     this.container.dataset.rapierSteps = '0';
+    this.container.dataset.pointerLocked = 'false';
 
     const urbanMap = this.gameData.stages.maps.find((m) => m.id === 'urban');
     if (!urbanMap) {
       throw new Error('Missing urban map configuration in stages.json.');
     }
     const arenaBounds = urbanMap.arenaBounds;
+    const cameraRules = this.gameData.stages.camera;
 
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -95,18 +89,20 @@ export class GameScene {
     this.container.replaceChildren(renderer.domElement);
     this.renderer = renderer;
 
+    const { crosshair, lockHint } = this.createOverlayElements();
+    this.crosshairEl = crosshair;
+    this.lockHintEl = lockHint;
+    this.container.append(crosshair, lockHint);
+
     const scene = new THREE.Scene();
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 220);
-    camera.position.copy(CAMERA_OFFSET);
-    camera.lookAt(0, CAMERA_LOOK_HEIGHT, 0);
+    const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 220);
     this.camera = camera;
 
     this.sky = createSkyAndFog(scene, 'urban');
     this.lights = createLightingRig(scene, renderer, 'urban', {
       shadowsEnabled: this.shadowsEnabled,
     });
-    // Slightly widen shadow frustum and attach target so shadows follow the player crisply
     this.lights.sunLight.shadow.camera.left = -22;
     this.lights.sunLight.shadow.camera.right = 22;
     this.lights.sunLight.shadow.camera.top = 22;
@@ -138,10 +134,25 @@ export class GameScene {
     this.playerVisual = new PlayerVisual();
     scene.add(this.playerVisual.root);
 
-    this.reticleGroup = this.createAimReticle(scene);
+    this.cameraRig = new OrbitCameraRig({
+      rules: cameraRules,
+      initialYaw: 0,
+      initialFocus: { x: 0, y: cameraRules.pivotHeight, z: 0 },
+    });
+    const initialCam = this.cameraRig.update(
+      0,
+      this.playerController.getPosition(),
+      this.physics,
+      this.playerController.getCollider(),
+      true,
+    );
+    camera.position.set(initialCam.position.x, initialCam.position.y, initialCam.position.z);
+    camera.lookAt(initialCam.lookAt.x, initialCam.lookAt.y, initialCam.lookAt.z);
+    this.lastCameraDistance = initialCam.distance;
+    this.lastCameraY = initialCam.position.y;
+
     this.input = new DesktopInput(renderer.domElement);
 
-    this.currentFocus.set(0, CAMERA_LOOK_HEIGHT, 0);
     this.syncTelemetry();
 
     this.container.dataset.rendererReady = 'true';
@@ -175,6 +186,12 @@ export class GameScene {
     this.playerController?.dispose();
     this.playerController = null;
 
+    this.crosshairEl?.remove();
+    this.crosshairEl = null;
+
+    this.lockHintEl?.remove();
+    this.lockHintEl = null;
+
     for (const geometry of this.disposableGeometries) {
       geometry.dispose();
     }
@@ -204,7 +221,25 @@ export class GameScene {
     }
 
     this.camera = null;
-    this.reticleGroup = null;
+    this.cameraRig = null;
+  }
+
+  private createOverlayElements(): { crosshair: HTMLDivElement; lockHint: HTMLDivElement } {
+    const crosshair = document.createElement('div');
+    crosshair.className = 'crosshair';
+    crosshair.setAttribute('aria-hidden', 'true');
+    crosshair.innerHTML =
+      '<span class="ch-arm ch-top"></span>' +
+      '<span class="ch-arm ch-bottom"></span>' +
+      '<span class="ch-arm ch-left"></span>' +
+      '<span class="ch-arm ch-right"></span>' +
+      '<span class="ch-dot"></span>';
+
+    const lockHint = document.createElement('div');
+    lockHint.className = 'lock-hint';
+    lockHint.textContent = 'Click to look around · WASD move · Space jump · Shift dash · Esc unlock';
+
+    return { crosshair, lockHint };
   }
 
   private buildBoundedUrbanMap(
@@ -216,80 +251,160 @@ export class GameScene {
     const width = bounds.halfWidth * 2;
     const depth = bounds.halfDepth * 2;
 
-    // Outer sidewalk apron for visual framing beyond the playable arena
-    const apronGeo = this.trackGeometry(new THREE.BoxGeometry(width + 18, 0.8, depth + 18));
-    const apronMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0x6f6861,
-        roughness: 0.94,
-        metalness: 0.04,
-        flatShading: true,
-      }),
+    // Outer ground apron beyond the playable arena
+    const apronMesh = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(width + 24, 0.8, depth + 24)),
+      this.trackMaterial(
+        new THREE.MeshStandardMaterial({
+          color: 0x4b5c3c,
+          roughness: 0.94,
+          metalness: 0.02,
+          flatShading: true,
+        }),
+      ),
     );
-    const apronMesh = new THREE.Mesh(apronGeo, apronMat);
     apronMesh.position.set(0, -0.45, 0);
     apronMesh.receiveShadow = true;
     scene.add(apronMesh);
 
-    // Playable urban plaza ground (top surface at y = 0)
-    const groundGeo = this.trackGeometry(new THREE.BoxGeometry(width, 1, depth));
-    const groundMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: palette.groundColor,
-        roughness: 0.9,
-        metalness: 0.05,
-        flatShading: true,
-      }),
+    // 1. Distinct ground colour (muted urban courtyard turf/earth)
+    const groundMesh = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(width, 1, depth)),
+      this.trackMaterial(
+        new THREE.MeshStandardMaterial({
+          color: palette.groundColor,
+          roughness: 0.92,
+          metalness: 0.02,
+          flatShading: true,
+        }),
+      ),
     );
-    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
     groundMesh.position.set(0, -0.5, 0);
     groundMesh.receiveShadow = true;
     groundMesh.name = 'urban-arena-ground';
     scene.add(groundMesh);
-    physics.addStaticCuboid({ x: bounds.halfWidth, y: 0.5, z: bounds.halfDepth }, { x: 0, y: -0.5, z: 0 });
+    physics.addStaticCuboid(
+      { x: bounds.halfWidth, y: 0.5, z: bounds.halfDepth },
+      { x: 0, y: -0.5, z: 0 },
+    );
 
-    // Subtle paving cross-bands so movement speed reads clearly against the floor
-    const bandMat = this.trackMaterial(
+    // 2. Distinct pavement colour (warm light stone/concrete sidewalks & perimeter border)
+    const pavementMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xa4988c,
+        color: palette.pavementColor,
+        roughness: 0.88,
+        metalness: 0.03,
+        flatShading: true,
+      }),
+    );
+
+    const nsPavement = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(9.6, 0.02, depth - 0.2)),
+      pavementMat,
+    );
+    nsPavement.position.set(0, 0.01, 0);
+    nsPavement.receiveShadow = true;
+    nsPavement.name = 'urban-pavement-ns';
+    scene.add(nsPavement);
+
+    const ewPavement = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(width - 0.2, 0.02, 9.6)),
+      pavementMat,
+    );
+    ewPavement.position.set(0, 0.011, 0);
+    ewPavement.receiveShadow = true;
+    ewPavement.name = 'urban-pavement-ew';
+    scene.add(ewPavement);
+
+    // Perimeter walkway strip inside each wall
+    const borderDepth = 2.4;
+    const borderSpecs: Array<{ pos: [number, number]; size: [number, number] }> = [
+      { pos: [0, -(bounds.halfDepth - borderDepth / 2)], size: [width, borderDepth] },
+      { pos: [0, bounds.halfDepth - borderDepth / 2], size: [width, borderDepth] },
+      { pos: [-(bounds.halfWidth - borderDepth / 2), 0], size: [borderDepth, depth - borderDepth * 2] },
+      { pos: [bounds.halfWidth - borderDepth / 2, 0], size: [borderDepth, depth - borderDepth * 2] },
+    ];
+    for (const b of borderSpecs) {
+      const strip = new THREE.Mesh(
+        this.trackGeometry(new THREE.BoxGeometry(b.size[0], 0.02, b.size[1])),
+        pavementMat,
+      );
+      strip.position.set(b.pos[0], 0.01, b.pos[1]);
+      strip.receiveShadow = true;
+      scene.add(strip);
+    }
+
+    // 3. Distinct road colour (dark charcoal asphalt cross-roads + muted dashed lane lines)
+    const roadMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: palette.roadColor,
+        roughness: 0.9,
+        metalness: 0.04,
+        flatShading: true,
+      }),
+    );
+
+    const nsRoad = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(6.0, 0.02, depth - 0.2)),
+      roadMat,
+    );
+    nsRoad.position.set(0, 0.02, 0);
+    nsRoad.receiveShadow = true;
+    nsRoad.name = 'urban-road-ns';
+    scene.add(nsRoad);
+
+    const ewRoad = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(width - 0.2, 0.02, 6.0)),
+      roadMat,
+    );
+    ewRoad.position.set(0, 0.021, 0);
+    ewRoad.receiveShadow = true;
+    ewRoad.name = 'urban-road-ew';
+    scene.add(ewRoad);
+
+    // Subtle muted road markings
+    const dashMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x9b9282,
+        roughness: 0.85,
+        metalness: 0.02,
+        flatShading: true,
+      }),
+    );
+    const nsDashGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.008, 1.5));
+    const ewDashGeo = this.trackGeometry(new THREE.BoxGeometry(1.5, 0.008, 0.18));
+    for (let d = -16; d <= 16; d += 4) {
+      if (Math.abs(d) < 4) {
+        continue;
+      }
+      const dashNS = new THREE.Mesh(nsDashGeo, dashMat);
+      dashNS.position.set(0, 0.032, d);
+      dashNS.receiveShadow = true;
+      scene.add(dashNS);
+
+      const dashEW = new THREE.Mesh(ewDashGeo, dashMat);
+      dashEW.position.set(d, 0.032, 0);
+      dashEW.receiveShadow = true;
+      scene.add(dashEW);
+    }
+
+    // 4 solid perimeter walls (visual + tall Rapier colliders so camera never clips out)
+    const wallThickness = 2;
+    const wallHeight = 1.65;
+    const colliderHeight = 12;
+    const wallMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x766458,
         roughness: 0.86,
         metalness: 0.04,
         flatShading: true,
       }),
     );
-    const nsBand = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(5.5, 0.02, depth - 0.6)),
-      bandMat,
-    );
-    nsBand.position.set(0, 0.01, 0);
-    nsBand.receiveShadow = true;
-    scene.add(nsBand);
-
-    const ewBand = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(width - 0.6, 0.02, 5.5)),
-      bandMat,
-    );
-    ewBand.position.set(0, 0.012, 0);
-    ewBand.receiveShadow = true;
-    scene.add(ewBand);
-
-    // 4 solid perimeter walls (visual + Rapier static collider flush at ±halfWidth/±halfDepth)
-    const wallThickness = 2;
-    const wallHeight = 1.65;
-    const colliderHeight = 4;
-    const wallMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0x7b6a5d,
-        roughness: 0.84,
-        metalness: 0.06,
-        flatShading: true,
-      }),
-    );
     const trimMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xb7a492,
-        roughness: 0.78,
-        metalness: 0.05,
+        color: 0xa69483,
+        roughness: 0.8,
+        metalness: 0.04,
         flatShading: true,
       }),
     );
@@ -354,8 +469,8 @@ export class GameScene {
       );
     }
 
-    // Surrounding warm low-poly building silhouettes outside the perimeter walls
-    const buildingColors = [0xc29370, 0xb67b62, 0x9c8273, 0xb88f72, 0x8e7265];
+    // Surrounding warm low-poly building silhouettes with Rapier colliders (prevents camera clipping)
+    const buildingColors = [0xb37f5e, 0x9f6a52, 0x8a7265, 0xa87e62, 0x7b6357];
     const buildingSpecs: Array<{
       pos: [number, number];
       size: [number, number, number];
@@ -376,8 +491,8 @@ export class GameScene {
       const mat = this.trackMaterial(
         new THREE.MeshStandardMaterial({
           color: buildingColors[b.colorIdx],
-          roughness: 0.88,
-          metalness: 0.04,
+          roughness: 0.9,
+          metalness: 0.03,
           flatShading: true,
         }),
       );
@@ -389,6 +504,11 @@ export class GameScene {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       scene.add(mesh);
+
+      physics.addStaticCuboid(
+        { x: b.size[0] / 2, y: b.size[1] / 2, z: b.size[2] / 2 },
+        { x: b.pos[0], y: b.size[1] / 2, z: b.pos[1] },
+      );
     }
 
     // Center-north brushed-metal reflection monument (clear of spawn at 0, 0)
@@ -398,9 +518,9 @@ export class GameScene {
       this.trackGeometry(new THREE.CylinderGeometry(1.4, 1.65, 0.85, 6)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
-          color: 0x6e6864,
-          roughness: 0.78,
-          metalness: 0.14,
+          color: 0x625d59,
+          roughness: 0.82,
+          metalness: 0.12,
           flatShading: true,
         }),
       ),
@@ -415,8 +535,9 @@ export class GameScene {
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
           color: 0xd8dce3,
-          metalness: 0.9,
-          roughness: 0.18,
+          metalness: 0.92,
+          roughness: 0.16,
+          envMapIntensity: 2.2,
           flatShading: true,
         }),
       ),
@@ -428,7 +549,7 @@ export class GameScene {
     scene.add(metalOrb);
     physics.addStaticCuboid({ x: 1.5, y: 1.5, z: 1.5 }, { x: monumentX, y: 1.5, z: monumentZ });
 
-    // Street lamps framing the plaza corners (warm emissive lanterns for bloom)
+    // Street lamps framing the road corners (only lanterns exceed bloom threshold 1.25)
     const lampPositions: Array<[number, number]> = [
       [-10.5, -10.5],
       [10.5, -10.5],
@@ -439,24 +560,24 @@ export class GameScene {
       this.addStreetLamp(scene, physics, lx, lz);
     }
 
-    // Obstacle props (planters / crates) with Rapier colliders to test obstacle sliding
+    // Obstacle props (planters / crates) with Rapier colliders
     const obstacleSpecs: Array<{
       pos: [number, number];
       size: [number, number, number];
       color: number;
     }> = [
-      { pos: [-7.5, 0], size: [2.6, 1.3, 2.6], color: 0x9c6e4c },
-      { pos: [7.5, 0], size: [2.6, 1.3, 2.6], color: 0x8f6b53 },
-      { pos: [-11.5, -3.5], size: [1.9, 1.8, 1.9], color: 0xc28550 },
-      { pos: [11.5, 4.5], size: [2.2, 1.2, 3.2], color: 0x79876e },
-      { pos: [0, 9.5], size: [3.2, 1.1, 1.8], color: 0xa6896d },
+      { pos: [-7.8, -5.8], size: [2.6, 1.3, 2.6], color: 0x8f6241 },
+      { pos: [7.8, -5.8], size: [2.6, 1.3, 2.6], color: 0x7e5d46 },
+      { pos: [-12.5, 6.5], size: [2.1, 1.8, 2.1], color: 0xb27442 },
+      { pos: [12.5, 7.5], size: [2.2, 1.2, 3.2], color: 0x67795c },
+      { pos: [8.5, 12.5], size: [3.2, 1.1, 1.8], color: 0x99795b },
     ];
     for (const obs of obstacleSpecs) {
       const mat = this.trackMaterial(
         new THREE.MeshStandardMaterial({
           color: obs.color,
-          roughness: 0.78,
-          metalness: 0.06,
+          roughness: 0.82,
+          metalness: 0.04,
           flatShading: true,
         }),
       );
@@ -484,17 +605,18 @@ export class GameScene {
   ): void {
     const poleMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x3a3735,
+        color: 0x353230,
         metalness: 0.72,
-        roughness: 0.42,
+        roughness: 0.45,
         flatShading: true,
       }),
     );
+    // HDR emissive lantern (> 1.25 threshold) so bloom applies to lamps only
     const lanternMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xffe2ad,
-        emissive: 0xffb85c,
-        emissiveIntensity: 2.2,
+        color: 0xffe4b3,
+        emissive: 0xffa63d,
+        emissiveIntensity: 3.5,
         roughness: 0.25,
         metalness: 0.0,
         flatShading: true,
@@ -540,59 +662,6 @@ export class GameScene {
     physics.addStaticCuboid({ x: 0.28, y: 1.5, z: 0.28 }, { x, y: 1.5, z });
   }
 
-  private createAimReticle(scene: THREE.Scene): THREE.Group {
-    const group = new THREE.Group();
-    group.name = 'aim-reticle';
-    group.visible = false;
-
-    const ringGeo = this.trackGeometry(new THREE.RingGeometry(0.28, 0.38, 20));
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0xffe2ad,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      }),
-    );
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.y = 0.03;
-    group.add(ring);
-
-    const dotGeo = this.trackGeometry(new THREE.CircleGeometry(0.09, 12));
-    dotGeo.rotateX(-Math.PI / 2);
-    const dot = new THREE.Mesh(dotGeo, ringMat);
-    dot.position.y = 0.035;
-    group.add(dot);
-
-    scene.add(group);
-    return group;
-  }
-
-  private updateAimPoint(): void {
-    if (!this.input || !this.camera || !this.reticleGroup) {
-      this.hasAimPoint = false;
-      return;
-    }
-    if (!this.input.hasPointer()) {
-      this.hasAimPoint = false;
-      this.reticleGroup.visible = false;
-      return;
-    }
-    const ndc = this.input.getPointerNdc();
-    this.pointerVec2.set(ndc.x, ndc.y);
-    this.raycaster.setFromCamera(this.pointerVec2, this.camera);
-    const hit = this.raycaster.ray.intersectPlane(GROUND_AIM_PLANE, this.aimHitPoint);
-    if (hit) {
-      this.hasAimPoint = true;
-      this.reticleGroup.position.set(this.aimHitPoint.x, 0, this.aimHitPoint.z);
-      this.reticleGroup.visible = true;
-    } else {
-      this.hasAimPoint = false;
-      this.reticleGroup.visible = false;
-    }
-  }
-
   private renderFrame(timestamp: number): void {
     if (
       this.disposed ||
@@ -600,6 +669,7 @@ export class GameScene {
       !this.effects ||
       !this.camera ||
       !this.input ||
+      !this.cameraRig ||
       !this.playerController ||
       !this.playerVisual
     ) {
@@ -609,21 +679,25 @@ export class GameScene {
     const deltaSeconds = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
 
-    this.updateAimPoint();
+    const mouseDelta = this.input.consumeMouseDelta();
+    if (mouseDelta.x !== 0 || mouseDelta.y !== 0) {
+      this.cameraRig.applyMouseDelta(mouseDelta.x, mouseDelta.y);
+    }
 
-    const moveAxes = this.input.getMoveAxes();
+    const moveInput = this.input.getRawMoveInput();
+    const cameraYaw = this.cameraRig.getYaw();
+    let jumpPending = this.input.consumeJumpRequest(timestamp);
     let dashPending = this.input.consumeDashRequest(timestamp);
-    const aimWorldX = this.hasAimPoint ? this.aimHitPoint.x : undefined;
-    const aimWorldZ = this.hasAimPoint ? this.aimHitPoint.z : undefined;
 
     this.physics.step(deltaSeconds, (fixedDt: number) => {
       this.playerController?.updateFixed(fixedDt, {
-        moveX: moveAxes.x,
-        moveZ: moveAxes.z,
+        forwardInput: moveInput.forward,
+        strafeInput: moveInput.strafe,
+        cameraYaw,
+        jumpRequested: jumpPending,
         dashRequested: dashPending,
-        aimWorldX,
-        aimWorldZ,
       });
+      jumpPending = false;
       dashPending = false;
     });
 
@@ -636,36 +710,17 @@ export class GameScene {
     this.playerVisual.sync(this.playerController, deltaSeconds);
 
     const playerPos = this.playerController.getPosition();
-    let leadX = 0;
-    let leadZ = 0;
-    if (this.hasAimPoint && !this.reducedMotion) {
-      const rawLeadX = (this.aimHitPoint.x - playerPos.x) * CAMERA_AIM_LEAD_FACTOR;
-      const rawLeadZ = (this.aimHitPoint.z - playerPos.z) * CAMERA_AIM_LEAD_FACTOR;
-      const leadLen = Math.hypot(rawLeadX, rawLeadZ);
-      if (leadLen > CAMERA_AIM_LEAD_MAX) {
-        const scale = CAMERA_AIM_LEAD_MAX / leadLen;
-        leadX = rawLeadX * scale;
-        leadZ = rawLeadZ * scale;
-      } else {
-        leadX = rawLeadX;
-        leadZ = rawLeadZ;
-      }
-    }
-
-    this.desiredFocus.set(playerPos.x + leadX, CAMERA_LOOK_HEIGHT, playerPos.z + leadZ);
-    if (this.reducedMotion) {
-      this.currentFocus.copy(this.desiredFocus);
-    } else {
-      const camBlend = 1 - Math.exp(-CAMERA_FOLLOW_DAMPING * deltaSeconds);
-      this.currentFocus.lerp(this.desiredFocus, camBlend);
-    }
-
-    this.camera.position.set(
-      this.currentFocus.x + CAMERA_OFFSET.x,
-      CAMERA_OFFSET.y,
-      this.currentFocus.z + CAMERA_OFFSET.z,
+    const camResult = this.cameraRig.update(
+      deltaSeconds,
+      playerPos,
+      this.physics,
+      this.playerController.getCollider(),
+      this.reducedMotion,
     );
-    this.camera.lookAt(this.currentFocus);
+    this.camera.position.set(camResult.position.x, camResult.position.y, camResult.position.z);
+    this.camera.lookAt(camResult.lookAt.x, camResult.lookAt.y, camResult.lookAt.z);
+    this.lastCameraDistance = camResult.distance;
+    this.lastCameraY = camResult.position.y;
 
     if (this.lights) {
       this.lights.sunLight.target.position.set(playerPos.x, 0, playerPos.z);
@@ -685,15 +740,22 @@ export class GameScene {
   }
 
   private syncTelemetry(): void {
-    if (!this.playerController) {
+    if (!this.playerController || !this.cameraRig) {
       return;
     }
     const pos = this.playerController.getPosition();
     this.container.dataset.playerX = pos.x.toFixed(3);
+    this.container.dataset.playerY = pos.y.toFixed(3);
     this.container.dataset.playerZ = pos.z.toFixed(3);
+    this.container.dataset.playerGrounded = String(this.playerController.isGrounded());
     this.container.dataset.playerDashing = String(this.playerController.isDashing());
     this.container.dataset.playerInvulnerable = String(this.playerController.isInvulnerable());
     this.container.dataset.playerInBounds = String(this.playerController.isInsideBounds());
+    this.container.dataset.cameraYaw = this.cameraRig.getYaw().toFixed(3);
+    this.container.dataset.cameraPitch = this.cameraRig.getPitchDeg().toFixed(2);
+    this.container.dataset.cameraDistance = this.lastCameraDistance.toFixed(3);
+    this.container.dataset.cameraY = this.lastCameraY.toFixed(3);
+    this.container.dataset.pointerLocked = String(this.input?.isPointerLocked() ?? false);
   }
 
   private handleResize(): void {

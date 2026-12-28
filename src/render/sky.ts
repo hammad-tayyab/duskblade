@@ -13,6 +13,9 @@ export interface MapPalette {
   skyFillColor: number;
   groundBounceColor: number;
   fillIntensity: number;
+  environmentIntensity: number;
+  roadColor: number;
+  pavementColor: number;
   groundColor: number;
   exposure: number;
 }
@@ -20,17 +23,20 @@ export interface MapPalette {
 export const MAP_PALETTES: Record<MapMood, MapPalette> = {
   urban: {
     zenithColor: 0x476494,
-    horizonColor: 0xf2a86f,
-    fogColor: 0xe8b082,
-    fogDensity: 0.014,
-    sunColor: 0xffd29d,
-    sunIntensity: 2.8,
+    horizonColor: 0xe6a674,
+    fogColor: 0xdca77e,
+    fogDensity: 0.008,
+    sunColor: 0xffd2a0,
+    sunIntensity: 1.35,
     sunPosition: [14, 18, 10],
     skyFillColor: 0x9ec5ff,
-    groundBounceColor: 0x6e5648,
-    fillIntensity: 0.9,
-    groundColor: 0x8c857d,
-    exposure: 1.05,
+    groundBounceColor: 0x5c4a3e,
+    fillIntensity: 0.38,
+    environmentIntensity: 0.3,
+    roadColor: 0x383b40,
+    pavementColor: 0xbfb4a4,
+    groundColor: 0x5c7448,
+    exposure: 1.0,
   },
   countryside: {
     zenithColor: 0x3b84d4,
@@ -38,26 +44,32 @@ export const MAP_PALETTES: Record<MapMood, MapPalette> = {
     fogColor: 0xcce4f0,
     fogDensity: 0.009,
     sunColor: 0xfff6dc,
-    sunIntensity: 3.0,
+    sunIntensity: 1.5,
     sunPosition: [12, 26, 12],
     skyFillColor: 0xb7dcff,
     groundBounceColor: 0x5c7344,
-    fillIntensity: 1.05,
-    groundColor: 0x6d9948,
-    exposure: 1.02,
+    fillIntensity: 0.45,
+    environmentIntensity: 0.35,
+    roadColor: 0x6e5c4a,
+    pavementColor: 0xa69884,
+    groundColor: 0x5d8540,
+    exposure: 1.0,
   },
   snow: {
     zenithColor: 0x2f547f,
     horizonColor: 0xd4e7f7,
     fogColor: 0xc7dcef,
-    fogDensity: 0.015,
+    fogDensity: 0.012,
     sunColor: 0xdbeeff,
-    sunIntensity: 2.4,
+    sunIntensity: 1.3,
     sunPosition: [16, 16, -12],
     skyFillColor: 0x9ec8f5,
     groundBounceColor: 0x8ca6be,
-    fillIntensity: 1.15,
-    groundColor: 0xe4eef7,
+    fillIntensity: 0.45,
+    environmentIntensity: 0.35,
+    roadColor: 0x5d6875,
+    pavementColor: 0x9aa9b8,
+    groundColor: 0xd2e0ed,
     exposure: 1.0,
   },
 };
@@ -85,8 +97,6 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     float t = pow(h, 0.65);
     vec3 color = mix(uHorizonColor, uZenithColor, t);
     gl_FragColor = vec4(color, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
   }
 `;
 

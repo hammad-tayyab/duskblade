@@ -18,6 +18,10 @@ export interface PhysicsBodyHandle {
   collider: RAPIER.Collider;
 }
 
+export interface RayHit {
+  timeOfImpact: number;
+}
+
 let rapierInitPromise: Promise<typeof RAPIER> | null = null;
 
 export function initPhysics(): Promise<typeof RAPIER> {
@@ -112,6 +116,25 @@ export class PhysicsWorld {
     if (this.characterControllers.delete(controller)) {
       this.world.removeCharacterController(controller);
     }
+  }
+
+  public castRay(
+    origin: Vec3,
+    dir: Vec3,
+    maxToi: number,
+    excludeCollider?: RAPIER.Collider,
+  ): RayHit | null {
+    this.assertNotDisposed();
+    const ray = new RAPIER.Ray(origin, dir);
+    const hit = this.world.castRay(
+      ray,
+      maxToi,
+      true,
+      undefined,
+      undefined,
+      excludeCollider,
+    );
+    return hit ? { timeOfImpact: hit.timeOfImpact } : null;
   }
 
   public step(deltaSeconds: number, onFixedStep?: (fixedDt: number) => void): number {

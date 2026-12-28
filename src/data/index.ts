@@ -108,8 +108,26 @@ export interface PlayerRules {
   dashSpeed: number;
   dashDurationSeconds: number;
   dashInvulnerabilitySeconds: number;
+  jumpSpeed: number;
+  gravity: number;
+  coyoteTimeSeconds: number;
+  jumpBufferSeconds: number;
   colliderRadius: number;
   colliderHalfHeight: number;
+}
+
+export interface CameraRules {
+  distance: number;
+  initialHeight: number;
+  pivotHeight: number;
+  fov: number;
+  minPitchDeg: number;
+  maxPitchDeg: number;
+  mouseSensitivity: number;
+  followDamping: number;
+  minGroundClearance: number;
+  collisionPadding: number;
+  minDistance: number;
 }
 
 export interface DifficultyRules {
@@ -135,6 +153,7 @@ export interface StagesData {
   wave2ForcedStartSeconds: number;
   bossStages: number[];
   player: PlayerRules;
+  camera: CameraRules;
   difficulty: DifficultyRules;
   maps: MapStageRange[];
 }
@@ -226,6 +245,18 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     'INVALID_PLAYER_RULE',
     'player.dashCooldownSeconds',
   );
+  assertPositiveFinite(stages.player.jumpSpeed, 'INVALID_PLAYER_RULE', 'player.jumpSpeed');
+  assertPositiveFinite(stages.player.gravity, 'INVALID_PLAYER_RULE', 'player.gravity');
+  assertPositiveFinite(
+    stages.player.coyoteTimeSeconds,
+    'INVALID_PLAYER_RULE',
+    'player.coyoteTimeSeconds',
+  );
+  assertPositiveFinite(
+    stages.player.jumpBufferSeconds,
+    'INVALID_PLAYER_RULE',
+    'player.jumpBufferSeconds',
+  );
   assertPositiveFinite(
     stages.player.colliderRadius,
     'INVALID_PLAYER_RULE',
@@ -240,6 +271,43 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     throw new DataValidationError(
       'INVALID_PLAYER_RULE',
       'player.dashInvulnerabilitySeconds must be >= player.dashDurationSeconds.',
+    );
+  }
+  assertPositiveFinite(stages.camera.distance, 'INVALID_CAMERA_RULE', 'camera.distance');
+  assertPositiveFinite(stages.camera.initialHeight, 'INVALID_CAMERA_RULE', 'camera.initialHeight');
+  assertPositiveFinite(stages.camera.pivotHeight, 'INVALID_CAMERA_RULE', 'camera.pivotHeight');
+  assertPositiveFinite(stages.camera.fov, 'INVALID_CAMERA_RULE', 'camera.fov');
+  assertPositiveFinite(
+    stages.camera.mouseSensitivity,
+    'INVALID_CAMERA_RULE',
+    'camera.mouseSensitivity',
+  );
+  assertPositiveFinite(
+    stages.camera.followDamping,
+    'INVALID_CAMERA_RULE',
+    'camera.followDamping',
+  );
+  assertPositiveFinite(
+    stages.camera.minGroundClearance,
+    'INVALID_CAMERA_RULE',
+    'camera.minGroundClearance',
+  );
+  assertPositiveFinite(
+    stages.camera.collisionPadding,
+    'INVALID_CAMERA_RULE',
+    'camera.collisionPadding',
+  );
+  assertPositiveFinite(stages.camera.minDistance, 'INVALID_CAMERA_RULE', 'camera.minDistance');
+  if (stages.camera.distance <= stages.camera.minDistance) {
+    throw new DataValidationError(
+      'INVALID_CAMERA_RULE',
+      'camera.distance must be greater than camera.minDistance.',
+    );
+  }
+  if (stages.camera.minPitchDeg >= stages.camera.maxPitchDeg) {
+    throw new DataValidationError(
+      'INVALID_CAMERA_RULE',
+      'camera.minPitchDeg must be less than camera.maxPitchDeg.',
     );
   }
   const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];

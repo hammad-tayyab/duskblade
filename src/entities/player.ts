@@ -4,11 +4,11 @@ import type { ArenaBounds, PlayerRules } from '../data';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 
 export interface PlayerInputFrame {
-  moveX: number;
-  moveZ: number;
+  forwardInput: number;
+  strafeInput: number;
+  cameraYaw: number;
+  jumpRequested: boolean;
   dashRequested: boolean;
-  aimWorldX?: number;
-  aimWorldZ?: number;
 }
 
 export interface PlayerControllerOptions {
@@ -21,6 +21,7 @@ export interface PlayerControllerOptions {
 const BOUNDS_EPSILON = 1e-4;
 const CHARACTER_OFFSET = 0.02;
 const TURN_SMOOTH_RATE = 18;
+const GROUND_EPSILON = 0.005;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -49,10 +50,16 @@ export class PlayerController {
   private readonly maxBoundZ: number;
 
   private posX: number;
+  private posY = 0;
   private posZ: number;
-  private facingYaw = 0;
+  private verticalVelocity = 0;
+  private grounded = true;
+  private coyoteTimeRemaining = 0;
+  private jumpBufferRemaining = 0;
+
+  private facingYaw = Math.PI;
   private dashDirX = 0;
-  private dashDirZ = 1;
+  private dashDirZ = -1;
   private dashTimeRemaining = 0;
   private invulnerabilityRemaining = 0;
   private dashCooldownRemaining = 0;
@@ -70,12 +77,13 @@ export class PlayerController {
     const spawnX = clamp(options.spawn?.x ?? 0, -this.maxBoundX, this.maxBoundX);
     const spawnZ = clamp(options.spawn?.z ?? 0, -this.maxBoundZ, this.maxBoundZ);
     this.posX = spawnX;
+    this.posY = CHARACTER_OFFSET;
     this.posZ = spawnZ;
 
     const handle = this.physics.addKinematicCapsule(
       options.rules.colliderHalfHeight,
       options.rules.colliderRadius,
-      { x: spawnX, y: this.centerY, z: spawnZ },
+      { x: spawnX, y: this.centerY + CHARACTER_OFFSET, z: spawnZ },
     );
     this.body = handle.body;
     this.collider = handle.collider;
@@ -90,12 +98,38 @@ export class PlayerController {
     this.dashCooldownRemaining = Math.max(0, this.dashCooldownRemaining - fixedDt);
     this.dashTimeRemaining = Math.max(0, this.dashTimeRemaining - fixedDt);
     this.invulnerabilityRemaining = Math.max(0, this.invulnerabilityRemaining - fixedDt);
+    this.jumpBufferRemaining = Math.max(0, this.jumpBufferRemaining - fixedDt);
 
-    const rawLen = Math.hypot(input.moveX, input.moveZ);
-    const moveX = rawLen > 1e-6 ? input.moveX / rawLen : 0;
-    const moveZ = rawLen > 1e-6 ? input.moveZ / rawLen : 0;
+    if (input.jumpRequested) {
+      this.jumpBufferRemaining = this.rules.jumpBufferSeconds;
+    }
+
+    this.coyoteTimeRemaining = this.grounded
+      ? this.rules.coyoteTimeSeconds
+      : Math.max(0, this.coyoteTimeRemaining - fixedDt);
+
+    // Camera-relative horizontal movement axes
+    const forwardX = -Math.sin(input.cameraYaw);
+    const forwardZ = -Math.cos(input.cameraYaw);
+    const rightX = Math.cos(input.cameraYaw);
+    const rightZ = -Math.sin(input.cameraYaw);
+
+    const rawMoveX = forwardX * input.forwardInput + rightX * input.strafeInput;
+    const rawMoveZ = forwardZ * input.forwardInput + rightZ * input.strafeInput;
+    const rawLen = Math.hypot(rawMoveX, rawMoveZ);
+    const moveX = rawLen > 1e-6 ? rawMoveX / rawLen : 0;
+    const moveZ = rawLen > 1e-6 ? rawMoveZ / rawLen : 0;
     this.moving = rawLen > 1e-6;
 
+    // Trigger Jump (Space) with coyote time & buffer
+    if (this.jumpBufferRemaining > 0 && this.coyoteTimeRemaining > 0) {
+      this.verticalVelocity = this.rules.jumpSpeed;
+      this.grounded = false;
+      this.coyoteTimeRemaining = 0;
+      this.jumpBufferRemaining = 0;
+    }
+
+    // Trigger Dash (Shift) with 1.5s cooldown & brief invulnerability
     if (
       input.dashRequested &&
       this.dashCooldownRemaining <= 0 &&
@@ -105,8 +139,8 @@ export class PlayerController {
         this.dashDirX = moveX;
         this.dashDirZ = moveZ;
       } else {
-        this.dashDirX = Math.sin(this.facingYaw);
-        this.dashDirZ = Math.cos(this.facingYaw);
+        this.dashDirX = forwardX;
+        this.dashDirZ = forwardZ;
       }
       this.dashTimeRemaining = this.rules.dashDurationSeconds;
       this.invulnerabilityRemaining = this.rules.dashInvulnerabilitySeconds;
@@ -121,9 +155,17 @@ export class PlayerController {
       ? this.dashDirZ * this.rules.dashSpeed * fixedDt
       : moveZ * this.rules.moveSpeed * fixedDt;
 
+    if (!this.grounded) {
+      this.verticalVelocity -= this.rules.gravity * fixedDt;
+    }
+    const desiredDy =
+      this.grounded && this.verticalVelocity <= 0
+        ? 0
+        : this.verticalVelocity * fixedDt;
+
     this.controller.computeColliderMovement(this.collider, {
       x: desiredDx,
-      y: 0,
+      y: desiredDy,
       z: desiredDz,
     });
     const corrected = this.controller.computedMovement();
@@ -131,36 +173,52 @@ export class PlayerController {
     const current = this.body.translation();
     const nextX = clamp(current.x + corrected.x, -this.maxBoundX, this.maxBoundX);
     const nextZ = clamp(current.z + corrected.z, -this.maxBoundZ, this.maxBoundZ);
+    const rawFeetY = current.y - this.centerY + corrected.y;
+    let nextY = Math.max(CHARACTER_OFFSET, rawFeetY);
+
+    if (this.verticalVelocity > 0 && corrected.y < desiredDy - 0.001) {
+      this.verticalVelocity = 0;
+    }
+
+    if (
+      this.verticalVelocity <= 0 &&
+      (this.controller.computedGrounded() || nextY <= CHARACTER_OFFSET + GROUND_EPSILON)
+    ) {
+      this.grounded = true;
+      this.verticalVelocity = 0;
+      if (nextY <= CHARACTER_OFFSET + GROUND_EPSILON) {
+        nextY = CHARACTER_OFFSET;
+      }
+    } else {
+      this.grounded = false;
+    }
 
     this.posX = nextX;
+    this.posY = nextY;
     this.posZ = nextZ;
     this.body.setNextKinematicTranslation({
       x: nextX,
-      y: this.centerY,
+      y: nextY + this.centerY,
       z: nextZ,
     });
 
-    let targetYaw: number | null = null;
-    if (input.aimWorldX !== undefined && input.aimWorldZ !== undefined) {
-      const aimDx = input.aimWorldX - nextX;
-      const aimDz = input.aimWorldZ - nextZ;
-      if (Math.hypot(aimDx, aimDz) > 0.05) {
-        targetYaw = Math.atan2(aimDx, aimDz);
-      }
-    }
-    if (targetYaw === null && (isDashingNow || this.moving)) {
-      targetYaw = isDashingNow
+    // Character turns smoothly toward movement / dash direction
+    if (isDashingNow || this.moving) {
+      const targetYaw = isDashingNow
         ? Math.atan2(this.dashDirX, this.dashDirZ)
         : Math.atan2(moveX, moveZ);
-    }
-    if (targetYaw !== null) {
       const blend = 1 - Math.exp(-TURN_SMOOTH_RATE * fixedDt);
       this.facingYaw += wrapAngleDelta(targetYaw - this.facingYaw) * blend;
     }
   }
 
+  public getCollider(): RAPIER.Collider {
+    return this.collider;
+  }
+
   public getPosition(): Vec3 {
-    return { x: this.posX, y: 0, z: this.posZ };
+    const feetY = this.grounded ? 0 : Math.max(0, this.posY - CHARACTER_OFFSET);
+    return { x: this.posX, y: feetY, z: this.posZ };
   }
 
   public getFacingYaw(): number {
@@ -172,6 +230,14 @@ export class PlayerController {
       halfWidth: this.arenaBounds.halfWidth,
       halfDepth: this.arenaBounds.halfDepth,
     };
+  }
+
+  public isGrounded(): boolean {
+    return this.grounded;
+  }
+
+  public getVerticalVelocity(): number {
+    return this.verticalVelocity;
   }
 
   public isDashing(): boolean {
@@ -244,17 +310,17 @@ export class PlayerVisual {
 
     const skinMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xf1c29b,
-        roughness: 0.72,
+        color: 0xe8b68e,
+        roughness: 0.78,
         metalness: 0.02,
         flatShading: true,
       }),
     );
     this.torsoMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x2e6f95,
-        roughness: 0.65,
-        metalness: 0.08,
+        color: 0x2a668a,
+        roughness: 0.7,
+        metalness: 0.06,
         emissive: 0x000000,
         emissiveIntensity: 0,
         flatShading: true,
@@ -262,25 +328,25 @@ export class PlayerVisual {
     );
     const pantsMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x3b424d,
-        roughness: 0.8,
-        metalness: 0.05,
+        color: 0x353c47,
+        roughness: 0.85,
+        metalness: 0.04,
         flatShading: true,
       }),
     );
     const leatherMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x6b4428,
-        roughness: 0.78,
-        metalness: 0.06,
+        color: 0x633f24,
+        roughness: 0.82,
+        metalness: 0.05,
         flatShading: true,
       }),
     );
     this.visorMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xe38b4f,
-        roughness: 0.55,
-        metalness: 0.1,
+        color: 0xd97d42,
+        roughness: 0.62,
+        metalness: 0.08,
         emissive: 0x000000,
         emissiveIntensity: 0,
         flatShading: true,
@@ -328,7 +394,7 @@ export class PlayerVisual {
     belt.castShadow = true;
     this.visualRoot.add(belt);
 
-    // Backpack on -Z so front (+Z) reads unmistakably
+    // Backpack on -Z so front (+Z) reads unmistakably from behind the player
     const packGeo = this.trackGeometry(new THREE.BoxGeometry(0.42, 0.44, 0.22));
     const pack = new THREE.Mesh(packGeo, leatherMat);
     pack.position.set(0, 1.02, -0.27);
@@ -361,45 +427,53 @@ export class PlayerVisual {
     brim.castShadow = true;
     this.visualRoot.add(brim);
 
-    // Subtle diegetic dash-readiness ring beneath player's feet
+    // Subtle diegetic dash-readiness ring projected on the ground beneath player
     const ringGeo = this.trackGeometry(new THREE.RingGeometry(0.54, 0.66, 24));
     ringGeo.rotateX(-Math.PI / 2);
     this.dashRingMaterial = this.trackMaterial(
       new THREE.MeshBasicMaterial({
-        color: 0xffcf70,
+        color: 0xe6b85c,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.68,
         depthWrite: false,
+        toneMapped: true,
       }),
     );
     this.dashRingMesh = new THREE.Mesh(ringGeo, this.dashRingMaterial);
-    this.dashRingMesh.position.y = 0.025;
+    this.dashRingMesh.position.y = 0.028;
     this.dashRingMesh.name = 'dash-readiness-ring';
     this.root.add(this.dashRingMesh);
   }
 
   public sync(controller: PlayerController, deltaSeconds: number): void {
     const pos = controller.getPosition();
-    this.root.position.set(pos.x, 0, pos.z);
+    this.root.position.set(pos.x, pos.y, pos.z);
+    this.dashRingMesh.position.y = 0.028 - pos.y;
     this.visualRoot.rotation.y = controller.getFacingYaw();
 
     const isMoving = controller.isMoving();
     const isDashing = controller.isDashing();
+    const isGrounded = controller.isGrounded();
     const isInvulnerable = controller.isInvulnerable();
 
     const swingBlend = 1 - Math.exp(-14 * deltaSeconds);
-    if (isMoving && !isDashing) {
+    if (isDashing) {
+      this.leftLegPivot.rotation.x += (-0.45 - this.leftLegPivot.rotation.x) * swingBlend;
+      this.rightLegPivot.rotation.x += (0.5 - this.rightLegPivot.rotation.x) * swingBlend;
+      this.leftArmPivot.rotation.x += (0.6 - this.leftArmPivot.rotation.x) * swingBlend;
+      this.rightArmPivot.rotation.x += (0.6 - this.rightArmPivot.rotation.x) * swingBlend;
+    } else if (!isGrounded) {
+      this.leftLegPivot.rotation.x += (0.35 - this.leftLegPivot.rotation.x) * swingBlend;
+      this.rightLegPivot.rotation.x += (-0.3 - this.rightLegPivot.rotation.x) * swingBlend;
+      this.leftArmPivot.rotation.x += (-0.45 - this.leftArmPivot.rotation.x) * swingBlend;
+      this.rightArmPivot.rotation.x += (-0.45 - this.rightArmPivot.rotation.x) * swingBlend;
+    } else if (isMoving) {
       this.stridePhase += deltaSeconds * 13;
       const swing = Math.sin(this.stridePhase) * 0.6;
       this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * swingBlend;
       this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * swingBlend;
       this.leftArmPivot.rotation.x += (-swing * 0.85 - this.leftArmPivot.rotation.x) * swingBlend;
       this.rightArmPivot.rotation.x += (swing * 0.85 - this.rightArmPivot.rotation.x) * swingBlend;
-    } else if (isDashing) {
-      this.leftLegPivot.rotation.x += (-0.45 - this.leftLegPivot.rotation.x) * swingBlend;
-      this.rightLegPivot.rotation.x += (0.5 - this.rightLegPivot.rotation.x) * swingBlend;
-      this.leftArmPivot.rotation.x += (0.6 - this.leftArmPivot.rotation.x) * swingBlend;
-      this.rightArmPivot.rotation.x += (0.6 - this.rightArmPivot.rotation.x) * swingBlend;
     } else {
       this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * swingBlend;
       this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * swingBlend;
@@ -411,11 +485,12 @@ export class PlayerVisual {
     this.dashLean += (targetLean - this.dashLean) * (1 - Math.exp(-16 * deltaSeconds));
     this.visualRoot.rotation.x = this.dashLean;
 
+    // Keep emissive below bloom threshold (1.25) so only street lamps bloom
     if (isInvulnerable) {
-      this.torsoMaterial.emissive.setHex(0xffdf9e);
-      this.torsoMaterial.emissiveIntensity = 1.15;
-      this.visorMaterial.emissive.setHex(0xffdf9e);
-      this.visorMaterial.emissiveIntensity = 1.15;
+      this.torsoMaterial.emissive.setHex(0xffd27d);
+      this.torsoMaterial.emissiveIntensity = 0.72;
+      this.visorMaterial.emissive.setHex(0xffd27d);
+      this.visorMaterial.emissiveIntensity = 0.72;
     } else {
       this.torsoMaterial.emissive.setHex(0x000000);
       this.torsoMaterial.emissiveIntensity = 0;
@@ -425,12 +500,12 @@ export class PlayerVisual {
 
     const progress = controller.getDashCooldownProgress();
     if (progress >= 1) {
-      this.dashRingMaterial.color.setHex(0xffcf70);
-      this.dashRingMaterial.opacity = 0.72;
+      this.dashRingMaterial.color.setHex(0xe6b85c);
+      this.dashRingMaterial.opacity = 0.68;
       this.dashRingMesh.scale.setScalar(1);
     } else {
-      this.dashRingMaterial.color.setHex(0xb8a38d);
-      this.dashRingMaterial.opacity = 0.22 + progress * 0.3;
+      this.dashRingMaterial.color.setHex(0x9a8c7c);
+      this.dashRingMaterial.opacity = 0.22 + progress * 0.28;
       this.dashRingMesh.scale.setScalar(0.75 + progress * 0.25);
     }
   }

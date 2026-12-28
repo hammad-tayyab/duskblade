@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('loads urban game scene with live Rapier simulation and zero console errors', async ({
+test('loads urban game scene with behind-player camera, crosshair, and zero console errors', async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -25,10 +25,18 @@ test('loads urban game scene with live Rapier simulation and zero console errors
   const canvas = app.locator('canvas');
   await expect(canvas).toBeVisible({ timeout: 10000 });
 
+  const crosshair = app.locator('.crosshair');
+  await expect(crosshair).toBeVisible({ timeout: 5000 });
+
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   expect(box?.width ?? 0).toBeGreaterThanOrEqual(300);
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(200);
+
+  const camDist = Number((await app.getAttribute('data-camera-distance')) ?? '0');
+  const camY = Number((await app.getAttribute('data-camera-y')) ?? '0');
+  expect(camDist).toBeCloseTo(6, 1);
+  expect(camY).toBeCloseTo(2.5, 1);
 
   await expect
     .poll(

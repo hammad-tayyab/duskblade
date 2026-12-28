@@ -4,6 +4,12 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
+export const BLOOM_DEFAULTS = {
+  strength: 0.22,
+  radius: 0.25,
+  threshold: 1.25,
+} as const;
+
 export interface EffectsOptions {
   bloomEnabled: boolean;
   width: number;
@@ -38,9 +44,9 @@ export function createPostEffects(
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(safeWidth, safeHeight),
-    0.4,
-    0.35,
-    0.88,
+    BLOOM_DEFAULTS.strength,
+    BLOOM_DEFAULTS.radius,
+    BLOOM_DEFAULTS.threshold,
   );
   composer.addPass(bloomPass);
 

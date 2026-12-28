@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('player moves with WASD, dashes, aims with mouse, and stays inside urban bounds', async ({
+test('player moves with WASD, jumps with Space, dashes with Shift, and stays inside bounds', async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -22,11 +22,6 @@ test('player moves with WASD, dashes, aims with mouse, and stays inside urban bo
   );
   await expect(app).toBeVisible({ timeout: 15000 });
 
-  const canvas = app.locator('canvas');
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-
-  // Wait for simulation to tick before sampling initial position
   await expect
     .poll(async () => Number((await app.getAttribute('data-rapier-steps')) ?? '0'), {
       timeout: 15000,
@@ -39,10 +34,7 @@ test('player moves with WASD, dashes, aims with mouse, and stays inside urban bo
   expect(Math.abs(initialZ)).toBeLessThan(0.2);
   expect(await app.getAttribute('data-player-in-bounds')).toBe('true');
 
-  // Move mouse pointer over canvas to verify aim raycast works cleanly
-  await page.mouse.move((box?.x ?? 0) + (box?.width ?? 640) * 0.75, (box?.y ?? 0) + (box?.height ?? 480) * 0.35);
-
-  // Hold D to move east until the simulation advances the player cleanly
+  // Hold D to strafe east relative to initial camera yaw (0)
   await page.keyboard.down('KeyD');
   await expect
     .poll(async () => Number((await app.getAttribute('data-player-x')) ?? '0'), {
@@ -52,24 +44,35 @@ test('player moves with WASD, dashes, aims with mouse, and stays inside urban bo
     .toBeGreaterThan(0.8);
   await page.keyboard.up('KeyD');
 
-  expect(await app.getAttribute('data-player-in-bounds')).toBe('true');
-
-  // Hold W and tap Space to dash toward the north boundary wall
-  await page.keyboard.down('KeyW');
+  // Press Space to jump and verify vertical displacement
   await page.keyboard.press('Space');
+  await expect
+    .poll(async () => Number((await app.getAttribute('data-player-y')) ?? '0'), {
+      timeout: 10000,
+      intervals: [50],
+      message: 'Expected player-y to rise when pressing Space to jump',
+    })
+    .toBeGreaterThan(0.25);
+
+  // Hold W and tap ShiftLeft to dash north
+  await page.keyboard.down('KeyW');
+  await page.keyboard.press('ShiftLeft');
   await expect
     .poll(async () => Number((await app.getAttribute('data-player-z')) ?? '0'), {
       timeout: 10000,
-      message: 'Expected player-z to move north while holding KeyW and dashing',
+      message: 'Expected player-z to move north while holding KeyW and dashing with ShiftLeft',
     })
     .toBeLessThan(-1.0);
   await page.keyboard.up('KeyW');
 
   const finalX = Number((await app.getAttribute('data-player-x')) ?? '999');
   const finalZ = Number((await app.getAttribute('data-player-z')) ?? '999');
+  const camY = Number((await app.getAttribute('data-camera-y')) ?? '0');
+
   expect(await app.getAttribute('data-player-in-bounds')).toBe('true');
   expect(Math.abs(finalX)).toBeLessThanOrEqual(19.6);
   expect(Math.abs(finalZ)).toBeLessThanOrEqual(19.6);
+  expect(camY).toBeGreaterThanOrEqual(0.35);
 
   expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   expect(pageErrors, `Unexpected page errors: ${pageErrors.join(' | ')}`).toEqual([]);
