@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { BLOOM_DEFAULTS } from '../../src/render/effects';
+import { createRadialLightPoolMaterial } from '../../src/render/lights';
 import { MAP_PALETTES, type MapMood } from '../../src/render/sky';
 
 describe('Graphics & lighting configuration (src/render)', () => {
@@ -47,5 +49,15 @@ describe('Graphics & lighting configuration (src/render)', () => {
     expect(BLOOM_DEFAULTS.strength).toBeGreaterThan(0);
     expect(BLOOM_DEFAULTS.strength).toBeLessThanOrEqual(0.35);
     expect(BLOOM_DEFAULTS.threshold).toBeGreaterThanOrEqual(1.1);
+  });
+
+  it('creates smooth additive radial gradient light-pool materials', () => {
+    const mat = createRadialLightPoolMaterial(0xffb45a, 0.28);
+    expect(mat.transparent).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(mat.blending).toBe(THREE.AdditiveBlending);
+    expect(mat.uniforms.uPeakOpacity.value).toBeCloseTo(0.28, 5);
+    expect(mat.fragmentShader).toContain('smoothstep');
+    mat.dispose();
   });
 });

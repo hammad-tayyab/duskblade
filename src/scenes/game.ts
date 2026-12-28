@@ -46,7 +46,7 @@ import {
   PunchArcEffect,
 } from '../render/combat-fx';
 import { createPostEffects, type PostEffects } from '../render/effects';
-import { createLightingRig, type LightingRig } from '../render/lights';
+import { createLightingRig, createRadialLightPoolMaterial, type LightingRig } from '../render/lights';
 import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
@@ -1900,6 +1900,16 @@ export class GameScene {
     lantern.position.y = 2.95;
     group.add(lantern);
 
+    // Smooth radial warm gradient glow on the gazebo deck and ground
+    const gPoolGeo = this.trackGeometry(new THREE.PlaneGeometry(8.5, 8.5));
+    gPoolGeo.rotateX(-Math.PI / 2);
+    const gPool = new THREE.Mesh(
+      gPoolGeo,
+      this.trackMaterial(createRadialLightPoolMaterial(0xffb45a, 0.22)),
+    );
+    gPool.position.y = 0.44;
+    group.add(gPool);
+
     scene.add(group);
   }
 
@@ -2119,6 +2129,16 @@ export class GameScene {
         scene.add(bulb);
       }
     }
+
+    // Soft ambient warm gradient pool under market festoon lights
+    const marketPoolGeo = this.trackGeometry(new THREE.PlaneGeometry(13.5, 13.5));
+    marketPoolGeo.rotateX(-Math.PI / 2);
+    const marketPool = new THREE.Mesh(
+      marketPoolGeo,
+      this.trackMaterial(createRadialLightPoolMaterial(0xffb866, 0.14)),
+    );
+    marketPool.position.set(cx - 1.0, 0.04, cz);
+    scene.add(marketPool);
   }
 
   private addWaterTower(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
@@ -2311,21 +2331,13 @@ export class GameScene {
         flatShading: true,
       }),
     );
-    const poolMat = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0xffb35c,
-        transparent: true,
-        opacity: 0.12,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
+    const poolMat = this.trackMaterial(createRadialLightPoolMaterial(0xffb45a, 0.28));
 
     const baseGeo = this.trackGeometry(new THREE.CylinderGeometry(0.18, 0.24, 0.52, 6));
     const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.075, 0.1, 3.6, 6));
     const lanternGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.32, 0));
     const capGeo = this.trackGeometry(new THREE.ConeGeometry(0.42, 0.28, 6));
-    const poolGeo = this.trackGeometry(new THREE.CircleGeometry(2.5, 18));
+    const poolGeo = this.trackGeometry(new THREE.PlaneGeometry(9.2, 9.2));
     poolGeo.rotateX(-Math.PI / 2);
 
     for (const lamp of lamps) {
@@ -2354,7 +2366,7 @@ export class GameScene {
       group.add(cap);
 
       const pool = new THREE.Mesh(poolGeo, poolMat);
-      pool.position.y = 0.036;
+      pool.position.y = 0.04;
       group.add(pool);
 
       scene.add(group);

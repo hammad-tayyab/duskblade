@@ -84,3 +84,44 @@ export function createLightingRig(
     },
   };
 }
+
+const RADIAL_POOL_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const RADIAL_POOL_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uPeakOpacity;
+  varying vec2 vUv;
+  void main() {
+    vec2 centered = vUv * 2.0 - 1.0;
+    float d = length(centered);
+    // Gaussian falloff eased smoothly to zero well before the quad boundary
+    float glow = exp(-d * d * 4.2) * smoothstep(1.0, 0.72, d);
+    gl_FragColor = vec4(uColor, glow * uPeakOpacity);
+  }
+`;
+
+export function createRadialLightPoolMaterial(
+  colorHex: number,
+  peakOpacity: number,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uPeakOpacity: { value: peakOpacity },
+    },
+    vertexShader: RADIAL_POOL_VERTEX,
+    fragmentShader: RADIAL_POOL_FRAGMENT,
+  });
+}

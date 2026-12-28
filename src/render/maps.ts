@@ -2,6 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { ArenaBounds, MapId } from '../data';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
+import { createRadialLightPoolMaterial } from './lights';
 import { MAP_PALETTES } from './sky';
 import { createReflectivePond } from './water';
 
@@ -78,6 +79,8 @@ function addWoodenLanternPost(
   woodMat: THREE.Material,
   bulbMat: THREE.Material,
   ironMat: THREE.Material,
+  poolGeo: THREE.BufferGeometry,
+  poolMat: THREE.Material,
   trackGeo: TrackGeo,
 ): void {
   const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 3.4, 0.18)), woodMat);
@@ -90,7 +93,9 @@ function addWoodenLanternPost(
   cap.rotation.y = Math.PI / 4;
   const bulb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.3, 0.24)), bulbMat);
   bulb.position.set(x + 0.58, 2.82, z);
-  group.add(post, arm, cap, bulb);
+  const pool = new THREE.Mesh(poolGeo, poolMat);
+  pool.position.set(x + 0.58, 0.04, z);
+  group.add(post, arm, cap, bulb, pool);
 }
 
 function addSplitRailFence(
@@ -753,13 +758,26 @@ export function buildCountrysideMap(
     staticColliders.push(physics.addStaticCuboid({ x: 0.55, y: 1.6, z: 0.55 }, { x: tx, y: 1.6, z: tz }));
   }
 
-  // Warm wooden lantern posts lining the crossroads (subtle HDR bloom)
+  // Warm wooden lantern posts lining the crossroads with smooth radial light pools
+  const lampPoolGeo = trackGeo(new THREE.PlaneGeometry(8.4, 8.4));
+  lampPoolGeo.rotateX(-Math.PI / 2);
+  const lampPoolMat = trackMat(createRadialLightPoolMaterial(0xffbe68, 0.24));
   const lampSpots: Array<[number, number]> = [
     [-4.6, -8.5], [4.6, 8.5], [-16, -4.6], [16, -4.6],
     [-4.6, 20], [4.6, -20],
   ];
   for (const [lx, lz] of lampSpots) {
-    addWoodenLanternPost(group, lx, lz, darkWoodMat, bulbMat, ironMat, trackGeo);
+    addWoodenLanternPost(group, lx, lz, darkWoodMat, bulbMat, ironMat, lampPoolGeo, lampPoolMat, trackGeo);
+  }
+
+  // Soft warm window-spill glow pools outside the 3 timber cottages
+  const winPoolGeo = trackGeo(new THREE.PlaneGeometry(7.2, 7.2));
+  winPoolGeo.rotateX(-Math.PI / 2);
+  const winPoolMat = trackMat(createRadialLightPoolMaterial(0xffc272, 0.15));
+  for (const [wx, wz] of [[-24, 21.5], [-31.5, -8], [10, -30.5]]) {
+    const wp = new THREE.Mesh(winPoolGeo, winPoolMat);
+    wp.position.set(wx, 0.04, wz);
+    group.add(wp);
   }
 
   // Moving grass tufts (3 InstancedMesh wind-phase sway groups)
@@ -1198,6 +1216,9 @@ export function buildSnowMap(
   group.add(arch);
 
   const crysGeo = trackGeo(new THREE.ConeGeometry(0.45, 2.0, 5));
+  const crysPoolGeo = trackGeo(new THREE.PlaneGeometry(7.6, 7.6));
+  crysPoolGeo.rotateX(-Math.PI / 2);
+  const crysPoolMat = trackMat(createRadialLightPoolMaterial(0x6ed4ff, 0.16));
   const crysSpots: Array<[number, number]> = [
     [14.5, 22.5], [29, 17], [15, -14], [-14, -14],
   ];
@@ -1209,7 +1230,9 @@ export function buildSnowMap(
     c2.position.set(cx + 0.55, 0.7, cz + 0.35);
     c2.scale.setScalar(0.7);
     c2.rotation.z = -0.25;
-    group.add(c1, c2);
+    const cp = new THREE.Mesh(crysPoolGeo, crysPoolMat);
+    cp.position.set(cx + 0.2, 0.04, cz + 0.1);
+    group.add(c1, c2, cp);
   }
 
   // 8. Supply Sleds, Campfires, Snowmen, Wooden Lanterns & Barrels
@@ -1236,8 +1259,11 @@ export function buildSnowMap(
     staticColliders.push(physics.addStaticCuboid({ x: 0.9, y: 0.55, z: 1.4 }, { x: sx, y: 0.55, z: sz }));
   }
 
-  // Warm glowing campfires (HDR amber ember > 1.25 bloom threshold)
+  // Warm glowing campfires with smooth radial firelight gradients
   const flameGeo = trackGeo(new THREE.OctahedronGeometry(0.48, 0));
+  const firePoolGeo = trackGeo(new THREE.PlaneGeometry(10.5, 10.5));
+  firePoolGeo.rotateX(-Math.PI / 2);
+  const firePoolMat = trackMat(createRadialLightPoolMaterial(0xff8f3d, 0.34));
   const campfireSpots: Array<[number, number]> = [
     [-7.5, -7.5], [7.5, 7.5], [-16, 4.5], [16, -9.5],
   ];
@@ -1253,7 +1279,9 @@ export function buildSnowMap(
     const logB = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.18, 0.18)), darkLogMat);
     logB.position.set(fx, 0.28, fz);
     logB.rotation.y = -0.6;
-    group.add(ring, logA, logB);
+    const fp = new THREE.Mesh(firePoolGeo, firePoolMat);
+    fp.position.set(fx, 0.04, fz);
+    group.add(ring, logA, logB, fp);
     staticColliders.push(physics.addStaticCuboid({ x: 0.85, y: 0.35, z: 0.85 }, { x: fx, y: 0.35, z: fz }));
   }
 
@@ -1262,9 +1290,22 @@ export function buildSnowMap(
   addSnowman(group, 18, -17.5, -0.7, capMat, carrotMat, coalMat, bannerMat, trackGeo);
   addSnowman(group, -17.5, 22, 1.4, capMat, carrotMat, coalMat, bannerMat, trackGeo);
 
-  // Nordic lantern posts lining the cross-roads
+  // Nordic lantern posts lining the cross-roads with soft radial pools
+  const snowLampPoolGeo = trackGeo(new THREE.PlaneGeometry(8.4, 8.4));
+  snowLampPoolGeo.rotateX(-Math.PI / 2);
+  const snowLampPoolMat = trackMat(createRadialLightPoolMaterial(0xffb866, 0.26));
   for (const [lx, lz] of [[-4.8, -12], [4.8, 12], [-15, -4.8], [15, -4.8]]) {
-    addWoodenLanternPost(group, lx, lz, darkLogMat, amberWinMat, ironMat, trackGeo);
+    addWoodenLanternPost(group, lx, lz, darkLogMat, amberWinMat, ironMat, snowLampPoolGeo, snowLampPoolMat, trackGeo);
+  }
+
+  // Soft warm window-spill glow outside the Mountain Lodge & Nordic cabins
+  const lodgeWinPoolGeo = trackGeo(new THREE.PlaneGeometry(9.0, 9.0));
+  lodgeWinPoolGeo.rotateX(-Math.PI / 2);
+  const lodgeWinPoolMat = trackMat(createRadialLightPoolMaterial(0xffae52, 0.2));
+  for (const [wx, wz] of [[-24, -18.8], [21.5, -19.2], [-24, 19.8], [-12, 29.4]]) {
+    const lp = new THREE.Mesh(lodgeWinPoolGeo, lodgeWinPoolMat);
+    lp.position.set(wx, 0.04, wz);
+    group.add(lp);
   }
 
   // Dense multi-tiered snow-laden pine groves
