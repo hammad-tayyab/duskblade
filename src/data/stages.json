@@ -1,8 +1,8 @@
 {
   "totalStages": 35,
   "wavesPerStage": 2,
-  "wave2DelayAfterClearSeconds": 5,
-  "wave2ForcedStartSeconds": 45,
+  "wave2DelayAfterClearSeconds": 4,
+  "wave2ForcedStartSeconds": 35,
   "bossStages": [5, 10, 15, 20, 25, 30, 35],
   "player": {
     "maxHp": 100,
@@ -36,7 +36,7 @@
     "playerHitInvulnerabilitySeconds": 0.55,
     "hitFlashSeconds": 0.12,
     "villagerRespawnDelaySeconds": 2.5,
-    "spawnIntervalSeconds": 1.15,
+    "spawnIntervalSeconds": 0.6,
     "minSpawnDistance": 16.0
   },
   "pickups": {

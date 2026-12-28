@@ -14,7 +14,8 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.weapons.weapons[0]?.damage).toBe(25);
     expect(data.weapons.weapons[0]?.range).toBeGreaterThanOrEqual(3.5);
     expect(data.weapons.weapons[0]?.cooldownSeconds).toBeGreaterThan(0);
-    expect(data.stages.combat.spawnIntervalSeconds).toBeGreaterThanOrEqual(1.0);
+    expect(data.stages.combat.spawnIntervalSeconds).toBeGreaterThanOrEqual(0.5);
+    expect(data.stages.combat.spawnIntervalSeconds).toBeLessThanOrEqual(0.8);
     expect(data.stages.combat.minSpawnDistance).toBeGreaterThanOrEqual(14);
     expect(data.stages.pickups.healRestoreHp).toBeGreaterThan(0);
     expect(data.stages.pickups.magnetRadius).toBeGreaterThanOrEqual(
@@ -59,8 +60,8 @@ describe('Balance data JSON (src/data)', () => {
     // Stages & difficulty
     expect(data.stages.totalStages).toBe(35);
     expect(data.stages.wavesPerStage).toBe(2);
-    expect(data.stages.wave2DelayAfterClearSeconds).toBe(5);
-    expect(data.stages.wave2ForcedStartSeconds).toBe(45);
+    expect(data.stages.wave2DelayAfterClearSeconds).toBe(4);
+    expect(data.stages.wave2ForcedStartSeconds).toBe(35);
     expect(data.stages.bossStages).toEqual([5, 10, 15, 20, 25, 30, 35]);
     expect(data.stages.player.maxHp).toBe(100);
     expect(data.stages.player.baseHealDropChance).toBe(0.08);

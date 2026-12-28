@@ -137,7 +137,7 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     const tick15 = manager.update(1 / 60, { x: 0, y: 0, z: 0 });
     expect(tick15.spawned).toHaveLength(17);
 
-    // With burstWaveSpawn disabled (live game default), enemies stagger by spawnIntervalSeconds (1.15 s)
+    // With burstWaveSpawn disabled (live game default), enemies stagger by spawnIntervalSeconds (0.6 s)
     const staggered = new WaveManager({
       spawnPoints: [
         [0, -24],
@@ -154,8 +154,8 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     });
     staggered.startStage(5);
     expect(staggered.update(1 / 60, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(1);
-    expect(staggered.update(0.8, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(0);
-    expect(staggered.update(0.4, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(1);
+    expect(staggered.update(0.4, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(0);
+    expect(staggered.update(0.25, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(1);
   });
 
   it('supports playing any map roster at any stage via mapIdOverride', () => {

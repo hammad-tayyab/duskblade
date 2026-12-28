@@ -17,7 +17,7 @@ const ORIGIN = { x: 0, y: 0, z: 0 };
 describe('Wave manager (Sprint 4)', () => {
   const data = loadGameData();
 
-  it('starts Wave 2 exactly wave2DelayAfterClearSeconds (5 s) after Wave 1 is cleared', () => {
+  it('starts Wave 2 exactly wave2DelayAfterClearSeconds (4 s) after Wave 1 is cleared', () => {
     const manager = new WaveManager({
       spawnPoints: SPAWN_POINTS,
       spawnIntervalSeconds: 2.0,
@@ -44,14 +44,14 @@ describe('Wave manager (Sprint 4)', () => {
       manager.notifyEnemyKilled(1);
     }
 
-    // Countdown begins; Wave 2 must NOT start at 4.9 s
-    const beforeDelay = manager.update(4.9, ORIGIN);
+    // Countdown begins; Wave 2 must NOT start at 3.9 s
+    const beforeDelay = manager.update(3.9, ORIGIN);
     expect(beforeDelay.wave2StartedNow).toBe(false);
     expect(manager.getStatus().phase).toBe('wave1_cleared_countdown');
     expect(manager.getStatus().currentWave).toBe(1);
     expect(manager.getStatus().wave2CountdownSeconds).toBeCloseTo(0.1, 5);
 
-    // At 5.0 s Wave 2 starts cleanly without overlap
+    // At 4.0 s Wave 2 starts cleanly without overlap
     const atDelay = manager.update(0.1, ORIGIN);
     expect(atDelay.wave2StartedNow).toBe(true);
     expect(atDelay.wave2StartReason).toBe('cleared_delay');
@@ -61,7 +61,7 @@ describe('Wave manager (Sprint 4)', () => {
     expect(atDelay.spawned[0].wave).toBe(2);
   });
 
-  it('forces Wave 2 at wave2ForcedStartSeconds (45 s) even if Wave 1 enemies are still alive (overlap)', () => {
+  it('forces Wave 2 at wave2ForcedStartSeconds (35 s) even if Wave 1 enemies are still alive (overlap)', () => {
     const manager = new WaveManager({
       spawnPoints: SPAWN_POINTS,
       spawnIntervalSeconds: 2.0,
@@ -73,20 +73,20 @@ describe('Wave manager (Sprint 4)', () => {
     });
     manager.startStage(1);
 
-    // Leave all Wave 1 enemies alive up to 44.9 s
-    const at449 = manager.update(44.9, ORIGIN);
-    expect(at449.wave2StartedNow).toBe(false);
+    // Leave all Wave 1 enemies alive up to 34.9 s
+    const at349 = manager.update(34.9, ORIGIN);
+    expect(at349.wave2StartedNow).toBe(false);
     expect(manager.getStatus().currentWave).toBe(1);
     expect(manager.getStatus().wave1Alive).toBe(3);
 
-    // At 45.0 s Wave 2 starts overlapping surviving Wave 1 enemies
-    const at450 = manager.update(0.1, ORIGIN);
-    expect(at450.wave2StartedNow).toBe(true);
-    expect(at450.wave2StartReason).toBe('forced_overlap');
+    // At 35.0 s Wave 2 starts overlapping surviving Wave 1 enemies
+    const at350 = manager.update(0.1, ORIGIN);
+    expect(at350.wave2StartedNow).toBe(true);
+    expect(at350.wave2StartReason).toBe('forced_overlap');
     expect(manager.getStatus().currentWave).toBe(2);
     expect(manager.getStatus().wave2OverlappedWave1).toBe(true);
     expect(manager.getStatus().wave1Alive).toBe(3);
-    expect(at450.spawned.some((s) => s.wave === 2)).toBe(true);
+    expect(at350.spawned.some((s) => s.wave === 2)).toBe(true);
   });
 
   it('caps simultaneous living enemies at maxAliveEnemies (40) and drains queued enemies on kills', () => {
@@ -94,8 +94,8 @@ describe('Wave manager (Sprint 4)', () => {
       spawnPoints: SPAWN_POINTS,
       spawnIntervalSeconds: 0.1,
       minSpawnDistance: 14,
-      wave2DelayAfterClearSeconds: 5,
-      wave2ForcedStartSeconds: 45,
+      wave2DelayAfterClearSeconds: 4,
+      wave2ForcedStartSeconds: 35,
       difficulty: data.stages.difficulty,
       burstWaveSpawn: true,
     });
@@ -103,8 +103,8 @@ describe('Wave manager (Sprint 4)', () => {
     manager.startStage(35);
     expect(manager.getStatus().totalEnemiesInStage).toBe(74);
 
-    // Advance past 45 s so both waves are active
-    manager.update(50, ORIGIN);
+    // Advance past 35 s so both waves are active
+    manager.update(40, ORIGIN);
     const status = manager.getStatus();
     expect(status.totalAlive).toBe(40);
     expect(status.totalQueued).toBe(34);
