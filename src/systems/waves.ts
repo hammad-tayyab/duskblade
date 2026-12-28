@@ -1,12 +1,27 @@
-import type { DifficultyRules } from '../data';
+import type { DifficultyRules, EnemyTier } from '../data';
 import type { Vec3 } from './physics';
 
 export type WavePhase = 'wave1' | 'wave1_cleared_countdown' | 'wave2' | 'stage_waves_cleared';
+export type WaveArchetypeId = 'villager' | 'weaponized_villager' | 'watchman';
 
 export interface StageEnemyCounts {
   total: number;
   wave1: number;
   wave2: number;
+}
+
+export interface StageComposition {
+  total: number;
+  wave1: number;
+  wave2: number;
+  wave1Basic: number;
+  wave1Elite: number;
+  wave2Basic: number;
+  wave2Elite: number;
+  totalBasic: number;
+  totalElite: number;
+  eliteScheduleWave1: WaveArchetypeId[];
+  eliteScheduleWave2: WaveArchetypeId[];
 }
 
 export function computeStageEnemyCounts(stage: number, difficulty: DifficultyRules): StageEnemyCounts {
@@ -17,15 +32,67 @@ export function computeStageEnemyCounts(stage: number, difficulty: DifficultyRul
   return { total, wave1, wave2 };
 }
 
+export function computeStageComposition(stage: number, difficulty: DifficultyRules): StageComposition {
+  const safeStage = Math.max(1, Math.floor(stage));
+  const counts = computeStageEnemyCounts(safeStage, difficulty);
+
+  const eliteScheduleWave1: WaveArchetypeId[] = [];
+  const eliteScheduleWave2: WaveArchetypeId[] = [];
+
+  if (safeStage === 1) {
+    // Stage 1 exception from PLAN.md: one weaponized villager with a stick in Wave 2
+    eliteScheduleWave2.push('weaponized_villager');
+  } else {
+    const eliteTotal = Math.min(3, Math.floor((safeStage + 1) / 2));
+    for (let i = 0; i < eliteTotal; i += 1) {
+      const id: WaveArchetypeId = i % 2 === 0 ? 'weaponized_villager' : 'watchman';
+      if (i % 2 === 0) {
+        if (eliteScheduleWave2.length < counts.wave2) {
+          eliteScheduleWave2.push(id);
+        } else {
+          eliteScheduleWave1.push(id);
+        }
+      } else if (eliteScheduleWave1.length < counts.wave1) {
+        eliteScheduleWave1.push(id);
+      } else {
+        eliteScheduleWave2.push(id);
+      }
+    }
+  }
+
+  const wave1Elite = eliteScheduleWave1.length;
+  const wave2Elite = eliteScheduleWave2.length;
+  const wave1Basic = Math.max(0, counts.wave1 - wave1Elite);
+  const wave2Basic = Math.max(0, counts.wave2 - wave2Elite);
+
+  return {
+    total: counts.total,
+    wave1: counts.wave1,
+    wave2: counts.wave2,
+    wave1Basic,
+    wave1Elite,
+    wave2Basic,
+    wave2Elite,
+    totalBasic: wave1Basic + wave2Basic,
+    totalElite: wave1Elite + wave2Elite,
+    eliteScheduleWave1,
+    eliteScheduleWave2,
+  };
+}
+
 export interface WaveEnemySpawn {
   wave: 1 | 2;
   spawnPoint: [number, number];
+  archetypeId: WaveArchetypeId;
+  tier: Extract<EnemyTier, 'basic' | 'elite'>;
 }
 
 export interface WaveTickResult {
   spawned: WaveEnemySpawn[];
   wave2StartedNow: boolean;
   wave2StartReason: 'cleared_delay' | 'forced_overlap' | null;
+  wave1ClearedNow: boolean;
+  wave2ClearedNow: boolean;
   allWavesCleared: boolean;
 }
 
@@ -57,7 +124,23 @@ export interface WaveManagerOptions {
   difficulty: DifficultyRules;
 }
 
+interface QueuedSpawn {
+  archetypeId: WaveArchetypeId;
+  tier: Extract<EnemyTier, 'basic' | 'elite'>;
+}
+
 const TIME_EPSILON = 1e-9;
+
+function buildWaveQueue(basicCount: number, elites: readonly WaveArchetypeId[]): QueuedSpawn[] {
+  const queue: QueuedSpawn[] = [];
+  for (let i = 0; i < basicCount; i += 1) {
+    queue.push({ archetypeId: 'villager', tier: 'basic' });
+  }
+  for (const eliteId of elites) {
+    queue.push({ archetypeId: eliteId, tier: 'elite' });
+  }
+  return queue;
+}
 
 export class WaveManager {
   private readonly spawnPoints: ReadonlyArray<[number, number]>;
@@ -73,11 +156,13 @@ export class WaveManager {
   private wave1ClearedElapsed = 0;
   private wave2Started = false;
   private wave2OverlappedWave1 = false;
+  private wave1ClearedEmitted = false;
+  private wave2ClearedEmitted = false;
   private spawnCooldown = 0;
   private nextSpawnPointIndex = 0;
 
-  private wave1Queued = 0;
-  private wave2Queued = 0;
+  private wave1Queue: QueuedSpawn[] = [];
+  private wave2Queue: QueuedSpawn[] = [];
   private wave1Alive = 0;
   private wave2Alive = 0;
   private totalEnemiesInStage = 0;
@@ -94,19 +179,21 @@ export class WaveManager {
   }
 
   public startStage(stage: number): void {
-    const counts = computeStageEnemyCounts(stage, this.difficulty);
+    const comp = computeStageComposition(stage, this.difficulty);
     this.stage = Math.max(1, Math.floor(stage));
     this.phase = 'wave1';
     this.stageElapsedSeconds = 0;
     this.wave1ClearedElapsed = 0;
     this.wave2Started = false;
     this.wave2OverlappedWave1 = false;
+    this.wave1ClearedEmitted = false;
+    this.wave2ClearedEmitted = false;
     this.spawnCooldown = 0;
-    this.wave1Queued = counts.wave1;
-    this.wave2Queued = counts.wave2;
+    this.wave1Queue = buildWaveQueue(comp.wave1Basic, comp.eliteScheduleWave1);
+    this.wave2Queue = buildWaveQueue(comp.wave2Basic, comp.eliteScheduleWave2);
     this.wave1Alive = 0;
     this.wave2Alive = 0;
-    this.totalEnemiesInStage = counts.total;
+    this.totalEnemiesInStage = comp.total;
     this.enemiesKilledInStage = 0;
   }
 
@@ -125,17 +212,24 @@ export class WaveManager {
 
     let wave2StartedNow = false;
     let wave2StartReason: 'cleared_delay' | 'forced_overlap' | null = null;
+    let wave1ClearedNow = false;
+    let wave2ClearedNow = false;
+
+    if (!this.wave1ClearedEmitted && this.wave1Queue.length === 0 && this.wave1Alive === 0) {
+      this.wave1ClearedEmitted = true;
+      wave1ClearedNow = true;
+    }
 
     if (!this.wave2Started) {
       if (this.stageElapsedSeconds + TIME_EPSILON >= this.wave2ForcedStartSeconds) {
-        const wave1StillActive = this.wave1Queued > 0 || this.wave1Alive > 0;
+        const wave1StillActive = this.wave1Queue.length > 0 || this.wave1Alive > 0;
         this.wave2Started = true;
         this.phase = 'wave2';
         this.wave2OverlappedWave1 = wave1StillActive;
         this.spawnCooldown = 0;
         wave2StartedNow = true;
         wave2StartReason = 'forced_overlap';
-      } else if (this.wave1Queued === 0 && this.wave1Alive === 0) {
+      } else if (this.wave1Queue.length === 0 && this.wave1Alive === 0) {
         this.phase = 'wave1_cleared_countdown';
         this.wave1ClearedElapsed += safeDt;
         if (this.wave1ClearedElapsed + TIME_EPSILON >= this.wave2DelayAfterClearSeconds) {
@@ -150,7 +244,7 @@ export class WaveManager {
     }
 
     const spawned: WaveEnemySpawn[] = [];
-    let activeQueued = this.wave1Queued + (this.wave2Started ? this.wave2Queued : 0);
+    let activeQueued = this.wave1Queue.length + (this.wave2Started ? this.wave2Queue.length : 0);
     let totalAlive = this.wave1Alive + this.wave2Alive;
 
     if (activeQueued > 0 && totalAlive < this.difficulty.maxAliveEnemies && this.spawnPoints.length > 0) {
@@ -161,22 +255,29 @@ export class WaveManager {
         totalAlive < this.difficulty.maxAliveEnemies
       ) {
         const waveToSpawn: 1 | 2 =
-          wave2StartedNow && this.wave2Queued > 0
+          wave2StartedNow && this.wave2Queue.length > 0
             ? 2
-            : this.wave1Queued > 0
+            : this.wave1Queue.length > 0
               ? 1
               : 2;
+        const nextEntry = waveToSpawn === 1 ? this.wave1Queue.shift() : this.wave2Queue.shift();
+        if (!nextEntry) {
+          break;
+        }
         const spawnPoint = this.pickNextSpawnPoint(playerPos);
         if (waveToSpawn === 1) {
-          this.wave1Queued -= 1;
           this.wave1Alive += 1;
         } else {
-          this.wave2Queued -= 1;
           this.wave2Alive += 1;
         }
-        spawned.push({ wave: waveToSpawn, spawnPoint });
+        spawned.push({
+          wave: waveToSpawn,
+          spawnPoint,
+          archetypeId: nextEntry.archetypeId,
+          tier: nextEntry.tier,
+        });
 
-        activeQueued = this.wave1Queued + (this.wave2Started ? this.wave2Queued : 0);
+        activeQueued = this.wave1Queue.length + (this.wave2Started ? this.wave2Queue.length : 0);
         totalAlive = this.wave1Alive + this.wave2Alive;
 
         if (this.spawnIntervalSeconds <= 0) {
@@ -189,10 +290,20 @@ export class WaveManager {
       this.spawnCooldown = 0;
     }
 
+    if (
+      this.wave2Started &&
+      !this.wave2ClearedEmitted &&
+      this.wave2Queue.length === 0 &&
+      this.wave2Alive === 0
+    ) {
+      this.wave2ClearedEmitted = true;
+      wave2ClearedNow = true;
+    }
+
     const allWavesCleared =
       this.wave2Started &&
-      this.wave1Queued === 0 &&
-      this.wave2Queued === 0 &&
+      this.wave1Queue.length === 0 &&
+      this.wave2Queue.length === 0 &&
       this.wave1Alive === 0 &&
       this.wave2Alive === 0;
     if (allWavesCleared) {
@@ -203,6 +314,8 @@ export class WaveManager {
       spawned,
       wave2StartedNow,
       wave2StartReason,
+      wave1ClearedNow,
+      wave2ClearedNow,
       allWavesCleared,
     };
   }
@@ -225,11 +338,11 @@ export class WaveManager {
       wave2CountdownSeconds,
       wave2ForcedInSeconds,
       wave1Alive: this.wave1Alive,
-      wave1RemainingToSpawn: this.wave1Queued,
+      wave1RemainingToSpawn: this.wave1Queue.length,
       wave2Alive: this.wave2Alive,
-      wave2RemainingToSpawn: this.wave2Queued,
+      wave2RemainingToSpawn: this.wave2Queue.length,
       totalAlive: this.wave1Alive + this.wave2Alive,
-      totalQueued: this.wave1Queued + this.wave2Queued,
+      totalQueued: this.wave1Queue.length + this.wave2Queue.length,
       totalEnemiesInStage: this.totalEnemiesInStage,
       enemiesKilledInStage: this.enemiesKilledInStage,
       wave2OverlappedWave1: this.wave2OverlappedWave1,

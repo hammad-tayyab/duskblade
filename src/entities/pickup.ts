@@ -161,9 +161,13 @@ export class PickupManager {
     playerAlive: boolean,
     playerNeedsHeal: boolean,
     pullAllXpGold: boolean,
+    pickupRadiusMultiplier = 1,
+    magnetRadiusMultiplier = 1,
   ): PickupUpdateResult {
     const safeDt = Math.max(0, dt);
     this.elapsedSeconds += safeDt;
+    const effectivePickupRadius = this.rules.pickupRadius * pickupRadiusMultiplier;
+    const effectiveMagnetRadius = this.rules.magnetRadius * magnetRadiusMultiplier;
 
     let goldCollected = 0;
     let xpCollected = 0;
@@ -197,7 +201,7 @@ export class PickupManager {
           const dz = playerPos.z - p.z;
           const dist = Math.hypot(dx, dz);
 
-          if (dist <= this.rules.pickupRadius) {
+          if (dist <= effectivePickupRadius) {
             if (p.kind === 'gold') {
               goldCollected += p.amount;
             } else if (p.kind === 'xp') {
@@ -216,7 +220,7 @@ export class PickupManager {
           }
 
           const shouldPull =
-            dist <= this.rules.magnetRadius || (pullAllXpGold && p.kind !== 'heal');
+            dist <= effectiveMagnetRadius || (pullAllXpGold && p.kind !== 'heal');
           if (shouldPull && dist > 1e-4) {
             const speed =
               pullAllXpGold && p.kind !== 'heal'

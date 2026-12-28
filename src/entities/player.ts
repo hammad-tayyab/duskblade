@@ -17,6 +17,7 @@ export interface PlayerInputFrame {
   cameraYaw: number;
   jumpRequested: boolean;
   dashRequested: boolean;
+  speedMultiplier?: number;
 }
 
 export interface PlayerControllerOptions {
@@ -195,12 +196,13 @@ export class PlayerController {
     }
 
     const isDashingNow = this.dashTimeRemaining > 0;
+    const effectiveMoveSpeed = this.rules.moveSpeed * (input.speedMultiplier ?? 1);
     const baseDx = isDashingNow
       ? this.dashDirX * this.rules.dashSpeed * fixedDt
-      : moveX * this.rules.moveSpeed * fixedDt;
+      : moveX * effectiveMoveSpeed * fixedDt;
     const baseDz = isDashingNow
       ? this.dashDirZ * this.rules.dashSpeed * fixedDt
-      : moveZ * this.rules.moveSpeed * fixedDt;
+      : moveZ * effectiveMoveSpeed * fixedDt;
     const desiredDx = baseDx + this.knockbackVx * fixedDt;
     const desiredDz = baseDz + this.knockbackVz * fixedDt;
 
@@ -354,8 +356,27 @@ export class PlayerController {
     knockbackZ: number,
     postHitIframesSeconds: number,
     hitFlashSeconds: number,
-  ): DamageResult {
-    const result = applyDamage(this.health, amount, {
+    options?: {
+      damageReduction?: number;
+      godMode?: boolean;
+      reviveCallback?: () => number | null;
+    },
+  ): DamageResult & { revived: boolean } {
+    if (options?.godMode) {
+      return {
+        applied: 0,
+        blockedByInvulnerability: true,
+        died: false,
+        remainingHp: this.health.current,
+        revived: false,
+      };
+    }
+
+    const reduction = clamp(options?.damageReduction ?? 0, 0, 0.9);
+    const scaledAmount =
+      amount > 0 ? Math.max(1, Math.round(amount * (1 - reduction))) : 0;
+
+    const result = applyDamage(this.health, scaledAmount, {
       invulnerable: this.invulnerabilityRemaining > 0,
       grantPostHitIframesSeconds: postHitIframesSeconds,
     });
@@ -364,7 +385,21 @@ export class PlayerController {
       this.knockbackVx = knockbackX;
       this.knockbackVz = knockbackZ;
     }
-    return result;
+    if (result.died && options?.reviveCallback) {
+      const reviveFraction = options.reviveCallback();
+      if (reviveFraction !== null && reviveFraction > 0) {
+        this.health.alive = true;
+        this.health.current = Math.max(1, Math.round(this.health.max * reviveFraction));
+        this.health.invulnerableRemaining = Math.max(this.health.invulnerableRemaining, 1.5);
+        return {
+          ...result,
+          died: false,
+          remainingHp: this.health.current,
+          revived: true,
+        };
+      }
+    }
+    return { ...result, revived: false };
   }
 
   public heal(amount: number): number {
@@ -506,6 +541,7 @@ export class PlayerVisual {
   private readonly rightLegPivot: THREE.Group;
   private readonly leftArmPivot: THREE.Group;
   private readonly rightArmPivot: THREE.Group;
+  private readonly meleeWeaponGroup: THREE.Group;
   private readonly dashRingMaterial: THREE.MeshBasicMaterial;
   private readonly dashRingMesh: THREE.Mesh;
   private readonly torsoMaterial: THREE.MeshStandardMaterial;
@@ -625,6 +661,31 @@ export class PlayerVisual {
     this.rightArmPivot = this.createArm(0.41, 1.24, this.torsoMaterial, skinMat);
     this.visualRoot.add(this.leftArmPivot, this.rightArmPivot);
 
+    // Low-poly melee blade unlocked after defeating Stage 5 Iron Golem
+    this.meleeWeaponGroup = new THREE.Group();
+    this.meleeWeaponGroup.position.set(0, -0.44, 0.08);
+    const hiltMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.85, flatShading: true }),
+    );
+    const bladeMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xd0d8e2,
+        metalness: 0.85,
+        roughness: 0.25,
+        flatShading: true,
+      }),
+    );
+    const hilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.22, 0.08)), hiltMat);
+    hilt.rotation.x = Math.PI / 2;
+    const guard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.24, 0.06, 0.08)), hiltMat);
+    guard.position.set(0, 0, 0.12);
+    const blade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.12, 0.82)), bladeMat);
+    blade.position.set(0, 0, 0.54);
+    blade.castShadow = true;
+    this.meleeWeaponGroup.add(hilt, guard, blade);
+    this.meleeWeaponGroup.visible = false;
+    this.rightArmPivot.add(this.meleeWeaponGroup);
+
     // Head + forward-pointing cap/visor on +Z
     const headGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.44, 0.44));
     const head = new THREE.Mesh(headGeo, skinMat);
@@ -663,7 +724,13 @@ export class PlayerVisual {
     this.root.add(this.dashRingMesh);
   }
 
-  public sync(controller: PlayerController, deltaSeconds: number, groundY = 0): void {
+  public sync(
+    controller: PlayerController,
+    deltaSeconds: number,
+    groundY = 0,
+    weaponId = 'fists',
+  ): void {
+    this.meleeWeaponGroup.visible = weaponId === 'melee';
     const pos = controller.getPosition();
     this.root.position.set(pos.x, pos.y, pos.z);
     this.dashRingMesh.position.y = groundY + 0.028 - pos.y;

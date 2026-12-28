@@ -46,7 +46,7 @@
       "name": "Magnet",
       "rarity": "common",
       "effect": "pickup_radius",
-      "value": null
+      "value": 0.35
     },
     {
       "id": "armor_plate",

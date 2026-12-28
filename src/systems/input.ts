@@ -22,6 +22,10 @@ const JUMP_CODES = new Set(['Space']);
 const DASH_CODES = new Set(['ShiftLeft', 'ShiftRight']);
 const ATTACK_CODES = new Set(['KeyF', 'KeyJ']);
 const RESTART_CODES = new Set(['KeyR']);
+const INTERACT_CODES = new Set(['KeyE']);
+const DEBUG_SKIP_STAGE_CODES = new Set(['KeyK']);
+const DEBUG_GIVE_WEAPON_CODES = new Set(['KeyU']);
+const DEBUG_GOD_MODE_CODES = new Set(['KeyG']);
 
 function clampMouseDelta(value: number): number {
   if (!Number.isFinite(value)) {
@@ -38,6 +42,10 @@ export class DesktopInput {
   private attackQueued = false;
   private attackHeld = false;
   private restartQueued = false;
+  private interactQueued = false;
+  private debugSkipStageQueued = false;
+  private debugGiveWeaponQueued = false;
+  private debugGodModeQueued = false;
   private pendingMouseX = 0;
   private pendingMouseY = 0;
   private pointerLocked = false;
@@ -71,6 +79,18 @@ export class DesktopInput {
         }
         if (RESTART_CODES.has(event.code)) {
           this.restartQueued = true;
+        }
+        if (INTERACT_CODES.has(event.code)) {
+          this.interactQueued = true;
+        }
+        if (DEBUG_SKIP_STAGE_CODES.has(event.code)) {
+          this.debugSkipStageQueued = true;
+        }
+        if (DEBUG_GIVE_WEAPON_CODES.has(event.code)) {
+          this.debugGiveWeaponQueued = true;
+        }
+        if (DEBUG_GOD_MODE_CODES.has(event.code)) {
+          this.debugGodModeQueued = true;
         }
       }
       if (ATTACK_CODES.has(event.code)) {
@@ -132,6 +152,10 @@ export class DesktopInput {
         this.attackQueued = false;
         this.attackHeld = false;
         this.restartQueued = false;
+        this.interactQueued = false;
+        this.debugSkipStageQueued = false;
+        this.debugGiveWeaponQueued = false;
+        this.debugGodModeQueued = false;
         this.pendingMouseX = 0;
         this.pendingMouseY = 0;
       }
@@ -145,6 +169,10 @@ export class DesktopInput {
       this.attackQueued = false;
       this.attackHeld = false;
       this.restartQueued = false;
+      this.interactQueued = false;
+      this.debugSkipStageQueued = false;
+      this.debugGiveWeaponQueued = false;
+      this.debugGodModeQueued = false;
       this.pendingMouseX = 0;
       this.pendingMouseY = 0;
     };
@@ -207,6 +235,30 @@ export class DesktopInput {
     return requested;
   }
 
+  public consumeInteractRequest(): boolean {
+    const requested = this.interactQueued;
+    this.interactQueued = false;
+    return requested;
+  }
+
+  public consumeDebugSkipStageRequest(): boolean {
+    const requested = this.debugSkipStageQueued;
+    this.debugSkipStageQueued = false;
+    return requested;
+  }
+
+  public consumeDebugGiveWeaponRequest(): boolean {
+    const requested = this.debugGiveWeaponQueued;
+    this.debugGiveWeaponQueued = false;
+    return requested;
+  }
+
+  public consumeDebugGodModeRequest(): boolean {
+    const requested = this.debugGodModeQueued;
+    this.debugGodModeQueued = false;
+    return requested;
+  }
+
   public releasePointerLock(): void {
     if (document.pointerLockElement === this.targetElement && typeof document.exitPointerLock === 'function') {
       try {
@@ -239,6 +291,10 @@ export class DesktopInput {
     this.attackQueued = false;
     this.attackHeld = false;
     this.restartQueued = false;
+    this.interactQueued = false;
+    this.debugSkipStageQueued = false;
+    this.debugGiveWeaponQueued = false;
+    this.debugGodModeQueued = false;
     this.pendingMouseX = 0;
     this.pendingMouseY = 0;
     window.removeEventListener('keydown', this.onKeyDownBound);

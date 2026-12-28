@@ -42,11 +42,59 @@
         { "id": "thrower", "name": "Thrower", "behaviour": "Lobs rocks" }
       ],
       "elite": [
-        { "id": "weaponized_villager", "name": "Weaponized villager", "behaviour": "Stick or blade" },
-        { "id": "watchman", "name": "Watchman", "behaviour": "Blocks from the front" }
+        {
+          "id": "weaponized_villager",
+          "name": "Weaponized villager",
+          "behaviour": "Stick or blade",
+          "maxHp": 85,
+          "moveSpeed": 3.7,
+          "damage": 13,
+          "attackRange": 2.1,
+          "attackWindupSeconds": 0.42,
+          "attackCooldownSeconds": 1.35,
+          "knockback": 6.0,
+          "colliderRadius": 0.46,
+          "colliderHalfHeight": 0.46
+        },
+        {
+          "id": "watchman",
+          "name": "Watchman",
+          "behaviour": "Blocks from the front",
+          "maxHp": 105,
+          "moveSpeed": 3.1,
+          "damage": 12,
+          "attackRange": 1.85,
+          "attackWindupSeconds": 0.45,
+          "attackCooldownSeconds": 1.5,
+          "knockback": 5.5,
+          "colliderRadius": 0.5,
+          "colliderHalfHeight": 0.48,
+          "frontBlockArcDeg": 115,
+          "frontBlockDamageMultiplier": 0.25
+        }
       ],
       "bosses": [
-        { "id": "iron_golem", "name": "Iron Golem", "bossStage": 5, "behaviour": "Slam shockwave" },
+        {
+          "id": "iron_golem",
+          "name": "Iron Golem",
+          "bossStage": 5,
+          "behaviour": "Slam shockwave",
+          "maxHp": 380,
+          "moveSpeed": 2.85,
+          "damage": 14,
+          "attackRange": 2.7,
+          "attackWindupSeconds": 0.55,
+          "attackCooldownSeconds": 1.5,
+          "knockback": 9.0,
+          "colliderRadius": 0.95,
+          "colliderHalfHeight": 1.05,
+          "slamDamage": 22,
+          "slamRadius": 6.2,
+          "slamWindupSeconds": 0.85,
+          "slamRecoverSeconds": 1.35,
+          "slamCooldownSeconds": 5.0,
+          "slamJumpClearanceY": 1.15
+        },
         { "id": "butcher", "name": "Butcher", "bossStage": 10, "behaviour": "Charge and cleaver spin" }
       ]
     },

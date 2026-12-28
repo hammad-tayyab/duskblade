@@ -106,7 +106,15 @@ export class HitParticlePool {
   }
 }
 
-export type DamageNumberKind = 'enemy' | 'player' | 'dodge' | 'heal' | 'gold' | 'xp';
+export type DamageNumberKind =
+  | 'enemy'
+  | 'player'
+  | 'dodge'
+  | 'heal'
+  | 'gold'
+  | 'xp'
+  | 'blocked'
+  | 'revive';
 
 interface FloatingNumberEntry {
   el: HTMLDivElement;
@@ -217,10 +225,12 @@ export class PunchArcEffect {
     dirZ: number,
     range: number,
     hand: 'left' | 'right',
+    colorHex = 0xffe4a8,
   ): void {
     this.age = 0;
     this.active = true;
     this.targetScale = range * 0.72;
+    this.material.color.setHex(colorHex);
     this.mesh.position.set(origin.x, origin.y + 1.05, origin.z);
     this.mesh.rotation.set(0, Math.atan2(dirX, dirZ) + (hand === 'left' ? 0.08 : -0.08), 0);
     this.mesh.scale.setScalar(this.targetScale * 0.45);

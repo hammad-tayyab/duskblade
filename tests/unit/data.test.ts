@@ -20,6 +20,11 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.stages.pickups.magnetRadius).toBeGreaterThanOrEqual(
       data.stages.pickups.pickupRadius,
     );
+    expect(data.stages.chests.interactRadius).toBeGreaterThan(0);
+    expect(data.weapons.weapons[1]?.damage).toBeGreaterThan(data.weapons.weapons[0]!.damage!);
+    expect(data.enemies.maps.urban.elite[0]?.maxHp).toBeGreaterThan(0);
+    expect(data.enemies.maps.urban.elite[1]?.frontBlockArcDeg).toBeGreaterThan(0);
+    expect(data.enemies.maps.urban.bosses[0]?.slamRadius).toBeGreaterThan(0);
     expect(data.weapons.weapons[1]?.id).toBe('melee');
     expect(data.weapons.weapons[1]?.ammoDrop).toBeNull();
     expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(2);

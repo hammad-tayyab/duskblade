@@ -23,7 +23,12 @@
       "stageEnd": 10,
       "ammoDrop": null,
       "enemyTopWeapon": "fists",
-      "healDropMultiplier": 2
+      "healDropMultiplier": 2,
+      "damage": 42,
+      "range": 4.5,
+      "arcDeg": 155,
+      "cooldownSeconds": 0.36,
+      "knockback": 8.5
     },
     {
       "id": "bow",

@@ -46,6 +46,9 @@
     "magnetSpeed": 11.5,
     "scatterRadius": 1.15
   },
+  "chests": {
+    "interactRadius": 2.8
+  },
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,
     "enemyDamageMultiplierPerStage": 1.05,

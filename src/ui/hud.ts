@@ -1,5 +1,13 @@
+import type { ItemRarity } from '../data';
 import type { WaveStatusSnapshot } from '../systems/waves';
 import type { XpSnapshot } from '../systems/xp';
+
+export interface HudItemEntry {
+  id: string;
+  name: string;
+  rarity: ItemRarity;
+  count: number;
+}
 
 export interface HudState {
   hp: number;
@@ -8,11 +16,30 @@ export interface HudState {
   weaponName: string;
   wave: WaveStatusSnapshot;
   xp: XpSnapshot;
+  timedChestCountdownSeconds: number;
+  interactPrompt: { label: string; affordable: boolean } | null;
+  boss: { name: string; hp: number; maxHp: number } | null;
+  items: HudItemEntry[];
+  reviveCharges: number;
+  godMode: boolean;
+  stageGateHint: string | null;
 }
+
+export type BannerTone = 'stage' | 'item' | 'boss' | 'weapon' | 'debug';
 
 const BANNER_DURATION_SECONDS = 2.6;
 
-function formatWaveLabel(wave: WaveStatusSnapshot): string {
+function formatClock(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.ceil(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function formatWaveLabel(wave: WaveStatusSnapshot, stageGateHint: string | null): string {
+  if (stageGateHint) {
+    return stageGateHint;
+  }
   if (wave.phase === 'stage_waves_cleared') {
     return 'Waves Clear · Collect XP';
   }
@@ -36,13 +63,24 @@ export class HudOverlay {
   private readonly waveLabelEl: HTMLSpanElement;
   private readonly xpFillEl: HTMLDivElement;
   private readonly xpTextEl: HTMLSpanElement;
+  private readonly timedChestEl: HTMLSpanElement;
+
+  private readonly bossBarEl: HTMLDivElement;
+  private readonly bossNameEl: HTMLSpanElement;
+  private readonly bossHpTextEl: HTMLSpanElement;
+  private readonly bossFillEl: HTMLDivElement;
+
   private readonly bannerEl: HTMLDivElement;
+  private readonly interactEl: HTMLDivElement;
 
   private readonly vitalsPanel: HTMLDivElement;
   private readonly hpFillEl: HTMLDivElement;
   private readonly hpTextEl: HTMLSpanElement;
   private readonly goldValueEl: HTMLSpanElement;
   private readonly weaponValueEl: HTMLSpanElement;
+
+  private readonly itemsStripEl: HTMLDivElement;
+  private lastItemsSignature = '';
 
   private bannerRemaining = 0;
 
@@ -84,15 +122,55 @@ export class HudOverlay {
     this.xpTextEl.textContent = '0 / 100 XP';
 
     xpRow.append(xpTrack, this.xpTextEl);
-    this.stagePanel.append(header, xpRow);
 
-    // Non-blocking stage clear banner toast
+    this.timedChestEl = document.createElement('span');
+    this.timedChestEl.id = 'hud-timed-chest';
+    this.timedChestEl.className = 'hud-timed-chest';
+    this.timedChestEl.textContent = 'Timed chest in 1:30';
+
+    const subRow = document.createElement('div');
+    subRow.className = 'hud-stage-subrow';
+    subRow.append(this.timedChestEl);
+
+    this.stagePanel.append(header, xpRow, subRow);
+
+    // Boss HP bar (shown only while a boss is active)
+    this.bossBarEl = document.createElement('div');
+    this.bossBarEl.id = 'hud-boss-bar';
+    this.bossBarEl.className = 'hud-boss-bar';
+    this.bossBarEl.dataset.visible = 'false';
+
+    const bossHeader = document.createElement('div');
+    bossHeader.className = 'hud-boss-header';
+    this.bossNameEl = document.createElement('span');
+    this.bossNameEl.textContent = 'Iron Golem';
+    this.bossHpTextEl = document.createElement('span');
+    this.bossHpTextEl.textContent = '0 / 0';
+    bossHeader.append(this.bossNameEl, this.bossHpTextEl);
+
+    const bossTrack = document.createElement('div');
+    bossTrack.className = 'hud-boss-track';
+    this.bossFillEl = document.createElement('div');
+    this.bossFillEl.className = 'hud-boss-fill';
+    bossTrack.append(this.bossFillEl);
+
+    this.bossBarEl.append(bossHeader, bossTrack);
+
+    // Non-blocking banner toast
     this.bannerEl = document.createElement('div');
     this.bannerEl.id = 'hud-stage-banner';
     this.bannerEl.className = 'hud-stage-banner';
     this.bannerEl.dataset.visible = 'false';
+    this.bannerEl.dataset.tone = 'stage';
     this.bannerEl.setAttribute('role', 'status');
     this.bannerEl.setAttribute('aria-live', 'polite');
+
+    // Interact prompt near chests
+    this.interactEl = document.createElement('div');
+    this.interactEl.id = 'hud-interact-prompt';
+    this.interactEl.className = 'hud-interact-prompt';
+    this.interactEl.dataset.visible = 'false';
+    this.interactEl.dataset.affordable = 'true';
 
     // Bottom-left vitals (HP bar + gold + active weapon)
     this.vitalsPanel = document.createElement('div');
@@ -141,16 +219,49 @@ export class HudOverlay {
     metaRow.append(goldChip, this.weaponValueEl);
     this.vitalsPanel.append(hpBar, metaRow);
 
-    container.append(this.stagePanel, this.bannerEl, this.vitalsPanel);
+    // Bottom-right compact acquired items strip
+    this.itemsStripEl = document.createElement('div');
+    this.itemsStripEl.id = 'hud-items-strip';
+    this.itemsStripEl.className = 'hud-items-strip';
+    this.itemsStripEl.dataset.empty = 'true';
+
+    container.append(
+      this.stagePanel,
+      this.bossBarEl,
+      this.bannerEl,
+      this.interactEl,
+      this.vitalsPanel,
+      this.itemsStripEl,
+    );
   }
 
   public update(state: HudState): void {
     this.stageLabelEl.textContent = `Stage ${state.xp.stage} · Lv ${state.xp.playerLevel}`;
-    this.waveLabelEl.textContent = formatWaveLabel(state.wave);
+    this.waveLabelEl.textContent = formatWaveLabel(state.wave, state.stageGateHint);
 
     const xpPct = Math.max(0, Math.min(100, state.xp.progressRatio * 100));
     this.xpFillEl.style.width = `${xpPct.toFixed(1)}%`;
     this.xpTextEl.textContent = `${Math.floor(state.xp.currentXp)} / ${Math.floor(state.xp.requiredXp)} XP`;
+    this.timedChestEl.textContent = `Timed chest in ${formatClock(state.timedChestCountdownSeconds)}`;
+
+    if (state.boss) {
+      this.bossBarEl.dataset.visible = 'true';
+      this.bossNameEl.textContent = state.boss.name;
+      const bHp = Math.max(0, Math.ceil(state.boss.hp));
+      const bMax = Math.max(1, Math.ceil(state.boss.maxHp));
+      this.bossHpTextEl.textContent = `${bHp} / ${bMax}`;
+      this.bossFillEl.style.width = `${Math.max(0, Math.min(100, (bHp / bMax) * 100)).toFixed(1)}%`;
+    } else {
+      this.bossBarEl.dataset.visible = 'false';
+    }
+
+    if (state.interactPrompt) {
+      this.interactEl.textContent = state.interactPrompt.label;
+      this.interactEl.dataset.affordable = String(state.interactPrompt.affordable);
+      this.interactEl.dataset.visible = 'true';
+    } else {
+      this.interactEl.dataset.visible = 'false';
+    }
 
     const hp = Math.max(0, Math.ceil(state.hp));
     const maxHp = Math.max(1, Math.ceil(state.maxHp));
@@ -160,10 +271,23 @@ export class HudOverlay {
 
     this.goldValueEl.textContent = `${Math.max(0, Math.floor(state.gold))}`;
     this.weaponValueEl.textContent = state.weaponName;
+
+    const sig = `${state.godMode ? 'G' : ''}|${state.reviveCharges}|${state.items
+      .map((i) => `${i.id}:${i.count}`)
+      .join(',')}`;
+    if (sig !== this.lastItemsSignature) {
+      this.lastItemsSignature = sig;
+      this.renderItemsStrip(state.items, state.godMode);
+    }
   }
 
   public showStageBanner(clearedStage: number, newLevel: number): void {
-    this.bannerEl.textContent = `Stage ${clearedStage} Cleared · Level ${newLevel}`;
+    this.showBanner(`Stage ${clearedStage} Cleared · Level ${newLevel}`, 'stage');
+  }
+
+  public showBanner(text: string, tone: BannerTone = 'stage'): void {
+    this.bannerEl.textContent = text;
+    this.bannerEl.dataset.tone = tone;
     this.bannerEl.dataset.visible = 'true';
     this.bannerRemaining = BANNER_DURATION_SECONDS;
   }
@@ -185,7 +309,39 @@ export class HudOverlay {
 
   public dispose(): void {
     this.stagePanel.remove();
+    this.bossBarEl.remove();
     this.bannerEl.remove();
+    this.interactEl.remove();
     this.vitalsPanel.remove();
+    this.itemsStripEl.remove();
+  }
+
+  private renderItemsStrip(items: HudItemEntry[], godMode: boolean): void {
+    this.itemsStripEl.replaceChildren();
+    if (items.length === 0 && !godMode) {
+      this.itemsStripEl.dataset.empty = 'true';
+      return;
+    }
+    this.itemsStripEl.dataset.empty = 'false';
+
+    if (godMode) {
+      const godTag = document.createElement('span');
+      godTag.className = 'hud-god-tag';
+      godTag.textContent = 'GOD';
+      this.itemsStripEl.append(godTag);
+    }
+
+    for (const item of items) {
+      const chip = document.createElement('span');
+      chip.className = 'hud-item-chip';
+      chip.dataset.rarity = item.rarity;
+
+      const dot = document.createElement('span');
+      dot.className = 'hud-rarity-dot';
+      const label = document.createElement('span');
+      label.textContent = item.count > 1 ? `${item.name} ×${item.count}` : item.name;
+      chip.append(dot, label);
+      this.itemsStripEl.append(chip);
+    }
   }
 }

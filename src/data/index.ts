@@ -50,10 +50,18 @@ export interface EnemyArchetype {
   knockback?: number;
   colliderRadius?: number;
   colliderHalfHeight?: number;
+  frontBlockArcDeg?: number;
+  frontBlockDamageMultiplier?: number;
 }
 
 export interface BossArchetype extends EnemyArchetype {
   bossStage: number;
+  slamDamage?: number;
+  slamRadius?: number;
+  slamWindupSeconds?: number;
+  slamRecoverSeconds?: number;
+  slamCooldownSeconds?: number;
+  slamJumpClearanceY?: number;
 }
 
 export interface MapEnemyRoster {
@@ -161,6 +169,10 @@ export interface PickupRules {
   scatterRadius: number;
 }
 
+export interface ChestInteractionRules {
+  interactRadius: number;
+}
+
 export interface DifficultyRules {
   enemyHpMultiplierPerStage: number;
   enemyDamageMultiplierPerStage: number;
@@ -187,6 +199,7 @@ export interface StagesData {
   camera: CameraRules;
   combat: CombatRules;
   pickups: PickupRules;
+  chests: ChestInteractionRules;
   difficulty: DifficultyRules;
   maps: MapStageRange[];
 }
@@ -288,6 +301,29 @@ function validateWeapons(weapons: WeaponData): void {
     'weapons.fists.cooldownSeconds',
   );
   assertPositiveFinite(fists.knockback, 'INVALID_FISTS_STATS', 'weapons.fists.knockback');
+  const melee = weapons.weapons.find((w) => w.id === 'melee');
+  if (
+    !melee ||
+    melee.damage === undefined ||
+    melee.range === undefined ||
+    melee.arcDeg === undefined ||
+    melee.cooldownSeconds === undefined ||
+    melee.knockback === undefined
+  ) {
+    throw new DataValidationError(
+      'INVALID_MELEE_STATS',
+      'Melee weapon entry in weapons.json must define damage, range, arcDeg, cooldownSeconds, and knockback.',
+    );
+  }
+  assertPositiveFinite(melee.damage, 'INVALID_MELEE_STATS', 'weapons.melee.damage');
+  assertPositiveFinite(melee.range, 'INVALID_MELEE_STATS', 'weapons.melee.range');
+  assertPositiveFinite(melee.arcDeg, 'INVALID_MELEE_STATS', 'weapons.melee.arcDeg');
+  assertPositiveFinite(
+    melee.cooldownSeconds,
+    'INVALID_MELEE_STATS',
+    'weapons.melee.cooldownSeconds',
+  );
+  assertPositiveFinite(melee.knockback, 'INVALID_MELEE_STATS', 'weapons.melee.knockback');
 }
 
 function validateItems(items: ItemsData): void {
@@ -463,6 +499,11 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
       'pickups.magnetRadius must be >= pickups.pickupRadius.',
     );
   }
+  assertPositiveFinite(
+    stages.chests.interactRadius,
+    'INVALID_CHEST_RULE',
+    'chests.interactRadius',
+  );
   const villager = enemies.maps.urban.basic.find((e) => e.id === 'villager');
   if (
     !villager ||
@@ -505,6 +546,97 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     villager.colliderHalfHeight,
     'INVALID_VILLAGER_STATS',
     'villager.colliderHalfHeight',
+  );
+  const weaponized = enemies.maps.urban.elite.find((e) => e.id === 'weaponized_villager');
+  if (
+    !weaponized ||
+    weaponized.maxHp === undefined ||
+    weaponized.moveSpeed === undefined ||
+    weaponized.damage === undefined ||
+    weaponized.attackRange === undefined ||
+    weaponized.attackWindupSeconds === undefined ||
+    weaponized.attackCooldownSeconds === undefined ||
+    weaponized.knockback === undefined ||
+    weaponized.colliderRadius === undefined ||
+    weaponized.colliderHalfHeight === undefined
+  ) {
+    throw new DataValidationError(
+      'INVALID_ELITE_STATS',
+      'Urban weaponized_villager in enemies.json must define full combat stats.',
+    );
+  }
+  assertPositiveFinite(weaponized.maxHp, 'INVALID_ELITE_STATS', 'weaponized_villager.maxHp');
+  assertPositiveFinite(weaponized.damage, 'INVALID_ELITE_STATS', 'weaponized_villager.damage');
+
+  const watchman = enemies.maps.urban.elite.find((e) => e.id === 'watchman');
+  if (
+    !watchman ||
+    watchman.maxHp === undefined ||
+    watchman.moveSpeed === undefined ||
+    watchman.damage === undefined ||
+    watchman.attackRange === undefined ||
+    watchman.attackWindupSeconds === undefined ||
+    watchman.attackCooldownSeconds === undefined ||
+    watchman.knockback === undefined ||
+    watchman.colliderRadius === undefined ||
+    watchman.colliderHalfHeight === undefined ||
+    watchman.frontBlockArcDeg === undefined ||
+    watchman.frontBlockDamageMultiplier === undefined
+  ) {
+    throw new DataValidationError(
+      'INVALID_ELITE_STATS',
+      'Urban watchman in enemies.json must define full combat and shield stats.',
+    );
+  }
+  assertPositiveFinite(watchman.maxHp, 'INVALID_ELITE_STATS', 'watchman.maxHp');
+  assertPositiveFinite(watchman.frontBlockArcDeg, 'INVALID_ELITE_STATS', 'watchman.frontBlockArcDeg');
+  assertPositiveFinite(
+    watchman.frontBlockDamageMultiplier,
+    'INVALID_ELITE_STATS',
+    'watchman.frontBlockDamageMultiplier',
+  );
+
+  const ironGolem = enemies.maps.urban.bosses.find((b) => b.id === 'iron_golem');
+  if (
+    !ironGolem ||
+    ironGolem.maxHp === undefined ||
+    ironGolem.moveSpeed === undefined ||
+    ironGolem.damage === undefined ||
+    ironGolem.attackRange === undefined ||
+    ironGolem.attackWindupSeconds === undefined ||
+    ironGolem.attackCooldownSeconds === undefined ||
+    ironGolem.knockback === undefined ||
+    ironGolem.colliderRadius === undefined ||
+    ironGolem.colliderHalfHeight === undefined ||
+    ironGolem.slamDamage === undefined ||
+    ironGolem.slamRadius === undefined ||
+    ironGolem.slamWindupSeconds === undefined ||
+    ironGolem.slamRecoverSeconds === undefined ||
+    ironGolem.slamCooldownSeconds === undefined ||
+    ironGolem.slamJumpClearanceY === undefined
+  ) {
+    throw new DataValidationError(
+      'INVALID_BOSS_STATS',
+      'Urban iron_golem in enemies.json must define full boss and slam stats.',
+    );
+  }
+  assertPositiveFinite(ironGolem.maxHp, 'INVALID_BOSS_STATS', 'iron_golem.maxHp');
+  assertPositiveFinite(ironGolem.slamDamage, 'INVALID_BOSS_STATS', 'iron_golem.slamDamage');
+  assertPositiveFinite(ironGolem.slamRadius, 'INVALID_BOSS_STATS', 'iron_golem.slamRadius');
+  assertPositiveFinite(
+    ironGolem.slamWindupSeconds,
+    'INVALID_BOSS_STATS',
+    'iron_golem.slamWindupSeconds',
+  );
+  assertPositiveFinite(
+    ironGolem.slamCooldownSeconds,
+    'INVALID_BOSS_STATS',
+    'iron_golem.slamCooldownSeconds',
+  );
+  assertPositiveFinite(
+    ironGolem.slamJumpClearanceY,
+    'INVALID_BOSS_STATS',
+    'iron_golem.slamJumpClearanceY',
   );
   const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];
   if (

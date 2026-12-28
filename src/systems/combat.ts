@@ -123,6 +123,25 @@ export function healHealth(health: HealthState, amount: number): number {
   return restored;
 }
 
+export function isBlockedByFrontShield(
+  attackerPos: Vec3,
+  defenderPos: Vec3,
+  defenderFacingYaw: number,
+  shieldArcDeg: number,
+): boolean {
+  const dx = attackerPos.x - defenderPos.x;
+  const dz = attackerPos.z - defenderPos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist <= 1e-5) {
+    return false;
+  }
+  const fwdX = Math.sin(defenderFacingYaw);
+  const fwdZ = Math.cos(defenderFacingYaw);
+  const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+  const cosHalfArc = Math.cos(((shieldArcDeg / 2) * Math.PI) / 180);
+  return dot >= cosHalfArc;
+}
+
 export function isTargetInMeleeArc(
   attackerPos: Vec3,
   aimDirXZ: { x: number; z: number },

@@ -6,10 +6,13 @@ import {
   type StreetModelPlacement,
   type UrbanStreetLayout,
 } from '../data';
+import { IronGolemController, IronGolemVisual, type IronGolemStats } from '../entities/boss';
+import { ChestManager, type ActiveChestInfo } from '../entities/chest';
 import {
   createVillagerSharedAssets,
   VillagerController,
   VillagerVisual,
+  type UrbanEnemyArchetypeId,
   type VillagerSharedAssets,
   type VillagerStats,
 } from '../entities/enemy';
@@ -21,12 +24,21 @@ import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
+import {
+  getTimedChestCost,
+  ItemInventory,
+  rollChestItem,
+  TimedChestTimer,
+  type ChestKind,
+} from '../systems/chests';
 import { computeKnockback, isTargetInMeleeArc } from '../systems/combat';
 import { OrbitCameraRig } from '../systems/camera';
+import { scaleEnemyStats } from '../systems/difficulty';
 import { DesktopInput } from '../systems/input';
 import { createSeededRng, rollEnemyDrops, type Rng } from '../systems/loot';
 import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
-import { computeStageEnemyCounts, WaveManager } from '../systems/waves';
+import { WeaponProgression } from '../systems/progression';
+import { computeStageComposition, WaveManager } from '../systems/waves';
 import { XpTracker } from '../systems/xp';
 import { HudOverlay } from '../ui/hud';
 
@@ -37,13 +49,31 @@ export interface GameSceneOptions {
   bloomEnabled?: boolean;
 }
 
+interface WeaponCombatStats {
+  id: string;
+  name: string;
+  damage: number;
+  range: number;
+  arcDeg: number;
+  cooldownSeconds: number;
+  knockback: number;
+  healDropMultiplier: number;
+}
+
 interface ActiveVillager {
   controller: VillagerController;
   visual: VillagerVisual;
   wave: 1 | 2;
 }
 
+interface ActiveBoss {
+  controller: IronGolemController;
+  visual: IronGolemVisual;
+  name: string;
+}
+
 const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
+const PLAYABLE_WEAPON_IDS = ['fists', 'melee'] as const;
 
 export class GameScene {
   private readonly container: HTMLElement;
@@ -74,27 +104,30 @@ export class GameScene {
   private damageNumbers: DamageNumberOverlay | null = null;
   private villagerAssets: VillagerSharedAssets | null = null;
   private villagers: ActiveVillager[] = [];
+  private activeBoss: ActiveBoss | null = null;
   private pickupManager: PickupManager | null = null;
+  private chestManager: ChestManager | null = null;
   private waveManager: WaveManager | null = null;
   private xpTracker: XpTracker | null = null;
+  private readonly itemInventory = new ItemInventory();
+  private readonly weaponProgression = new WeaponProgression();
+  private timedChestTimer: TimedChestTimer | null = null;
   private rng: Rng = createSeededRng(1);
   private arenaBounds: ArenaBounds | null = null;
   private villagerSpawns: Array<[number, number]> = [];
-  private villagerStats: VillagerStats | null = null;
-  private fistsStats: {
-    damage: number;
-    range: number;
-    arcDeg: number;
-    cooldownSeconds: number;
-    knockback: number;
-  } | null = null;
-  private fistsHealDropMultiplier = 2;
-  private fistsName = 'Fists';
+  private enemyBaseStats = new Map<UrbanEnemyArchetypeId, VillagerStats>();
+  private ironGolemBaseStats: IronGolemStats | null = null;
+  private ironGolemName = 'Iron Golem';
+  private weaponStats = new Map<string, WeaponCombatStats>();
 
   private villagersKilled = 0;
   private villagerSpawnIndex = 0;
   private gold = 0;
   private stagesCleared = 0;
+  private bossSpawnedThisStage = false;
+  private bossDefeatedThisStage = false;
+  private godMode = false;
+  private lastKillPosition: Vec3 = { x: 0, y: 0, z: -4 };
   private restartCount = 0;
   private lastViewportWidth = 1;
   private lastViewportHeight = 1;
@@ -148,55 +181,118 @@ export class GameScene {
     const arenaBounds = urbanMap.arenaBounds;
     const cameraRules = this.gameData.stages.camera;
     const fistsEntry = this.gameData.weapons.weapons.find((w) => w.id === 'fists');
+    const meleeEntry = this.gameData.weapons.weapons.find((w) => w.id === 'melee');
     const villagerEntry = this.gameData.enemies.maps.urban.basic.find((e) => e.id === 'villager');
+    const weaponizedEntry = this.gameData.enemies.maps.urban.elite.find(
+      (e) => e.id === 'weaponized_villager',
+    );
+    const watchmanEntry = this.gameData.enemies.maps.urban.elite.find((e) => e.id === 'watchman');
+    const ironGolemEntry = this.gameData.enemies.maps.urban.bosses.find((b) => b.id === 'iron_golem');
+
     if (
       !fistsEntry?.damage ||
       !fistsEntry.range ||
       !fistsEntry.arcDeg ||
       !fistsEntry.cooldownSeconds ||
-      !fistsEntry.knockback
+      !fistsEntry.knockback ||
+      !meleeEntry?.damage ||
+      !meleeEntry.range ||
+      !meleeEntry.arcDeg ||
+      !meleeEntry.cooldownSeconds ||
+      !meleeEntry.knockback
     ) {
-      throw new Error('Missing fists combat stats in weapons.json.');
+      throw new Error('Missing fists/melee combat stats in weapons.json.');
     }
     if (
       !villagerEntry?.maxHp ||
-      !villagerEntry.moveSpeed ||
-      !villagerEntry.damage ||
-      !villagerEntry.attackRange ||
-      !villagerEntry.attackWindupSeconds ||
-      !villagerEntry.attackCooldownSeconds ||
-      !villagerEntry.knockback ||
-      !villagerEntry.colliderRadius ||
-      !villagerEntry.colliderHalfHeight
+      !weaponizedEntry?.maxHp ||
+      !watchmanEntry?.maxHp ||
+      !ironGolemEntry?.maxHp
     ) {
-      throw new Error('Missing villager stats in enemies.json.');
+      throw new Error('Missing urban enemy/boss stats in enemies.json.');
     }
+
     this.arenaBounds = arenaBounds;
     this.villagerSpawns = urbanStreetLayout.sprint3VillagerSpawns;
-    this.fistsStats = {
+    this.weaponStats.set('fists', {
+      id: fistsEntry.id,
+      name: fistsEntry.name,
       damage: fistsEntry.damage,
       range: fistsEntry.range,
       arcDeg: fistsEntry.arcDeg,
       cooldownSeconds: fistsEntry.cooldownSeconds,
       knockback: fistsEntry.knockback,
+      healDropMultiplier: fistsEntry.healDropMultiplier,
+    });
+    this.weaponStats.set('melee', {
+      id: meleeEntry.id,
+      name: meleeEntry.name,
+      damage: meleeEntry.damage,
+      range: meleeEntry.range,
+      arcDeg: meleeEntry.arcDeg,
+      cooldownSeconds: meleeEntry.cooldownSeconds,
+      knockback: meleeEntry.knockback,
+      healDropMultiplier: meleeEntry.healDropMultiplier,
+    });
+
+    this.enemyBaseStats.set('villager', {
+      maxHp: villagerEntry.maxHp,
+      moveSpeed: villagerEntry.moveSpeed!,
+      damage: villagerEntry.damage!,
+      attackRange: villagerEntry.attackRange!,
+      attackWindupSeconds: villagerEntry.attackWindupSeconds!,
+      attackCooldownSeconds: villagerEntry.attackCooldownSeconds!,
+      knockback: villagerEntry.knockback!,
+      colliderRadius: villagerEntry.colliderRadius!,
+      colliderHalfHeight: villagerEntry.colliderHalfHeight!,
+    });
+    this.enemyBaseStats.set('weaponized_villager', {
+      maxHp: weaponizedEntry.maxHp,
+      moveSpeed: weaponizedEntry.moveSpeed!,
+      damage: weaponizedEntry.damage!,
+      attackRange: weaponizedEntry.attackRange!,
+      attackWindupSeconds: weaponizedEntry.attackWindupSeconds!,
+      attackCooldownSeconds: weaponizedEntry.attackCooldownSeconds!,
+      knockback: weaponizedEntry.knockback!,
+      colliderRadius: weaponizedEntry.colliderRadius!,
+      colliderHalfHeight: weaponizedEntry.colliderHalfHeight!,
+    });
+    this.enemyBaseStats.set('watchman', {
+      maxHp: watchmanEntry.maxHp,
+      moveSpeed: watchmanEntry.moveSpeed!,
+      damage: watchmanEntry.damage!,
+      attackRange: watchmanEntry.attackRange!,
+      attackWindupSeconds: watchmanEntry.attackWindupSeconds!,
+      attackCooldownSeconds: watchmanEntry.attackCooldownSeconds!,
+      knockback: watchmanEntry.knockback!,
+      colliderRadius: watchmanEntry.colliderRadius!,
+      colliderHalfHeight: watchmanEntry.colliderHalfHeight!,
+      frontBlockArcDeg: watchmanEntry.frontBlockArcDeg,
+      frontBlockDamageMultiplier: watchmanEntry.frontBlockDamageMultiplier,
+    });
+
+    this.ironGolemName = ironGolemEntry.name;
+    this.ironGolemBaseStats = {
+      maxHp: ironGolemEntry.maxHp,
+      moveSpeed: ironGolemEntry.moveSpeed!,
+      damage: ironGolemEntry.damage!,
+      attackRange: ironGolemEntry.attackRange!,
+      attackWindupSeconds: ironGolemEntry.attackWindupSeconds!,
+      attackCooldownSeconds: ironGolemEntry.attackCooldownSeconds!,
+      knockback: ironGolemEntry.knockback!,
+      colliderRadius: ironGolemEntry.colliderRadius!,
+      colliderHalfHeight: ironGolemEntry.colliderHalfHeight!,
+      slamDamage: ironGolemEntry.slamDamage!,
+      slamRadius: ironGolemEntry.slamRadius!,
+      slamWindupSeconds: ironGolemEntry.slamWindupSeconds!,
+      slamRecoverSeconds: ironGolemEntry.slamRecoverSeconds!,
+      slamCooldownSeconds: ironGolemEntry.slamCooldownSeconds!,
+      slamJumpClearanceY: ironGolemEntry.slamJumpClearanceY!,
     };
-    this.fistsHealDropMultiplier = fistsEntry.healDropMultiplier;
-    this.fistsName = fistsEntry.name;
 
     const seedParam = new URLSearchParams(window.location.search).get('seed');
     const parsedSeed = seedParam !== null ? Number.parseInt(seedParam, 10) : Number.NaN;
     this.rng = createSeededRng(Number.isFinite(parsedSeed) ? parsedSeed : Date.now() >>> 0);
-    this.villagerStats = {
-      maxHp: villagerEntry.maxHp,
-      moveSpeed: villagerEntry.moveSpeed,
-      damage: villagerEntry.damage,
-      attackRange: villagerEntry.attackRange,
-      attackWindupSeconds: villagerEntry.attackWindupSeconds,
-      attackCooldownSeconds: villagerEntry.attackCooldownSeconds,
-      knockback: villagerEntry.knockback,
-      colliderRadius: villagerEntry.colliderRadius,
-      colliderHalfHeight: villagerEntry.colliderHalfHeight,
-    };
 
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -280,13 +376,17 @@ export class GameScene {
     this.hitParticles = new HitParticlePool();
     scene.add(this.hitParticles.group);
 
-    this.punchArc = new PunchArcEffect(this.fistsStats.arcDeg);
+    this.punchArc = new PunchArcEffect(fistsEntry.arcDeg);
     scene.add(this.punchArc.mesh);
 
     this.villagerAssets = createVillagerSharedAssets();
     this.pickupManager = new PickupManager(this.gameData.stages.pickups, arenaBounds);
     scene.add(this.pickupManager.group);
 
+    this.chestManager = new ChestManager(arenaBounds);
+    scene.add(this.chestManager.group);
+
+    this.timedChestTimer = new TimedChestTimer(this.gameData.items.timedChest.intervalSeconds);
     this.waveManager = new WaveManager({
       spawnPoints: this.villagerSpawns,
       spawnIntervalSeconds: this.gameData.stages.combat.spawnIntervalSeconds,
@@ -299,7 +399,7 @@ export class GameScene {
       this.getStageRequiredXp(1),
       this.gameData.stages.totalStages,
     );
-    this.waveManager.startStage(1);
+    this.startStage(1);
     this.syncHud();
 
     this.cameraRig = new OrbitCameraRig({
@@ -373,7 +473,12 @@ export class GameScene {
     this.pickupManager?.dispose();
     this.pickupManager = null;
 
+    this.chestManager?.dispose();
+    this.chestManager = null;
+
+    this.clearBoss();
     this.clearVillagers();
+    this.timedChestTimer = null;
     this.waveManager = null;
     this.xpTracker = null;
     this.villagerAssets?.dispose();
@@ -439,29 +544,119 @@ export class GameScene {
     const lockHint = document.createElement('div');
     lockHint.className = 'lock-hint';
     lockHint.textContent =
-      'Click to look · WASD move · Space jump · Shift dash · LMB/F punch · Esc unlock';
+      'Click to look · WASD move · Space jump · Shift dash · LMB/F attack · E open chest · Esc unlock';
 
     return { crosshair, lockHint };
   }
 
-  private getStageRequiredXp(stage: number): number {
-    const counts = computeStageEnemyCounts(stage, this.gameData.stages.difficulty);
-    return counts.total * this.gameData.enemies.drops.basic.xp;
+  private getActiveWeaponStats(): WeaponCombatStats {
+    const activeId = this.weaponProgression.getActiveWeaponId();
+    return this.weaponStats.get(activeId) ?? this.weaponStats.get('fists')!;
   }
 
-  private spawnSingleVillager(sx: number, sz: number, wave: 1 | 2): void {
-    if (!this.physics || !this.scene || !this.arenaBounds || !this.villagerStats || !this.villagerAssets) {
+  private getStageRequiredXp(stage: number): number {
+    const comp = computeStageComposition(stage, this.gameData.stages.difficulty);
+    return (
+      comp.totalBasic * this.gameData.enemies.drops.basic.xp +
+      comp.totalElite * this.gameData.enemies.drops.elite.xp
+    );
+  }
+
+  private isBossStage(stage: number): boolean {
+    return this.gameData.stages.bossStages.includes(stage);
+  }
+
+  private startStage(stage: number): void {
+    this.clearVillagers();
+    this.clearBoss();
+    this.pickupManager?.clear();
+    this.chestManager?.removeTimedChests();
+    this.bossSpawnedThisStage = false;
+    this.bossDefeatedThisStage = false;
+    this.waveManager?.startStage(stage);
+    this.lastKillPosition = { x: 0, y: 0, z: -4 };
+  }
+
+  private spawnEnemy(
+    sx: number,
+    sz: number,
+    wave: 1 | 2,
+    archetypeId: UrbanEnemyArchetypeId,
+    tier: 'basic' | 'elite',
+  ): void {
+    if (!this.physics || !this.scene || !this.arenaBounds || !this.villagerAssets) {
       return;
     }
+    const base = this.enemyBaseStats.get(archetypeId);
+    if (!base) {
+      return;
+    }
+    const stage = this.xpTracker?.getSnapshot().stage ?? 1;
+    const scaled = scaleEnemyStats(
+      base.maxHp,
+      base.damage,
+      stage,
+      this.gameData.stages.difficulty,
+    );
+    const stats: VillagerStats = {
+      ...base,
+      maxHp: scaled.maxHp,
+      damage: scaled.damage,
+    };
     const colorIdx = this.villagerSpawnIndex % VILLAGER_TUNICS.length;
     this.villagerSpawnIndex += 1;
-    const controller = new VillagerController(this.physics, this.villagerStats, this.arenaBounds, {
-      x: sx,
-      z: sz,
-    });
-    const visual = new VillagerVisual(this.villagerAssets, VILLAGER_TUNICS[colorIdx]);
+    const controller = new VillagerController(
+      this.physics,
+      stats,
+      this.arenaBounds,
+      { x: sx, z: sz },
+      archetypeId,
+      tier,
+    );
+    const visual = new VillagerVisual(
+      this.villagerAssets,
+      VILLAGER_TUNICS[colorIdx],
+      archetypeId,
+      stage,
+    );
     this.scene.add(visual.root);
     this.villagers.push({ controller, visual, wave });
+  }
+
+  private spawnIronGolemBoss(): void {
+    if (
+      !this.physics ||
+      !this.scene ||
+      !this.arenaBounds ||
+      !this.ironGolemBaseStats ||
+      !this.playerController ||
+      this.bossSpawnedThisStage
+    ) {
+      return;
+    }
+    const pPos = this.playerController.getPosition();
+    const spawnPt = this.pickDistantPoint(pPos, 16);
+    const controller = new IronGolemController(
+      this.physics,
+      this.ironGolemBaseStats,
+      this.arenaBounds,
+      { x: spawnPt[0], z: spawnPt[1] },
+    );
+    const visual = new IronGolemVisual(this.ironGolemBaseStats.slamRadius);
+    this.scene.add(visual.root);
+    this.activeBoss = { controller, visual, name: this.ironGolemName };
+    this.bossSpawnedThisStage = true;
+    this.hud?.showBanner(`Boss Approaching: ${this.ironGolemName}!`, 'boss');
+  }
+
+  private clearBoss(): void {
+    if (!this.activeBoss) {
+      return;
+    }
+    this.scene?.remove(this.activeBoss.visual.root);
+    this.activeBoss.visual.dispose();
+    this.activeBoss.controller.dispose();
+    this.activeBoss = null;
   }
 
   private clearVillagers(): void {
@@ -473,17 +668,192 @@ export class GameScene {
     this.villagers = [];
   }
 
+  private pickDistantPoint(playerPos: Vec3, minDist: number): [number, number] {
+    if (this.villagerSpawns.length === 0) {
+      return [0, -18];
+    }
+    const startIdx = Math.floor(this.rng() * this.villagerSpawns.length);
+    let best = this.villagerSpawns[startIdx];
+    let bestDist = -1;
+    for (let i = 0; i < this.villagerSpawns.length; i += 1) {
+      const pt = this.villagerSpawns[(startIdx + i) % this.villagerSpawns.length];
+      const d = Math.hypot(pt[0] - playerPos.x, pt[1] - playerPos.z);
+      if (d > bestDist) {
+        bestDist = d;
+        best = pt;
+      }
+      if (d >= minDist) {
+        return pt;
+      }
+    }
+    return best;
+  }
+
+  private spawnChestAt(kind: ChestKind, position: Vec3): void {
+    if (!this.chestManager) {
+      return;
+    }
+    const stage = this.xpTracker?.getSnapshot().stage ?? 1;
+    const cost =
+      kind === 'timed'
+        ? getTimedChestCost(stage, this.gameData.items.timedChest)
+        : 0;
+    this.chestManager.spawnChest(kind, position, cost);
+    if (kind === 'wave') {
+      this.hud?.showBanner('Wave Chest Spawned (Free)', 'item');
+    } else if (kind === 'timed') {
+      this.hud?.showBanner(`Timed Chest Spawned (${cost}g)`, 'item');
+    } else {
+      this.hud?.showBanner('Boss Chest Spawned (Free Rare/Epic)', 'boss');
+    }
+  }
+
+  private tryOpenNearestChest(): void {
+    if (!this.chestManager || !this.playerController || !this.playerController.isAlive()) {
+      return;
+    }
+    const nearest = this.chestManager.findNearestInteractable(
+      this.playerController.getPosition(),
+      this.gameData.stages.chests.interactRadius,
+    );
+    if (!nearest) {
+      return;
+    }
+    if (this.gold < nearest.cost) {
+      this.hud?.showBanner(`Need ${nearest.cost}g to open`, 'debug');
+      return;
+    }
+    const opened = this.chestManager.openChest(nearest.id);
+    if (!opened) {
+      return;
+    }
+    this.gold -= opened.cost;
+    const item = rollChestItem(this.gameData.items, opened.kind, this.rng);
+    const added = this.itemInventory.addItem(item);
+    if (added.immediateHeal > 0) {
+      const restored = this.playerController.heal(added.immediateHeal);
+      if (restored > 0) {
+        const pPos = this.playerController.getPosition();
+        this.damageNumbers?.spawn(
+          { x: pPos.x, y: pPos.y + 2.3, z: pPos.z },
+          `+${Math.round(restored)} HP`,
+          'heal',
+        );
+      }
+    }
+    this.hitParticles?.burst({ x: opened.position.x, y: 0.9, z: opened.position.z }, 0xffd27d, 10);
+    const rarityLabel = item.rarity.charAt(0).toUpperCase() + item.rarity.slice(1);
+    this.hud?.showBanner(`+ ${item.name} (${rarityLabel})`, 'item');
+    this.tryAdvanceStageIfReady();
+  }
+
+  private tryAdvanceStageIfReady(): void {
+    if (!this.xpTracker || !this.waveManager || !this.chestManager) {
+      return;
+    }
+    const stage = this.xpTracker.getSnapshot().stage;
+    const waveStatus = this.waveManager.getStatus();
+    const unopenedWave = this.chestManager.getUnopenedCount('wave');
+    const unopenedBoss = this.chestManager.getUnopenedCount('boss');
+
+    if (this.isBossStage(stage)) {
+      if (
+        this.xpTracker.isStageBarFilled() &&
+        !this.bossSpawnedThisStage &&
+        !this.bossDefeatedThisStage
+      ) {
+        this.spawnIronGolemBoss();
+        return;
+      }
+      if (!this.bossDefeatedThisStage || unopenedWave > 0 || unopenedBoss > 0) {
+        return;
+      }
+    } else if (
+      !this.xpTracker.isStageBarFilled() ||
+      waveStatus.phase !== 'stage_waves_cleared' ||
+      unopenedWave > 0
+    ) {
+      return;
+    }
+
+    const cleared = this.xpTracker.commitStageClear(
+      (nextStage) => this.getStageRequiredXp(nextStage),
+      this.isBossStage(stage),
+    );
+    this.stagesCleared += 1;
+    this.startStage(cleared.stage);
+    if (cleared.clearedStage !== null) {
+      this.hud?.showStageBanner(cleared.clearedStage, cleared.playerLevel);
+    }
+  }
+
+  private getStageGateHint(): string | null {
+    if (!this.xpTracker || !this.waveManager || !this.chestManager) {
+      return null;
+    }
+    const stage = this.xpTracker.getSnapshot().stage;
+    const unopenedWave = this.chestManager.getUnopenedCount('wave');
+    const unopenedBoss = this.chestManager.getUnopenedCount('boss');
+
+    if (this.isBossStage(stage)) {
+      if (this.activeBoss?.controller.isAlive()) {
+        return `Defeat ${this.activeBoss.name}!`;
+      }
+      if (unopenedBoss > 0) {
+        return 'Open Boss Chest to advance';
+      }
+    }
+    if (this.waveManager.getStatus().phase === 'stage_waves_cleared' && unopenedWave > 0) {
+      return `Open Wave Chest${unopenedWave > 1 ? 's' : ''} to advance`;
+    }
+    return null;
+  }
+
+  private formatInteractPrompt(chest: ActiveChestInfo | null): { label: string; affordable: boolean } | null {
+    if (!chest) {
+      return null;
+    }
+    const kindName =
+      chest.kind === 'wave' ? 'Wave Chest' : chest.kind === 'boss' ? 'Boss Chest' : 'Timed Chest';
+    const costLabel = chest.cost > 0 ? `${chest.cost}g` : 'Free';
+    return {
+      label: `Press E — Open ${kindName} (${costLabel})`,
+      affordable: this.gold >= chest.cost,
+    };
+  }
+
   private syncHud(): void {
     if (!this.hud || !this.playerController || !this.waveManager || !this.xpTracker) {
       return;
     }
+    const activeWeapon = this.getActiveWeaponStats();
+    const nearestChest = this.chestManager?.findNearestInteractable(
+      this.playerController.getPosition(),
+      this.gameData.stages.chests.interactRadius,
+    ) ?? null;
+    const bossInfo =
+      this.activeBoss && this.activeBoss.controller.isAlive()
+        ? {
+            name: this.activeBoss.name,
+            hp: this.activeBoss.controller.getHp(),
+            maxHp: this.activeBoss.controller.getMaxHp(),
+          }
+        : null;
+
     this.hud.update({
       hp: this.playerController.getHp(),
       maxHp: this.playerController.getMaxHp(),
       gold: this.gold,
-      weaponName: this.fistsName,
+      weaponName: activeWeapon.name,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),
+      timedChestCountdownSeconds: this.timedChestTimer?.getRemainingSeconds() ?? 0,
+      interactPrompt: this.formatInteractPrompt(nearestChest),
+      boss: bossInfo,
+      items: this.itemInventory.getCounts(),
+      reviveCharges: this.itemInventory.getReviveCharges(),
+      godMode: this.godMode,
+      stageGateHint: this.getStageGateHint(),
     });
   }
 
@@ -496,13 +866,19 @@ export class GameScene {
     this.villagerSpawnIndex = 0;
     this.gold = 0;
     this.stagesCleared = 0;
+    this.godMode = false;
     this.deathOverlay?.hide();
     this.hud?.clearBanner();
     this.hitParticles?.clear();
     this.punchArc?.clear();
     this.damageNumbers?.clear();
     this.pickupManager?.clear();
+    this.chestManager?.clear();
+    this.clearBoss();
     this.clearVillagers();
+    this.itemInventory.reset();
+    this.weaponProgression.reset();
+    this.timedChestTimer?.reset();
     this.playerController.reset({ x: 0, z: 0 });
     this.cameraRig = new OrbitCameraRig({
       rules: this.gameData.stages.camera,
@@ -510,7 +886,7 @@ export class GameScene {
       initialFocus: { x: 0, y: this.gameData.stages.camera.pivotHeight, z: 0 },
     });
     this.xpTracker?.reset(this.getStageRequiredXp(1));
-    this.waveManager?.startStage(1);
+    this.startStage(1);
     this.physics.syncQueries();
     this.syncHud();
     this.syncTelemetry();
@@ -1314,14 +1690,112 @@ export class GameScene {
     let jumpPending = this.input.consumeJumpRequest();
     let dashPending = this.input.consumeDashRequest();
     let attackPending = this.input.consumeAttackRequest() || this.input.isAttackHeld();
+    const interactPending = this.input.consumeInteractRequest();
+    const debugSkipPending = this.input.consumeDebugSkipStageRequest();
+    const debugWeaponPending = this.input.consumeDebugGiveWeaponRequest();
+    const debugGodPending = this.input.consumeDebugGodModeRequest();
     const restartPending = this.input.consumeRestartRequest();
 
     if (restartPending && !this.playerController.isAlive()) {
       this.restart();
     }
 
+    if (this.playerController.isAlive()) {
+      if (debugGodPending) {
+        this.godMode = !this.godMode;
+        this.hud?.showBanner(`God Mode: ${this.godMode ? 'ON' : 'OFF'}`, 'debug');
+      }
+      if (debugWeaponPending) {
+        const res = this.weaponProgression.grantNextAvailableWeapon(
+          this.gameData.weapons.weapons,
+          PLAYABLE_WEAPON_IDS,
+        );
+        if (res.weaponName) {
+          this.hud?.showBanner(`Weapon: ${res.weaponName}`, 'weapon');
+        }
+      }
+      if (debugSkipPending && this.xpTracker) {
+        const curStage = this.xpTracker.getSnapshot().stage;
+        if (this.isBossStage(curStage)) {
+          const unlocked = this.weaponProgression.unlockAfterBossStage(
+            curStage,
+            this.gameData.weapons.weapons,
+          );
+          if (unlocked.unlocked && unlocked.weaponName) {
+            this.hud?.showBanner(`Weapon Unlocked: ${unlocked.weaponName}!`, 'weapon');
+          }
+        }
+        const skipped = this.xpTracker.commitStageClear(
+          (nextStage) => this.getStageRequiredXp(nextStage),
+          true,
+        );
+        this.stagesCleared += 1;
+        this.startStage(skipped.stage);
+        this.hud?.showBanner(`Skipped to Stage ${skipped.stage}`, 'debug');
+      }
+      if (interactPending) {
+        this.tryOpenNearestChest();
+      }
+    }
+
     const combatRules = this.gameData.stages.combat;
-    const fistsStats = this.fistsStats;
+    const itemMods = this.itemInventory.getModifiers(this.gameData.items);
+    const activeWeapon = this.getActiveWeaponStats();
+    const effectiveCooldown = activeWeapon.cooldownSeconds / itemMods.attackSpeedMultiplier;
+    const effectiveDamage = Math.round(activeWeapon.damage * itemMods.weaponDamageMultiplier);
+
+    const applyPlayerHit = (
+      amount: number,
+      kbX: number,
+      kbZ: number,
+      pPos: Vec3,
+    ): void => {
+      if (!this.playerController || !this.playerController.isAlive()) {
+        return;
+      }
+      const dmg = this.playerController.takeDamage(
+        amount,
+        kbX,
+        kbZ,
+        combatRules.playerHitInvulnerabilitySeconds,
+        combatRules.hitFlashSeconds,
+        {
+          damageReduction: itemMods.damageTakenReduction,
+          godMode: this.godMode,
+          reviveCallback: () => this.itemInventory.consumeRevive(),
+        },
+      );
+      if (dmg.revived) {
+        this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.2, z: pPos.z }, 0xffe066, 14);
+        this.damageNumbers?.spawn(
+          { x: pPos.x, y: pPos.y + 2.2, z: pPos.z },
+          'SECOND WIND!',
+          'revive',
+        );
+        this.hud?.showBanner('Second Wind Triggered!', 'item');
+      } else if (dmg.blockedByInvulnerability) {
+        this.damageNumbers?.spawn(
+          { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
+          this.godMode ? 'GOD' : 'DODGE',
+          'dodge',
+        );
+      } else if (dmg.applied > 0) {
+        this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0xff5a4e, 8);
+        this.damageNumbers?.spawn(
+          { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
+          `-${dmg.applied}`,
+          'player',
+        );
+        if (dmg.died) {
+          this.input?.releasePointerLock();
+          this.deathOverlay?.show(
+            this.villagersKilled,
+            this.xpTracker?.getSnapshot().stage ?? 1,
+            this.gold,
+          );
+        }
+      }
+    };
 
     this.physics.step(deltaSeconds, (fixedDt: number) => {
       if (!this.playerController) {
@@ -1333,17 +1807,28 @@ export class GameScene {
         cameraYaw,
         jumpRequested: jumpPending,
         dashRequested: dashPending,
+        speedMultiplier: itemMods.moveSpeedMultiplier,
       });
       jumpPending = false;
       dashPending = false;
 
-      // Player fists attack (keep checking held state across every fixed substep)
+      // Player attack (Fists or unlocked Melee blade)
       const shouldAttack = attackPending || Boolean(this.input?.isAttackHeld());
-      if (shouldAttack && fistsStats && this.playerController.isAlive()) {
-        const attack = this.playerController.tryTriggerFistsAttack(cameraYaw, fistsStats);
+      if (shouldAttack && this.playerController.isAlive()) {
+        const attack = this.playerController.tryTriggerFistsAttack(cameraYaw, {
+          cooldownSeconds: effectiveCooldown,
+        });
         if (attack.triggered) {
           const pPos = this.playerController.getPosition();
-          this.punchArc?.trigger(pPos, attack.dirX, attack.dirZ, fistsStats.range, attack.hand);
+          this.punchArc?.trigger(
+            pPos,
+            attack.dirX,
+            attack.dirZ,
+            activeWeapon.range,
+            attack.hand,
+            activeWeapon.id === 'melee' ? 0xd9ebff : 0xffe4a8,
+          );
+
           for (const v of this.villagers) {
             if (!v.controller.isAlive()) {
               continue;
@@ -1355,32 +1840,34 @@ export class GameScene {
                 { x: attack.dirX, z: attack.dirZ },
                 vPos,
                 v.controller.getRadius(),
-                fistsStats.range,
-                fistsStats.arcDeg,
+                activeWeapon.range,
+                activeWeapon.arcDeg,
               )
             ) {
-              const kb = computeKnockback(pPos, vPos, fistsStats.knockback);
-              const hit = v.controller.takeDamage(
-                fistsStats.damage,
+              const kb = computeKnockback(pPos, vPos, activeWeapon.knockback);
+              const hit = v.controller.takeDirectionalDamage(
+                effectiveDamage,
+                pPos,
                 kb.x,
                 kb.z,
                 combatRules.hitFlashSeconds,
               );
               const fxOrigin: Vec3 = { x: vPos.x, y: 1.15, z: vPos.z };
-              this.hitParticles?.burst(fxOrigin, 0xffd27d, 8);
+              this.hitParticles?.burst(fxOrigin, hit.blockedByShield ? 0xb8c7d9 : 0xffd27d, 8);
               this.damageNumbers?.spawn(
                 { x: vPos.x, y: 1.9, z: vPos.z },
-                `${hit.applied}`,
-                'enemy',
+                hit.blockedByShield ? `${hit.applied} BLK` : `${hit.applied}`,
+                hit.blockedByShield ? 'blocked' : 'enemy',
               );
               if (hit.died) {
                 this.villagersKilled += 1;
+                this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
                 this.waveManager?.notifyEnemyKilled(v.wave);
                 const drops = rollEnemyDrops({
-                  tier: 'basic',
+                  tier: v.controller.getTier(),
                   dropsTable: this.gameData.enemies.drops,
                   baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
-                  weaponHealDropMultiplier: this.fistsHealDropMultiplier,
+                  weaponHealDropMultiplier: activeWeapon.healDropMultiplier,
                   rng: this.rng,
                 });
                 this.pickupManager?.spawnDrops(
@@ -1392,11 +1879,65 @@ export class GameScene {
               }
             }
           }
+
+          if (this.activeBoss?.controller.isAlive()) {
+            const bPos = this.activeBoss.controller.getPosition();
+            if (
+              isTargetInMeleeArc(
+                pPos,
+                { x: attack.dirX, z: attack.dirZ },
+                bPos,
+                this.activeBoss.controller.getRadius(),
+                activeWeapon.range,
+                activeWeapon.arcDeg,
+              )
+            ) {
+              const kb = computeKnockback(pPos, bPos, activeWeapon.knockback);
+              const hit = this.activeBoss.controller.takeDamage(
+                effectiveDamage,
+                kb.x,
+                kb.z,
+                combatRules.hitFlashSeconds,
+              );
+              this.hitParticles?.burst({ x: bPos.x, y: 1.6, z: bPos.z }, 0xffb35c, 9);
+              this.damageNumbers?.spawn(
+                { x: bPos.x, y: 3.1, z: bPos.z },
+                `${hit.applied}`,
+                'enemy',
+              );
+              if (hit.died) {
+                this.bossDefeatedThisStage = true;
+                this.lastKillPosition = { x: bPos.x, y: 0, z: bPos.z };
+                const bossDrops = rollEnemyDrops({
+                  tier: 'boss',
+                  dropsTable: this.gameData.enemies.drops,
+                  baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
+                  weaponHealDropMultiplier: activeWeapon.healDropMultiplier,
+                  rng: this.rng,
+                });
+                this.pickupManager?.spawnDrops(
+                  bPos,
+                  bossDrops,
+                  this.gameData.stages.pickups.healRestoreHp,
+                  this.rng,
+                );
+                this.spawnChestAt('boss', bPos);
+                const stage = this.xpTracker?.getSnapshot().stage ?? 5;
+                const unlock = this.weaponProgression.unlockAfterBossStage(
+                  stage,
+                  this.gameData.weapons.weapons,
+                );
+                if (unlock.unlocked && unlock.weaponName) {
+                  this.hud?.showBanner(`Weapon Unlocked: ${unlock.weaponName}!`, 'weapon');
+                }
+              }
+            }
+          }
         }
       }
       attackPending = false;
 
-      // Villager AI update & strikes
+      // Enemy AI update & strikes
       const pPos = this.playerController.getPosition();
       const pAlive = this.playerController.isAlive();
       const livingPositions: Vec3[] = [];
@@ -1417,43 +1958,61 @@ export class GameScene {
           continue;
         }
         if (strike && this.playerController.isAlive()) {
-          const dmg = this.playerController.takeDamage(
-            strike.damage,
-            strike.knockbackX,
-            strike.knockbackZ,
-            combatRules.playerHitInvulnerabilitySeconds,
-            combatRules.hitFlashSeconds,
-          );
-          if (dmg.blockedByInvulnerability) {
-            this.damageNumbers?.spawn(
-              { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
-              'DODGE',
-              'dodge',
-            );
-          } else if (dmg.applied > 0) {
-            this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0xff5a4e, 8);
-            this.damageNumbers?.spawn(
-              { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
-              `-${dmg.applied}`,
-              'player',
-            );
-            if (dmg.died) {
-              this.input?.releasePointerLock();
-              this.deathOverlay?.show(
-                this.villagersKilled,
-                this.xpTracker?.getSnapshot().stage ?? 1,
-                this.gold,
-              );
-            }
-          }
+          applyPlayerHit(strike.damage, strike.knockbackX, strike.knockbackZ, pPos);
         }
       }
 
-      // Advance wave manager (2 waves with 5 s clear delay or 60 s overlap)
+      // Iron Golem boss update & slam shockwave
+      if (this.activeBoss) {
+        const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+        if (bossEvent) {
+          if (bossEvent.type === 'slam') {
+            this.activeBoss.visual.triggerShockwave();
+            this.hitParticles?.burst(
+              { x: bossEvent.origin.x, y: 0.35, z: bossEvent.origin.z },
+              0xff9c4a,
+              14,
+            );
+          }
+          if (bossEvent.hitPlayer) {
+            applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
+          }
+        }
+        if (
+          !this.activeBoss.controller.isAlive() &&
+          this.activeBoss.controller.getDeathTimer() >= 1.6
+        ) {
+          this.clearBoss();
+        }
+      }
+
+      // Timed chest timer runs continuously across stages
+      if (pAlive && this.timedChestTimer?.tick(fixedDt, false)) {
+        const pt = this.pickDistantPoint(pPos, 10);
+        this.spawnChestAt('timed', { x: pt[0], y: 0, z: pt[1] });
+      }
+
+      // Advance wave manager (2 waves + elites + wave chests)
       if (this.waveManager && pAlive) {
         const waveTick = this.waveManager.update(fixedDt, pPos);
         for (const spawn of waveTick.spawned) {
-          this.spawnSingleVillager(spawn.spawnPoint[0], spawn.spawnPoint[1], spawn.wave);
+          this.spawnEnemy(
+            spawn.spawnPoint[0],
+            spawn.spawnPoint[1],
+            spawn.wave,
+            spawn.archetypeId,
+            spawn.tier,
+          );
+        }
+        if (waveTick.wave1ClearedNow) {
+          this.spawnChestAt('wave', this.lastKillPosition);
+        }
+        if (waveTick.wave2ClearedNow) {
+          this.spawnChestAt('wave', {
+            x: this.lastKillPosition.x + 1.8,
+            y: 0,
+            z: this.lastKillPosition.z,
+          });
         }
       }
 
@@ -1467,6 +2026,8 @@ export class GameScene {
           true,
           needsHeal,
           waveStatus.phase === 'stage_waves_cleared',
+          itemMods.pickupRadiusMultiplier,
+          itemMods.magnetRadiusMultiplier,
         );
 
         if (pickupResult.goldCollected > 0) {
@@ -1496,19 +2057,10 @@ export class GameScene {
             `+${pickupResult.xpCollected} XP`,
             'xp',
           );
-          const xpRes = this.xpTracker.addXp(pickupResult.xpCollected, (nextStage) =>
-            this.getStageRequiredXp(nextStage),
-          );
-          if (xpRes.stageCleared) {
-            this.stagesCleared += 1;
-            this.clearVillagers();
-            this.pickupManager.clear();
-            this.waveManager.startStage(xpRes.stage);
-            if (xpRes.clearedStage !== null) {
-              this.hud?.showStageBanner(xpRes.clearedStage, xpRes.playerLevel);
-            }
-          }
+          this.xpTracker.recordXp(pickupResult.xpCollected);
         }
+
+        this.tryAdvanceStageIfReady();
       }
     });
 
@@ -1529,11 +2081,18 @@ export class GameScene {
       );
       groundShadowY = hit ? Math.max(0, playerPos.y + 0.5 - hit.timeOfImpact) : 0;
     }
-    this.playerVisual.sync(this.playerController, deltaSeconds, groundShadowY);
+    this.playerVisual.sync(
+      this.playerController,
+      deltaSeconds,
+      groundShadowY,
+      this.weaponProgression.getActiveWeaponId(),
+    );
 
     for (const v of this.villagers) {
       v.visual.sync(v.controller, deltaSeconds, this.camera);
     }
+    this.activeBoss?.visual.sync(this.activeBoss.controller, deltaSeconds);
+    this.chestManager?.update(deltaSeconds);
 
     this.hitParticles?.update(deltaSeconds);
     this.punchArc?.update(deltaSeconds);
@@ -1623,6 +2182,19 @@ export class GameScene {
     this.container.dataset.gold = String(this.gold);
     this.container.dataset.stagesCleared = String(this.stagesCleared);
     this.container.dataset.pickupsActive = String(this.pickupManager?.getActiveCount() ?? 0);
+    this.container.dataset.unopenedWaveChests = String(
+      this.chestManager?.getUnopenedCount('wave') ?? 0,
+    );
+    this.container.dataset.unopenedBossChests = String(
+      this.chestManager?.getUnopenedCount('boss') ?? 0,
+    );
+    this.container.dataset.timedChestsActive = String(
+      this.chestManager?.getUnopenedCount('timed') ?? 0,
+    );
+    this.container.dataset.itemsCollected = String(this.itemInventory.getTotalItemsCollected());
+    this.container.dataset.activeWeapon = this.weaponProgression.getActiveWeaponId();
+    this.container.dataset.bossAlive = String(this.activeBoss?.controller.isAlive() ?? false);
+    this.container.dataset.godMode = String(this.godMode);
     this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
     this.container.dataset.restartCount = String(this.restartCount);
   }

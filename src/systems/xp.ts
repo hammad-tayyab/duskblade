@@ -86,6 +86,59 @@ export class XpTracker {
     };
   }
 
+  public isStageBarFilled(): boolean {
+    return this.currentXp >= this.requiredXp;
+  }
+
+  public recordXp(amount: number): {
+    barJustFilled: boolean;
+    barFilled: boolean;
+    currentXp: number;
+    requiredXp: number;
+  } {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new XpRuleError(
+        'INVALID_XP_AMOUNT',
+        `XP amount must be a finite number >= 0, got ${amount}.`,
+      );
+    }
+    const wasFilled = this.currentXp >= this.requiredXp;
+    this.currentXp += amount;
+    const barFilled = this.currentXp >= this.requiredXp;
+    return {
+      barJustFilled: !wasFilled && barFilled,
+      barFilled,
+      currentXp: this.currentXp,
+      requiredXp: this.requiredXp,
+    };
+  }
+
+  public commitStageClear(
+    getNextStageRequiredXp: (nextStage: number) => number,
+    clearOverflow = false,
+  ): XpAddResult {
+    const clearedStage = this.stage;
+    this.currentXp = clearOverflow ? 0 : Math.max(0, this.currentXp - this.requiredXp);
+    this.stagesCleared += 1;
+    this.stage = Math.min(this.totalStages, this.stage + 1);
+    const nextRequired = getNextStageRequiredXp(this.stage);
+    if (!Number.isFinite(nextRequired) || nextRequired <= 0) {
+      throw new XpRuleError(
+        'INVALID_REQUIRED_XP',
+        `Next stage required XP must be a finite number > 0, got ${nextRequired}.`,
+      );
+    }
+    this.requiredXp = nextRequired;
+    return {
+      stageCleared: true,
+      clearedStage,
+      stage: this.stage,
+      playerLevel: this.stage,
+      currentXp: this.currentXp,
+      requiredXp: this.requiredXp,
+    };
+  }
+
   public getSnapshot(): XpSnapshot {
     const progressRatio = Math.max(0, Math.min(1, this.currentXp / this.requiredXp));
     return {
