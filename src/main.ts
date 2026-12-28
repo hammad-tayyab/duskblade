@@ -1,6 +1,7 @@
 import './style.css';
 import { loadGameData } from './data';
 import { GameScene } from './scenes/game';
+import { loadSaveData } from './systems/storage';
 
 function showFatalError(container: HTMLElement, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
@@ -29,14 +30,25 @@ let activeScene: GameScene | null = null;
 
 async function boot(): Promise<void> {
   const gameData = loadGameData();
+  const saved = loadSaveData();
   const params = new URLSearchParams(window.location.search);
-  const shadowsEnabled = params.get('shadows') !== '0';
-  const bloomEnabled = params.get('bloom') !== '0';
+  const shadowsEnabled =
+    params.has('shadows') ? params.get('shadows') !== '0' : saved.settings.shadows;
+  const bloomEnabled =
+    params.has('bloom') ? params.get('bloom') !== '0' : saved.settings.bloom;
+  const autoStart = params.get('play') === '1';
+
   const scene = new GameScene({
     container: container as HTMLElement,
     gameData,
     shadowsEnabled,
     bloomEnabled,
+    initialSettings: {
+      ...saved.settings,
+      shadows: shadowsEnabled,
+      bloom: bloomEnabled,
+    },
+    autoStart,
   });
   activeScene = scene;
   await scene.start();

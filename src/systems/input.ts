@@ -26,6 +26,7 @@ const INTERACT_CODES = new Set(['KeyE']);
 const DEBUG_SKIP_STAGE_CODES = new Set(['KeyK']);
 const DEBUG_GIVE_WEAPON_CODES = new Set(['KeyU']);
 const DEBUG_GOD_MODE_CODES = new Set(['KeyG']);
+const PAUSE_CODES = new Set(['KeyP']);
 const WEAPON_SLOT_CODES = new Map<string, number>([
   ['Digit1', 0],
   ['Digit2', 1],
@@ -55,6 +56,7 @@ export class DesktopInput {
   private debugSkipStageQueued = false;
   private debugGiveWeaponQueued = false;
   private debugGodModeQueued = false;
+  private pauseQueued = false;
   private weaponSlotQueued: number | null = null;
   private pendingMouseX = 0;
   private pendingMouseY = 0;
@@ -101,6 +103,9 @@ export class DesktopInput {
         }
         if (DEBUG_GOD_MODE_CODES.has(event.code)) {
           this.debugGodModeQueued = true;
+        }
+        if (PAUSE_CODES.has(event.code)) {
+          this.pauseQueued = true;
         }
         const slotIndex = WEAPON_SLOT_CODES.get(event.code);
         if (slotIndex !== undefined) {
@@ -170,6 +175,7 @@ export class DesktopInput {
         this.debugSkipStageQueued = false;
         this.debugGiveWeaponQueued = false;
         this.debugGodModeQueued = false;
+        this.pauseQueued = false;
         this.weaponSlotQueued = null;
         this.pendingMouseX = 0;
         this.pendingMouseY = 0;
@@ -188,6 +194,7 @@ export class DesktopInput {
       this.debugSkipStageQueued = false;
       this.debugGiveWeaponQueued = false;
       this.debugGodModeQueued = false;
+      this.pauseQueued = false;
       this.weaponSlotQueued = null;
       this.pendingMouseX = 0;
       this.pendingMouseY = 0;
@@ -275,6 +282,12 @@ export class DesktopInput {
     return requested;
   }
 
+  public consumePauseRequest(): boolean {
+    const requested = this.pauseQueued;
+    this.pauseQueued = false;
+    return requested;
+  }
+
   public consumeWeaponSlotRequest(): number | null {
     const slot = this.weaponSlotQueued;
     this.weaponSlotQueued = null;
@@ -317,6 +330,7 @@ export class DesktopInput {
     this.debugSkipStageQueued = false;
     this.debugGiveWeaponQueued = false;
     this.debugGodModeQueued = false;
+    this.pauseQueued = false;
     this.weaponSlotQueued = null;
     this.pendingMouseX = 0;
     this.pendingMouseY = 0;

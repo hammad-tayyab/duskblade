@@ -49,7 +49,9 @@ import { createLightingRig, type LightingRig } from '../render/lights';
 import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
+import { MainMenuOverlay } from './menu';
 import { VictoryOverlay } from './victory';
+import { SoundEngine, type SoundEffect } from '../systems/audio';
 import {
   getTimedChestCost,
   ItemInventory,
@@ -64,16 +66,29 @@ import { DesktopInput } from '../systems/input';
 import { createSeededRng, rollEnemyDrops, type Rng } from '../systems/loot';
 import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
 import { WeaponProgression } from '../systems/progression';
+import {
+  DEFAULT_SETTINGS,
+  loadSaveData,
+  recordRunProgress,
+  saveSettings,
+  type GameSettings,
+  type SavedProgress,
+} from '../systems/storage';
 import { computeStageComposition, WaveManager } from '../systems/waves';
 import { AMMO_DISPLAY_NAMES, WeaponLoadout } from '../systems/weapons';
 import { XpTracker } from '../systems/xp';
 import { HudOverlay } from '../ui/hud';
+import { PauseOverlay } from '../ui/pause';
+
+export type GameMode = 'menu' | 'playing' | 'paused' | 'dead' | 'victory';
 
 export interface GameSceneOptions {
   container: HTMLElement;
   gameData: GameData;
   shadowsEnabled?: boolean;
   bloomEnabled?: boolean;
+  initialSettings?: GameSettings;
+  autoStart?: boolean;
 }
 
 interface ActiveVillager {
@@ -95,9 +110,14 @@ const PLAYABLE_WEAPON_IDS = ['fists', 'melee', 'bow', 'pistol', 'shotgun', 'ar',
 export class GameScene {
   private readonly container: HTMLElement;
   private readonly gameData: GameData;
-  private readonly shadowsEnabled: boolean;
-  private readonly bloomEnabled: boolean;
+  private readonly autoStart: boolean;
+  private settings: GameSettings;
+  private savedProgress: SavedProgress;
+  private mode: GameMode = 'menu';
+  private readonly sound: SoundEngine;
   private readonly abortController = new AbortController();
+  private readonly livingPositionsScratch: Vec3[] = [];
+  private readonly aimDirScratch = new THREE.Vector3();
 
   private scene: THREE.Scene | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
@@ -115,6 +135,9 @@ export class GameScene {
   private crosshairEl: HTMLDivElement | null = null;
   private lockHintEl: HTMLDivElement | null = null;
   private hud: HudOverlay | null = null;
+  private pauseButtonEl: HTMLButtonElement | null = null;
+  private mainMenuOverlay: MainMenuOverlay | null = null;
+  private pauseOverlay: PauseOverlay | null = null;
   private deathOverlay: DeathOverlay | null = null;
   private victoryOverlay: VictoryOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
@@ -183,8 +206,16 @@ export class GameScene {
   public constructor(options: GameSceneOptions) {
     this.container = options.container;
     this.gameData = options.gameData;
-    this.shadowsEnabled = options.shadowsEnabled ?? true;
-    this.bloomEnabled = options.bloomEnabled ?? true;
+    this.savedProgress = loadSaveData();
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...this.savedProgress.settings,
+      ...options.initialSettings,
+      shadows: options.initialSettings?.shadows ?? options.shadowsEnabled ?? this.savedProgress.settings.shadows,
+      bloom: options.initialSettings?.bloom ?? options.bloomEnabled ?? this.savedProgress.settings.bloom,
+    };
+    this.autoStart = options.autoStart ?? false;
+    this.sound = new SoundEngine(this.settings.sound, this.settings.volume);
     this.onResizeBound = (): void => {
       this.handleResize();
     };
@@ -383,7 +414,49 @@ export class GameScene {
     this.container.append(crosshair, lockHint);
 
     this.hud = new HudOverlay(this.container);
+    this.pauseButtonEl = document.createElement('button');
+    this.pauseButtonEl.id = 'hud-pause-button';
+    this.pauseButtonEl.type = 'button';
+    this.pauseButtonEl.className = 'hud-pause-btn';
+    this.pauseButtonEl.textContent = 'Pause (P)';
+    this.pauseButtonEl.addEventListener('click', () => {
+      this.openPauseMenu();
+    });
+    this.container.append(this.pauseButtonEl);
+
     this.damageNumbers = new DamageNumberOverlay(this.container);
+    this.mainMenuOverlay = new MainMenuOverlay(this.container, {
+      onPlay: () => {
+        this.sound.unlock();
+        this.startNewRunFromMenu();
+      },
+      onOpenSettings: () => {
+        this.sound.unlock();
+        this.mainMenuOverlay?.hide();
+        this.pauseOverlay?.show('settings_only', this.settings);
+        this.syncTelemetry();
+      },
+    });
+    this.pauseOverlay = new PauseOverlay(this.container, {
+      onResume: () => {
+        this.resumeFromPause();
+      },
+      onRestart: () => {
+        this.pauseOverlay?.hide();
+        this.restart();
+      },
+      onMainMenu: () => {
+        this.returnToMainMenu();
+      },
+      onBackFromSettings: () => {
+        this.pauseOverlay?.hide();
+        this.mainMenuOverlay?.show(this.savedProgress);
+        this.syncTelemetry();
+      },
+      onSettingsChange: (next) => {
+        this.applySettings(next);
+      },
+    });
     this.deathOverlay = new DeathOverlay(this.container, () => {
       this.restart();
     });
@@ -399,7 +472,7 @@ export class GameScene {
 
     this.sky = createSkyAndFog(scene, 'urban');
     this.lights = createLightingRig(scene, renderer, 'urban', {
-      shadowsEnabled: this.shadowsEnabled,
+      shadowsEnabled: this.settings.shadows,
     });
     // Track player with wide crisp shadow frustum across the 120x120 town
     this.lights.sunLight.shadow.camera.left = -36;
@@ -411,7 +484,7 @@ export class GameScene {
     scene.add(this.lights.sunLight.target);
 
     this.effects = createPostEffects(renderer, scene, camera, {
-      bloomEnabled: this.bloomEnabled,
+      bloomEnabled: this.settings.bloom,
       width,
       height,
       pixelRatio,
@@ -508,6 +581,7 @@ export class GameScene {
       initialYaw: 0,
       initialFocus: { x: 0, y: cameraRules.pivotHeight, z: 0 },
     });
+    this.cameraRig.setScreenShakeEnabled(this.settings.screenShake);
     const initialCam = this.cameraRig.update(
       0,
       this.playerController.getPosition(),
@@ -521,6 +595,14 @@ export class GameScene {
     this.lastCameraY = initialCam.position.y;
 
     this.input = new DesktopInput(renderer.domElement);
+
+    if (this.autoStart) {
+      this.mode = 'playing';
+      this.mainMenuOverlay?.hide();
+    } else {
+      this.mode = 'menu';
+      this.mainMenuOverlay?.show(this.savedProgress);
+    }
 
     this.syncTelemetry();
 
@@ -565,11 +647,22 @@ export class GameScene {
     this.hud?.dispose();
     this.hud = null;
 
+    this.pauseButtonEl?.remove();
+    this.pauseButtonEl = null;
+
+    this.mainMenuOverlay?.dispose();
+    this.mainMenuOverlay = null;
+
+    this.pauseOverlay?.dispose();
+    this.pauseOverlay = null;
+
     this.deathOverlay?.dispose();
     this.deathOverlay = null;
 
     this.victoryOverlay?.dispose();
     this.victoryOverlay = null;
+
+    this.sound.dispose();
 
     this.damageNumbers?.dispose();
     this.damageNumbers = null;
@@ -710,7 +803,7 @@ export class GameScene {
     this.lights?.dispose();
     this.sky = createSkyAndFog(this.scene, targetMap.id);
     this.lights = createLightingRig(this.scene, this.renderer, targetMap.id, {
-      shadowsEnabled: this.shadowsEnabled,
+      shadowsEnabled: this.settings.shadows,
     });
     this.lights.sunLight.shadow.camera.left = -36;
     this.lights.sunLight.shadow.camera.right = 36;
@@ -858,7 +951,9 @@ export class GameScene {
       this.scene.add(visual.root);
       this.activeBoss = { kind: 'butcher', controller, visual, name: this.butcherName };
       this.bossSpawnedThisStage = true;
-      this.hud?.showBanner(`Boss Approaching: ${this.butcherName}!`, 'boss');
+    this.sound.play('boss_spawn');
+    this.cameraRig?.addShake(0.35);
+    this.hud?.showBanner(`Boss Approaching: ${this.butcherName}!`, 'boss');
       return;
     }
 
@@ -888,6 +983,8 @@ export class GameScene {
         this.scene.add(visual.root);
         this.activeBoss = { kind: 'dynamic', controller, visual, name: cfg.name };
         this.bossSpawnedThisStage = true;
+        this.sound.play('boss_spawn');
+        this.cameraRig?.addShake(0.35);
         this.hud?.showBanner(`Boss Approaching: ${cfg.name}!`, 'boss');
         return;
       }
@@ -904,6 +1001,8 @@ export class GameScene {
       this.scene.add(visual.root);
       this.activeBoss = { kind: 'iron_golem', controller, visual, name: this.ironGolemName };
       this.bossSpawnedThisStage = true;
+      this.sound.play('boss_spawn');
+      this.cameraRig?.addShake(0.35);
       this.hud?.showBanner(`Boss Approaching: ${this.ironGolemName}!`, 'boss');
     }
   }
@@ -987,6 +1086,7 @@ export class GameScene {
       return;
     }
     this.gold -= opened.cost;
+    this.sound.play('chest_open');
     const item = rollChestItem(this.gameData.items, opened.kind, this.rng);
     const added = this.itemInventory.addItem(item);
     if (added.immediateHeal > 0) {
@@ -1045,6 +1145,8 @@ export class GameScene {
       this.isBossStage(stage),
     );
     this.stagesCleared += 1;
+    this.savedProgress = recordRunProgress(cleared.stage, this.villagersKilled, false);
+    this.sound.play('stage_clear');
     this.startStage(cleared.stage);
     if (cleared.clearedStage !== null) {
       this.hud?.showStageBanner(cleared.clearedStage, cleared.playerLevel);
@@ -1056,7 +1158,14 @@ export class GameScene {
       return;
     }
     this.victoryShown = true;
+    this.mode = 'victory';
     this.stagesCleared = this.gameData.stages.totalStages;
+    this.savedProgress = recordRunProgress(
+      this.gameData.stages.totalStages,
+      this.villagersKilled,
+      true,
+    );
+    this.sound.play('victory');
     this.input?.releasePointerLock();
     this.victoryOverlay?.show({
       kills: this.villagersKilled,
@@ -1064,6 +1173,56 @@ export class GameScene {
       itemsCollected: this.itemInventory.getTotalItemsCollected(),
       elapsedSeconds: this.elapsedSeconds,
     });
+  }
+
+  private applySettings(next: GameSettings): void {
+    this.settings = { ...next };
+    this.lights?.setShadowsEnabled(next.shadows);
+    this.effects?.setBloomEnabled(next.bloom);
+    this.cameraRig?.setScreenShakeEnabled(next.screenShake);
+    this.sound.setEnabled(next.sound);
+    this.sound.setVolume(next.volume);
+    this.savedProgress = saveSettings(next);
+    this.syncTelemetry();
+  }
+
+  private startNewRunFromMenu(): void {
+    this.mainMenuOverlay?.hide();
+    this.pauseOverlay?.hide();
+    this.restart();
+    this.mode = 'playing';
+    this.syncTelemetry();
+  }
+
+  private openPauseMenu(): void {
+    if (this.mode !== 'playing') {
+      return;
+    }
+    this.mode = 'paused';
+    this.input?.releasePointerLock();
+    this.pauseOverlay?.show('pause', this.settings);
+    this.syncTelemetry();
+  }
+
+  private resumeFromPause(): void {
+    if (this.mode !== 'paused') {
+      return;
+    }
+    this.pauseOverlay?.hide();
+    this.mode = 'playing';
+    this.lastTimestamp = performance.now();
+    this.syncTelemetry();
+  }
+
+  private returnToMainMenu(): void {
+    this.pauseOverlay?.hide();
+    this.deathOverlay?.hide();
+    this.victoryOverlay?.hide();
+    this.input?.releasePointerLock();
+    this.restart();
+    this.mode = 'menu';
+    this.mainMenuOverlay?.show(this.savedProgress);
+    this.syncTelemetry();
   }
 
   private getStageGateHint(): string | null {
@@ -1168,9 +1327,12 @@ export class GameScene {
     this.stagesCleared = 0;
     this.victoryShown = false;
     this.godMode = false;
+    this.mode = 'playing';
     this.elapsedSeconds = 0;
     this.deathOverlay?.hide();
     this.victoryOverlay?.hide();
+    this.pauseOverlay?.hide();
+    this.mainMenuOverlay?.hide();
     this.hud?.clearBanner();
     this.hitParticles?.clear();
     this.punchArc?.clear();
@@ -1192,6 +1354,7 @@ export class GameScene {
       initialYaw: 0,
       initialFocus: { x: 0, y: this.gameData.stages.camera.pivotHeight, z: 0 },
     });
+    this.cameraRig.setScreenShakeEnabled(this.settings.screenShake);
     this.xpTracker?.reset(this.getStageRequiredXp(1));
     this.startStage(1);
     this.physics.syncQueries();
@@ -2004,6 +2167,29 @@ export class GameScene {
     const weaponSlotPending = this.input.consumeWeaponSlotRequest();
     const restartPending = this.input.consumeRestartRequest();
 
+    const pausePending = this.input.consumePauseRequest();
+    if (pausePending) {
+      if (this.mode === 'playing') {
+        this.openPauseMenu();
+      } else if (this.mode === 'paused') {
+        this.resumeFromPause();
+      }
+    }
+
+    if (this.mode === 'menu' || this.mode === 'paused') {
+      if (this.mode === 'menu' && !this.reducedMotion) {
+        const orbitYaw = Math.sin(this.elapsedSeconds * 0.22) * 0.55;
+        this.camera.position.set(Math.sin(orbitYaw) * 14, 7.2, Math.cos(orbitYaw) * 14);
+        this.camera.lookAt(0, 1.8, -6);
+      }
+      this.syncTelemetry();
+      this.effects.render();
+      this.rafId = requestAnimationFrame((nextTimestamp: number) => {
+        this.renderFrame(nextTimestamp);
+      });
+      return;
+    }
+
     if (restartPending && (!this.playerController.isAlive() || this.victoryShown)) {
       this.restart();
     }
@@ -2109,6 +2295,7 @@ export class GameScene {
         hit.blockedByShield ? 0xb8c7d9 : 0xffd27d,
         hit.blockedByShield ? 5 : 8,
       );
+      this.sound.play(hit.blockedByShield ? 'block' : 'hit');
       this.damageNumbers?.spawn(
         { x: vPos.x, y: 1.85, z: vPos.z },
         hit.blockedByShield ? `${hit.applied} BLK` : `${hit.applied}`,
@@ -2151,6 +2338,7 @@ export class GameScene {
         combatRules.hitFlashSeconds,
       );
       this.hitParticles?.burst({ x: bPos.x, y: 1.6, z: bPos.z }, 0xffb35c, 9);
+      this.sound.play('hit');
       this.damageNumbers?.spawn({ x: bPos.x, y: 3.1, z: bPos.z }, `${hit.applied}`, 'enemy');
       if (hit.died) {
         this.bossDefeatedThisStage = true;
@@ -2223,6 +2411,8 @@ export class GameScene {
           'dodge',
         );
       } else if (dmg.applied > 0) {
+        this.sound.play('player_hurt');
+        this.cameraRig?.addShake(0.42);
         this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0xff5a4e, 8);
         this.damageNumbers?.spawn(
           { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
@@ -2230,6 +2420,13 @@ export class GameScene {
           'player',
         );
         if (dmg.died) {
+          this.mode = 'dead';
+          this.savedProgress = recordRunProgress(
+            this.xpTracker?.getSnapshot().stage ?? 1,
+            this.villagersKilled,
+            false,
+          );
+          this.sound.play('death');
           this.input?.releasePointerLock();
           this.deathOverlay?.show(
             this.villagersKilled,
@@ -2240,11 +2437,17 @@ export class GameScene {
       }
     };
 
-    const aimDirVec = new THREE.Vector3();
+    const aimDirVec = this.aimDirScratch;
 
     this.physics.step(deltaSeconds, (fixedDt: number) => {
       if (!this.playerController) {
         return;
+      }
+      if (jumpPending && this.playerController.isGrounded()) {
+        this.sound.play('jump');
+      }
+      if (dashPending && this.playerController.getDashCooldownRemaining() <= 0) {
+        this.sound.play('dash');
       }
       this.playerController.updateFixed(fixedDt, {
         forwardInput: moveInput.forward,
@@ -2268,6 +2471,21 @@ export class GameScene {
 
         if (attack.triggered) {
           const pPos = this.playerController.getPosition();
+          const soundMap: Record<string, SoundEffect> = {
+            fists: 'punch',
+            melee: 'melee',
+            bow: 'bow',
+            pistol: 'pistol',
+            shotgun: 'shotgun',
+            ar: 'ar',
+            rpg: 'rpg',
+          };
+          this.sound.play(soundMap[activeWeapon.id] ?? 'punch');
+          if (activeWeapon.id === 'shotgun') {
+            this.cameraRig?.addShake(0.28);
+          } else if (activeWeapon.id === 'rpg') {
+            this.cameraRig?.addShake(0.35);
+          }
 
           if (isRanged && this.projectileManager && this.camera && this.physics) {
             const shot = this.weaponLoadout.consumeShot(
@@ -2403,7 +2621,8 @@ export class GameScene {
       // Enemy AI update & strikes (including Thrower rock lobbing)
       const pPos = this.playerController.getPosition();
       const pAlive = this.playerController.isAlive();
-      const livingPositions: Vec3[] = [];
+      const livingPositions = this.livingPositionsScratch;
+      livingPositions.length = 0;
       for (const v of this.villagers) {
         if (v.controller.isAlive()) {
           livingPositions.push(v.controller.getPosition());
@@ -2482,6 +2701,8 @@ export class GameScene {
           pAlive,
         );
         for (const exp of projRes.explosions) {
+          this.sound.play('explosion');
+          this.cameraRig?.addShake(0.55);
           this.hitParticles?.burst(
             { x: exp.position.x, y: Math.max(0.4, exp.position.y), z: exp.position.z },
             0xff8c3b,
@@ -2526,6 +2747,8 @@ export class GameScene {
           if (bossEvent) {
             if (bossEvent.type === 'slam') {
               this.activeBoss.visual.triggerShockwave();
+              this.sound.play('explosion');
+              this.cameraRig?.addShake(0.5);
               this.hitParticles?.burst(
                 { x: bossEvent.origin.x, y: 0.35, z: bossEvent.origin.z },
                 0xff9c4a,
@@ -2653,6 +2876,7 @@ export class GameScene {
 
         if (pickupResult.goldCollected > 0) {
           this.gold += pickupResult.goldCollected;
+          this.sound.play('pickup_coin');
           this.damageNumbers?.spawn(
             { x: pPos.x, y: pPos.y + 2.15, z: pPos.z },
             `+${pickupResult.goldCollected}g`,
@@ -2661,6 +2885,7 @@ export class GameScene {
         }
 
         if (pickupResult.ammoCollected.length > 0) {
+          this.sound.play('pickup_ammo');
           for (const drop of pickupResult.ammoCollected) {
             const addedRes = this.weaponLoadout.addAmmo(
               drop.type,
@@ -2687,6 +2912,7 @@ export class GameScene {
         if (pickupResult.healCollected > 0) {
           const restored = this.playerController.heal(pickupResult.healCollected);
           if (restored > 0) {
+            this.sound.play('pickup_heal');
             this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0x57de72, 6);
             this.damageNumbers?.spawn(
               { x: pPos.x, y: pPos.y + 2.35, z: pPos.z },
@@ -2697,6 +2923,7 @@ export class GameScene {
         }
 
         if (pickupResult.xpCollected > 0 && this.xpTracker) {
+          this.sound.play('pickup_xp');
           this.damageNumbers?.spawn(
             { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
             `+${pickupResult.xpCollected} XP`,
@@ -2853,6 +3080,13 @@ export class GameScene {
     this.container.dataset.godMode = String(this.godMode);
     this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
     this.container.dataset.victoryScreen = String(this.victoryOverlay?.isVisible() ?? false);
+    this.container.dataset.menuScreen = String(this.mainMenuOverlay?.isVisible() ?? false);
+    this.container.dataset.pauseScreen = String(this.pauseOverlay?.isVisible() ?? false);
+    this.container.dataset.bestStage = String(this.savedProgress.bestStage);
+    this.container.dataset.shadowsEnabled = String(this.settings.shadows);
+    this.container.dataset.bloomEnabled = String(this.settings.bloom);
+    this.container.dataset.screenShakeEnabled = String(this.settings.screenShake);
+    this.container.dataset.soundEnabled = String(this.settings.sound);
     this.container.dataset.restartCount = String(this.restartCount);
   }
 

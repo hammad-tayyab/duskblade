@@ -1,0 +1,212 @@
+import type { GameSettings } from '../systems/storage';
+
+export type PauseMode = 'pause' | 'settings_only';
+
+export interface PauseOverlayCallbacks {
+  onResume: () => void;
+  onRestart: () => void;
+  onMainMenu: () => void;
+  onBackFromSettings: () => void;
+  onSettingsChange: (next: GameSettings) => void;
+}
+
+export class PauseOverlay {
+  private readonly root: HTMLElement;
+  private readonly titleEl: HTMLHeadingElement;
+  private readonly pauseActionsEl: HTMLDivElement;
+  private readonly settingsBackEl: HTMLDivElement;
+  private readonly resumeButton: HTMLButtonElement;
+  private readonly backButton: HTMLButtonElement;
+
+  private readonly shadowsInput: HTMLInputElement;
+  private readonly bloomInput: HTMLInputElement;
+  private readonly shakeInput: HTMLInputElement;
+  private readonly soundInput: HTMLInputElement;
+  private readonly volumeInput: HTMLInputElement;
+  private readonly volumeValueEl: HTMLSpanElement;
+
+  private currentSettings: GameSettings = {
+    shadows: true,
+    bloom: true,
+    screenShake: true,
+    sound: true,
+    volume: 0.7,
+  };
+  private mode: PauseMode = 'pause';
+  private visible = false;
+
+  public constructor(container: HTMLElement, callbacks: PauseOverlayCallbacks) {
+    this.root = document.createElement('section');
+    this.root.id = 'pause-screen';
+    this.root.className = 'pause-screen';
+    this.root.dataset.visible = 'false';
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('aria-label', 'Pause and settings');
+
+    const card = document.createElement('div');
+    card.className = 'pause-card';
+
+    this.titleEl = document.createElement('h1');
+    this.titleEl.className = 'pause-title';
+    this.titleEl.textContent = 'Paused';
+
+    this.pauseActionsEl = document.createElement('div');
+    this.pauseActionsEl.className = 'pause-actions';
+
+    this.resumeButton = document.createElement('button');
+    this.resumeButton.id = 'pause-resume-button';
+    this.resumeButton.type = 'button';
+    this.resumeButton.className = 'menu-play-btn';
+    this.resumeButton.textContent = 'Resume';
+    this.resumeButton.addEventListener('click', () => {
+      callbacks.onResume();
+    });
+
+    const restartButton = document.createElement('button');
+    restartButton.id = 'pause-restart-button';
+    restartButton.type = 'button';
+    restartButton.className = 'menu-secondary-btn';
+    restartButton.textContent = 'Restart Run';
+    restartButton.addEventListener('click', () => {
+      callbacks.onRestart();
+    });
+
+    const menuButton = document.createElement('button');
+    menuButton.id = 'pause-menu-button';
+    menuButton.type = 'button';
+    menuButton.className = 'menu-secondary-btn';
+    menuButton.textContent = 'Main Menu';
+    menuButton.addEventListener('click', () => {
+      callbacks.onMainMenu();
+    });
+
+    this.pauseActionsEl.append(this.resumeButton, restartButton, menuButton);
+
+    const settingsGrid = document.createElement('div');
+    settingsGrid.className = 'settings-grid';
+
+    const settingsHeading = document.createElement('h2');
+    settingsHeading.className = 'settings-heading';
+    settingsHeading.textContent = 'Settings';
+    settingsGrid.append(settingsHeading);
+
+    const emit = (): void => {
+      const next: GameSettings = {
+        shadows: this.shadowsInput.checked,
+        bloom: this.bloomInput.checked,
+        screenShake: this.shakeInput.checked,
+        sound: this.soundInput.checked,
+        volume: Number(this.volumeInput.value) / 100,
+      };
+      this.currentSettings = next;
+      this.volumeValueEl.textContent = `${Math.round(next.volume * 100)}%`;
+      callbacks.onSettingsChange(next);
+    };
+
+    const addToggleRow = (id: string, labelText: string): HTMLInputElement => {
+      const row = document.createElement('label');
+      row.className = 'setting-row';
+      row.htmlFor = id;
+      const text = document.createElement('span');
+      text.textContent = labelText;
+      const input = document.createElement('input');
+      input.id = id;
+      input.type = 'checkbox';
+      input.className = 'setting-toggle';
+      input.addEventListener('change', emit);
+      row.append(text, input);
+      settingsGrid.append(row);
+      return input;
+    };
+
+    this.shadowsInput = addToggleRow('setting-shadows', 'Shadows');
+    this.bloomInput = addToggleRow('setting-bloom', 'Bloom');
+    this.shakeInput = addToggleRow('setting-shake', 'Screen Shake');
+    this.soundInput = addToggleRow('setting-sound', 'Sound Effects');
+
+    const volumeRow = document.createElement('label');
+    volumeRow.className = 'setting-row setting-volume-row';
+    volumeRow.htmlFor = 'setting-volume';
+    const volumeLabel = document.createElement('span');
+    volumeLabel.textContent = 'Volume';
+    const volumeWrap = document.createElement('div');
+    volumeWrap.className = 'setting-volume-wrap';
+    this.volumeInput = document.createElement('input');
+    this.volumeInput.id = 'setting-volume';
+    this.volumeInput.type = 'range';
+    this.volumeInput.min = '0';
+    this.volumeInput.max = '100';
+    this.volumeInput.step = '5';
+    this.volumeInput.addEventListener('input', emit);
+    this.volumeValueEl = document.createElement('span');
+    this.volumeValueEl.className = 'setting-volume-value';
+    this.volumeValueEl.textContent = '70%';
+    volumeWrap.append(this.volumeInput, this.volumeValueEl);
+    volumeRow.append(volumeLabel, volumeWrap);
+    settingsGrid.append(volumeRow);
+
+    this.settingsBackEl = document.createElement('div');
+    this.settingsBackEl.className = 'pause-actions';
+    this.backButton = document.createElement('button');
+    this.backButton.id = 'settings-back-button';
+    this.backButton.type = 'button';
+    this.backButton.className = 'menu-play-btn';
+    this.backButton.textContent = 'Back';
+    this.backButton.addEventListener('click', () => {
+      callbacks.onBackFromSettings();
+    });
+    this.settingsBackEl.append(this.backButton);
+
+    card.append(this.titleEl, this.pauseActionsEl, settingsGrid, this.settingsBackEl);
+    this.root.append(card);
+    container.append(this.root);
+  }
+
+  public show(mode: PauseMode, settings: GameSettings): void {
+    this.mode = mode;
+    this.visible = true;
+    this.currentSettings = { ...settings };
+    this.shadowsInput.checked = settings.shadows;
+    this.bloomInput.checked = settings.bloom;
+    this.shakeInput.checked = settings.screenShake;
+    this.soundInput.checked = settings.sound;
+    this.volumeInput.value = String(Math.round(settings.volume * 100));
+    this.volumeValueEl.textContent = `${Math.round(settings.volume * 100)}%`;
+
+    if (mode === 'settings_only') {
+      this.titleEl.textContent = 'Settings';
+      this.pauseActionsEl.style.display = 'none';
+      this.settingsBackEl.style.display = 'flex';
+      this.root.dataset.visible = 'true';
+      this.backButton.focus();
+    } else {
+      this.titleEl.textContent = 'Paused';
+      this.pauseActionsEl.style.display = 'flex';
+      this.settingsBackEl.style.display = 'none';
+      this.root.dataset.visible = 'true';
+      this.resumeButton.focus();
+    }
+  }
+
+  public hide(): void {
+    this.visible = false;
+    this.root.dataset.visible = 'false';
+  }
+
+  public isVisible(): boolean {
+    return this.visible;
+  }
+
+  public getMode(): PauseMode {
+    return this.mode;
+  }
+
+  public getSettings(): GameSettings {
+    return { ...this.currentSettings };
+  }
+
+  public dispose(): void {
+    this.root.remove();
+  }
+}

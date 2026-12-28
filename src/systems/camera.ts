@@ -37,6 +37,9 @@ export class OrbitCameraRig {
   private focusX: number;
   private focusY: number;
   private focusZ: number;
+  private screenShakeEnabled = true;
+  private shakeTrauma = 0;
+  private shakeTime = 0;
 
   public constructor(options: OrbitCameraRigOptions) {
     this.rules = options.rules;
@@ -87,6 +90,28 @@ export class OrbitCameraRig {
       x: Math.cos(this.yaw),
       z: -Math.sin(this.yaw),
     };
+  }
+
+  public setScreenShakeEnabled(enabled: boolean): void {
+    this.screenShakeEnabled = enabled;
+    if (!enabled) {
+      this.shakeTrauma = 0;
+    }
+  }
+
+  public isScreenShakeEnabled(): boolean {
+    return this.screenShakeEnabled;
+  }
+
+  public addShake(trauma: number): void {
+    if (!this.screenShakeEnabled || !Number.isFinite(trauma) || trauma <= 0) {
+      return;
+    }
+    this.shakeTrauma = clamp(this.shakeTrauma + trauma, 0, 1);
+  }
+
+  public clearShake(): void {
+    this.shakeTrauma = 0;
   }
 
   public update(
@@ -154,10 +179,28 @@ export class OrbitCameraRig {
       y: Math.max(this.rules.minGroundClearance, this.focusY + dirY * this.currentDistance),
       z: this.focusZ + dirZ * this.currentDistance,
     };
+    const lookAt: Vec3 = { x: this.focusX, y: this.focusY, z: this.focusZ };
+
+    const safeDt = Math.max(0, deltaSeconds);
+    if (this.shakeTrauma > 0) {
+      this.shakeTrauma = Math.max(0, this.shakeTrauma - safeDt * 2.8);
+      this.shakeTime += safeDt;
+      if (this.screenShakeEnabled && !instant && this.shakeTrauma > 0) {
+        const amp = this.shakeTrauma * this.shakeTrauma * 0.3;
+        const ox = Math.sin(this.shakeTime * 47) * amp;
+        const oy = Math.cos(this.shakeTime * 59) * amp * 0.7;
+        const oz = Math.sin(this.shakeTime * 53 + 1.2) * amp * 0.6;
+        position.x += ox;
+        position.y = Math.max(this.rules.minGroundClearance, position.y + oy);
+        position.z += oz;
+        lookAt.x += ox * 0.5;
+        lookAt.y += oy * 0.4;
+      }
+    }
 
     return {
       position,
-      lookAt: { x: this.focusX, y: this.focusY, z: this.focusZ },
+      lookAt,
       distance: this.currentDistance,
     };
   }

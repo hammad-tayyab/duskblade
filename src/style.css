@@ -122,7 +122,21 @@ body,
 #app[data-victory-screen='true'] .hud-interact-prompt,
 #app[data-victory-screen='true'] .hud-items-strip,
 #app[data-victory-screen='true'] .hud-vitals-panel,
-#app[data-victory-screen='true'] .hud-stage-banner {
+#app[data-victory-screen='true'] .hud-stage-banner,
+#app[data-menu-screen='true'] .crosshair,
+#app[data-menu-screen='true'] .lock-hint,
+#app[data-menu-screen='true'] .hud-stage-panel,
+#app[data-menu-screen='true'] .hud-boss-bar,
+#app[data-menu-screen='true'] .hud-interact-prompt,
+#app[data-menu-screen='true'] .hud-items-strip,
+#app[data-menu-screen='true'] .hud-vitals-panel,
+#app[data-menu-screen='true'] .hud-stage-banner,
+#app[data-menu-screen='true'] .hud-pause-btn,
+#app[data-pause-screen='true'] .crosshair,
+#app[data-pause-screen='true'] .lock-hint,
+#app[data-pause-screen='true'] .hud-pause-btn,
+#app[data-death-screen='true'] .hud-pause-btn,
+#app[data-victory-screen='true'] .hud-pause-btn {
   opacity: 0;
   pointer-events: none;
 }
@@ -480,6 +494,216 @@ body,
 .victory-restart-btn:focus-visible {
   outline: 3px solid #cbe5ff;
   outline-offset: 2px;
+}
+
+/* Sprint 11 top-right Pause button */
+.hud-pause-btn {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(246, 235, 224, 0.22);
+  background: rgba(22, 18, 15, 0.78);
+  color: #f6ebe0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  z-index: 16;
+  transition: background 140ms ease, opacity 160ms ease;
+}
+
+.hud-pause-btn:hover {
+  background: rgba(42, 34, 28, 0.92);
+}
+
+.hud-pause-btn:focus-visible {
+  outline: 3px solid #ffe2ad;
+  outline-offset: 2px;
+}
+
+/* Sprint 11 Main Menu & Pause / Settings Overlays */
+.main-menu,
+.pause-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(16, 13, 12, 0.62);
+  backdrop-filter: blur(5px);
+  z-index: 40;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+.main-menu[data-visible='true'],
+.pause-screen[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.menu-card,
+.pause-card {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 34px 38px;
+  border-radius: 14px;
+  background: rgba(22, 18, 15, 0.94);
+  border: 1px solid rgba(246, 235, 224, 0.16);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
+  text-align: center;
+}
+
+.menu-title,
+.pause-title {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f8e3bf;
+}
+
+.menu-subtitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: rgba(246, 235, 224, 0.78);
+}
+
+.menu-best-stat {
+  margin: 4px 0 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffd97d;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-actions,
+.pause-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.menu-play-btn,
+.menu-secondary-btn {
+  min-height: 44px;
+  padding: 0 24px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.menu-play-btn {
+  border: none;
+  background: #e68a42;
+  color: #1a1411;
+}
+
+.menu-play-btn:hover {
+  background: #f59c56;
+  transform: translateY(-1px);
+}
+
+.menu-secondary-btn {
+  border: 1px solid rgba(246, 235, 224, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6ebe0;
+}
+
+.menu-secondary-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.menu-play-btn:focus-visible,
+.menu-secondary-btn:focus-visible {
+  outline: 3px solid #ffe2ad;
+  outline-offset: 2px;
+}
+
+.menu-controls {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(246, 235, 224, 0.68);
+}
+
+.settings-grid {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(246, 235, 224, 0.12);
+  text-align: left;
+}
+
+.settings-heading {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(246, 235, 224, 0.66);
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 36px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #f6ebe0;
+  cursor: pointer;
+}
+
+.setting-toggle {
+  width: 20px;
+  height: 20px;
+  accent-color: #e68a42;
+  cursor: pointer;
+}
+
+.setting-volume-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.setting-volume-value {
+  min-width: 38px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(246, 235, 224, 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-menu,
+  .pause-screen,
+  .victory-screen,
+  .hud-pause-btn {
+    transition: none;
+  }
 }
 
 /* Bottom-left vitals panel (HP bar + gold + active weapon) */
