@@ -379,11 +379,18 @@ export class DynamicBossController {
         const pSpeed = this.cfg.projectileSpeed ?? 23;
         const baseYaw = Math.atan2(dirX, dirZ);
         const isFrost = this.bossId === 'frost_golem' || this.bossId === 'warlord';
+        const launchOffset = (this.cfg.colliderRadius ?? 0.9) + 0.65;
         const projectiles = [-0.2, 0, 0.2].map((off) => {
           const a = baseYaw + off;
+          const sx = Math.sin(a);
+          const cz = Math.cos(a);
           return {
-            origin: { x: this.posX, y: 1.8, z: this.posZ },
-            velocity: { x: Math.sin(a) * pSpeed, y: 0.4, z: Math.cos(a) * pSpeed },
+            origin: {
+              x: this.posX + sx * launchOffset,
+              y: 1.8,
+              z: this.posZ + cz * launchOffset,
+            },
+            velocity: { x: sx * pSpeed, y: 0.4, z: cz * pSpeed },
             gravity: 0.35,
             colorHex: isFrost ? 0x7fd4ff : 0xf0c154,
             chillSlowMultiplier: isFrost ? 0.65 : undefined,
@@ -678,10 +685,85 @@ export class DynamicBossVisual {
 
     this.bodyGroup.add(torso, head, lLeg, rLeg, lArm, rArm, weapon);
 
-    if (bossId === 'warlord') {
+    // Expressive boss faces & signature silhouettes
+    const faceEyeColor =
+      bossId === 'harvest_golem'
+        ? 0xffb347
+        : bossId === 'frost_golem' || bossId === 'yeti'
+          ? 0x80e5ff
+          : bossId === 'warlord'
+            ? 0xff5a3d
+            : 0xf6ebe0;
+    const faceEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: faceEyeColor }));
+    const darkTrimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x1c181a, roughness: 0.72, flatShading: true }),
+    );
+    const faceZ = bossId === 'harvest_golem' ? 0.5 : 0.34;
+    for (const ex of [-0.16, 0.16]) {
+      const eye = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.13, 0.08, 0.05)),
+        faceEyeMat,
+      );
+      eye.position.set(ex, 2.8 * heightScale, faceZ);
+      const brow = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.18, 0.05, 0.06)),
+        darkTrimMat,
+      );
+      brow.position.set(ex, 2.89 * heightScale, faceZ + 0.01);
+      brow.rotation.z = ex < 0 ? -0.28 : 0.28;
+      this.bodyGroup.add(eye, brow);
+    }
+    if (bossId === 'harvest_golem') {
+      const grin = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.42, 0.09, 0.06)),
+        faceEyeMat,
+      );
+      grin.position.set(0, 2.6 * heightScale, 0.5);
+      this.bodyGroup.add(grin);
+    } else if (bossId === 'bandit_chief') {
+      const brim = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(1.1, 0.08, 1.1)),
+        darkTrimMat,
+      );
+      brim.position.set(0, 3.08 * heightScale, 0);
+      const stache = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.42, 0.09, 0.08)),
+        darkTrimMat,
+      );
+      stache.position.set(0, 2.62 * heightScale, 0.34);
+      this.bodyGroup.add(brim, stache);
+    } else if (bossId === 'yeti') {
+      const fangMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xf0f5fa }));
+      for (const fx of [-0.12, 0.12]) {
+        const fang = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.05, 0.16, 4)), fangMat);
+        fang.position.set(fx, 2.58 * heightScale, 0.36);
+        fang.rotation.x = Math.PI;
+        this.bodyGroup.add(fang);
+      }
+    } else if (bossId === 'frost_golem') {
+      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.45, 5));
+      for (const sx of [-0.24, 0, 0.24]) {
+        const sp = new THREE.Mesh(spikeGeo, faceEyeMat);
+        sp.position.set(sx, 3.25 * heightScale, 0);
+        this.bodyGroup.add(sp);
+      }
+    } else if (bossId === 'warlord') {
       const crown = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.58, 0.55, 6)), accentMat);
       crown.position.y = 3.35 * heightScale;
-      this.bodyGroup.add(crown);
+      const cape = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(1.38, 1.75 * heightScale, 0.14)),
+        darkTrimMat,
+      );
+      cape.position.set(0, 1.55 * heightScale, -0.58);
+      cape.rotation.x = 0.12;
+      const hornGeo = this.trackGeo(new THREE.ConeGeometry(0.12, 0.52, 5));
+      const hL = new THREE.Mesh(hornGeo, accentMat);
+      hL.position.set(-0.46, 3.12 * heightScale, 0.05);
+      hL.rotation.z = 0.55;
+      const hR = new THREE.Mesh(hornGeo, accentMat);
+      hR.position.set(0.46, 3.12 * heightScale, 0.05);
+      hR.rotation.z = -0.55;
+      this.bodyGroup.add(crown, cape, hL, hR);
     }
 
     // Telegraphs

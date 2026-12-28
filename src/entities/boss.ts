@@ -427,6 +427,9 @@ export class IronGolemVisual {
 
     const visor = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.52, 0.14, 0.08)), this.coreMat);
     visor.position.set(0, 2.78, 0.39);
+    const browRidge = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.62, 0.1, 0.14)), darkJointMat);
+    browRidge.position.set(0, 2.88, 0.36);
+    this.bodyGroup.add(browRidge);
 
     const pauldronGeo = this.trackGeo(new THREE.BoxGeometry(0.66, 0.52, 0.88));
     const lPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
@@ -1069,6 +1072,17 @@ export class ButcherVisual {
 
     const mask = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.64, 0.26, 0.6)), pantsMat);
     mask.position.set(0, 2.26, 0.02);
+
+    // Glaring Butcher eyes & angry brow ridge
+    const bEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffd275 }));
+    for (const ex of [-0.14, 0.14]) {
+      const bEye = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.1, 0.07, 0.05)), bEyeMat);
+      bEye.position.set(ex, 2.46, 0.28);
+      const bBrow = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.16, 0.05, 0.06)), pantsMat);
+      bBrow.position.set(ex, 2.53, 0.29);
+      bBrow.rotation.z = ex < 0 ? -0.3 : 0.3;
+      this.bodyGroup.add(bEye, bBrow);
+    }
 
     const armGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 0.95, 0.32));
     this.leftArmPivot.position.set(-0.82, 1.94, 0);

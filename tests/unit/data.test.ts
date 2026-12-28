@@ -59,8 +59,8 @@ describe('Balance data JSON (src/data)', () => {
     // Stages & difficulty
     expect(data.stages.totalStages).toBe(35);
     expect(data.stages.wavesPerStage).toBe(2);
-    expect(data.stages.wave2DelayAfterClearSeconds).toBe(5);
-    expect(data.stages.wave2ForcedStartSeconds).toBe(60);
+    expect(data.stages.wave2DelayAfterClearSeconds).toBe(3);
+    expect(data.stages.wave2ForcedStartSeconds).toBe(35);
     expect(data.stages.bossStages).toEqual([5, 10, 15, 20, 25, 30, 35]);
     expect(data.stages.player.maxHp).toBe(100);
     expect(data.stages.player.baseHealDropChance).toBe(0.08);
@@ -87,8 +87,8 @@ describe('Balance data JSON (src/data)', () => {
     }
     expect(data.stages.difficulty.enemyHpMultiplierPerStage).toBe(1.08);
     expect(data.stages.difficulty.enemyDamageMultiplierPerStage).toBe(1.05);
-    expect(data.stages.difficulty.enemyCountBase).toBe(8);
-    expect(data.stages.difficulty.enemyCountPerStage).toBe(1.5);
+    expect(data.stages.difficulty.enemyCountBase).toBe(4);
+    expect(data.stages.difficulty.enemyCountPerStage).toBe(2);
     expect(data.stages.difficulty.maxAliveEnemies).toBe(40);
 
     // No shop & chest rules

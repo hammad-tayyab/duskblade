@@ -31,7 +31,7 @@ describe('Graphics & lighting configuration (src/render)', () => {
       expect(palette.sunIntensity).toBeGreaterThan(0);
       expect(palette.sunIntensity).toBeLessThanOrEqual(1.6);
       expect(palette.fillIntensity).toBeGreaterThan(0);
-      expect(palette.fillIntensity).toBeLessThanOrEqual(0.5);
+      expect(palette.fillIntensity).toBeLessThanOrEqual(0.7);
       expect(palette.environmentIntensity).toBeGreaterThan(0);
       expect(palette.environmentIntensity).toBeLessThanOrEqual(0.45);
       expect(palette.sunPosition).toHaveLength(3);

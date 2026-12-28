@@ -152,15 +152,20 @@ export class XpTracker {
   }
 
   public reset(stage1RequiredXp: number): void {
-    if (!Number.isFinite(stage1RequiredXp) || stage1RequiredXp <= 0) {
+    this.resetToStage(1, stage1RequiredXp);
+  }
+
+  public resetToStage(stage: number, requiredXp: number): void {
+    if (!Number.isFinite(requiredXp) || requiredXp <= 0) {
       throw new XpRuleError(
         'INVALID_REQUIRED_XP',
-        `stage1RequiredXp must be a finite number > 0, got ${stage1RequiredXp}.`,
+        `requiredXp must be a finite number > 0, got ${requiredXp}.`,
       );
     }
-    this.stage = 1;
+    const clampedStage = Math.min(this.totalStages, Math.max(1, Math.floor(stage)));
+    this.stage = clampedStage;
     this.currentXp = 0;
-    this.requiredXp = stage1RequiredXp;
-    this.stagesCleared = 0;
+    this.requiredXp = requiredXp;
+    this.stagesCleared = clampedStage - 1;
   }
 }

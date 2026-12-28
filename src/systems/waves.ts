@@ -1,4 +1,4 @@
-import type { DifficultyRules, EnemyTier } from '../data';
+import type { DifficultyRules, EnemyTier, MapId } from '../data';
 import type { Vec3 } from './physics';
 
 export type WavePhase = 'wave1' | 'wave1_cleared_countdown' | 'wave2' | 'stage_waves_cleared';
@@ -49,21 +49,29 @@ export function computeStageEnemyCounts(stage: number, difficulty: DifficultyRul
   return { total, wave1, wave2 };
 }
 
-export function computeStageComposition(stage: number, difficulty: DifficultyRules): StageComposition {
+export function computeStageComposition(
+  stage: number,
+  difficulty: DifficultyRules,
+  mapIdOverride?: MapId,
+): StageComposition {
   const safeStage = Math.max(1, Math.floor(stage));
   const counts = computeStageEnemyCounts(safeStage, difficulty);
 
   const eliteScheduleWave1: WaveArchetypeId[] = [];
   const eliteScheduleWave2: WaveArchetypeId[] = [];
 
+  const resolvedMap: MapId =
+    mapIdOverride ??
+    (safeStage >= 25 ? 'snow' : safeStage >= 13 ? 'countryside' : 'urban');
+
   const elitePair: [WaveArchetypeId, WaveArchetypeId] =
-    safeStage >= 25
+    resolvedMap === 'snow'
       ? ['frost_knight', 'avalanche_bomber']
-      : safeStage >= 13
+      : resolvedMap === 'countryside'
         ? ['hunter', 'scarecrow']
         : ['weaponized_villager', 'watchman'];
 
-  if (safeStage === 1) {
+  if (safeStage === 1 && resolvedMap === 'urban') {
     // Stage 1 exception from PLAN.md: one weaponized villager with a stick in Wave 2
     eliteScheduleWave2.push('weaponized_villager');
   } else {
@@ -147,6 +155,7 @@ export interface WaveManagerOptions {
   wave2DelayAfterClearSeconds: number;
   wave2ForcedStartSeconds: number;
   difficulty: DifficultyRules;
+  burstWaveSpawn?: boolean;
 }
 
 interface QueuedSpawn {
@@ -161,9 +170,14 @@ function buildWaveQueue(
   elites: readonly WaveArchetypeId[],
   stage: number,
   wave: 1 | 2,
+  mapIdOverride?: MapId,
 ): QueuedSpawn[] {
   const queue: QueuedSpawn[] = [];
-  if (stage >= 25) {
+  const resolvedMap: MapId =
+    mapIdOverride ??
+    (stage >= 25 ? 'snow' : stage >= 13 ? 'countryside' : 'urban');
+
+  if (resolvedMap === 'snow') {
     // Snow: schedule Snow Wolves in packs of 3 alongside Mountaineers & Ice Scouts
     let remaining = basicCount;
     let packInserted = false;
@@ -184,7 +198,7 @@ function buildWaveQueue(
       idx += 1;
       remaining -= 1;
     }
-  } else if (stage >= 13) {
+  } else if (resolvedMap === 'countryside') {
     for (let i = 0; i < basicCount; i += 1) {
       const slot = (i + (wave === 2 ? 1 : 0)) % 3;
       const archetypeId: WaveArchetypeId =
@@ -217,8 +231,12 @@ export class WaveManager {
   private readonly wave2DelayAfterClearSeconds: number;
   private readonly wave2ForcedStartSeconds: number;
   private readonly difficulty: DifficultyRules;
+  private readonly burstWaveSpawn: boolean;
 
   private stage = 1;
+  private mapIdOverride: MapId | undefined;
+  private wave1BurstPending = true;
+  private wave2BurstPending = false;
   private phase: WavePhase = 'wave1';
   private stageElapsedSeconds = 0;
   private wave1ClearedElapsed = 0;
@@ -243,6 +261,7 @@ export class WaveManager {
     this.wave2DelayAfterClearSeconds = options.wave2DelayAfterClearSeconds;
     this.wave2ForcedStartSeconds = options.wave2ForcedStartSeconds;
     this.difficulty = options.difficulty;
+    this.burstWaveSpawn = options.burstWaveSpawn ?? true;
     this.startStage(1);
   }
 
@@ -251,8 +270,9 @@ export class WaveManager {
     this.nextSpawnPointIndex = 0;
   }
 
-  public startStage(stage: number): void {
-    const comp = computeStageComposition(stage, this.difficulty);
+  public startStage(stage: number, mapIdOverride?: MapId): void {
+    this.mapIdOverride = mapIdOverride;
+    const comp = computeStageComposition(stage, this.difficulty, mapIdOverride);
     this.stage = Math.max(1, Math.floor(stage));
     this.phase = 'wave1';
     this.stageElapsedSeconds = 0;
@@ -261,9 +281,23 @@ export class WaveManager {
     this.wave2OverlappedWave1 = false;
     this.wave1ClearedEmitted = false;
     this.wave2ClearedEmitted = false;
+    this.wave1BurstPending = this.burstWaveSpawn;
+    this.wave2BurstPending = false;
     this.spawnCooldown = 0;
-    this.wave1Queue = buildWaveQueue(comp.wave1Basic, comp.eliteScheduleWave1, this.stage, 1);
-    this.wave2Queue = buildWaveQueue(comp.wave2Basic, comp.eliteScheduleWave2, this.stage, 2);
+    this.wave1Queue = buildWaveQueue(
+      comp.wave1Basic,
+      comp.eliteScheduleWave1,
+      this.stage,
+      1,
+      this.mapIdOverride,
+    );
+    this.wave2Queue = buildWaveQueue(
+      comp.wave2Basic,
+      comp.eliteScheduleWave2,
+      this.stage,
+      2,
+      this.mapIdOverride,
+    );
     this.wave1Alive = 0;
     this.wave2Alive = 0;
     this.totalEnemiesInStage = comp.total;
@@ -299,6 +333,7 @@ export class WaveManager {
         this.wave2Started = true;
         this.phase = 'wave2';
         this.wave2OverlappedWave1 = wave1StillActive;
+        this.wave2BurstPending = this.burstWaveSpawn;
         this.spawnCooldown = 0;
         wave2StartedNow = true;
         wave2StartReason = 'forced_overlap';
@@ -309,6 +344,7 @@ export class WaveManager {
           this.wave2Started = true;
           this.phase = 'wave2';
           this.wave2OverlappedWave1 = false;
+          this.wave2BurstPending = this.burstWaveSpawn;
           this.spawnCooldown = 0;
           wave2StartedNow = true;
           wave2StartReason = 'cleared_delay';
@@ -321,9 +357,12 @@ export class WaveManager {
     let totalAlive = this.wave1Alive + this.wave2Alive;
 
     if (activeQueued > 0 && totalAlive < this.difficulty.maxAliveEnemies && this.spawnPoints.length > 0) {
+      const burstNow = this.wave1BurstPending || this.wave2BurstPending;
+      this.wave1BurstPending = false;
+      this.wave2BurstPending = false;
       this.spawnCooldown -= safeDt;
       while (
-        this.spawnCooldown <= 0 &&
+        (burstNow || this.spawnCooldown <= 0) &&
         activeQueued > 0 &&
         totalAlive < this.difficulty.maxAliveEnemies
       ) {
@@ -381,6 +420,10 @@ export class WaveManager {
 
         activeQueued = this.wave1Queue.length + (this.wave2Started ? this.wave2Queue.length : 0);
 
+        if (burstNow) {
+          this.spawnCooldown = this.spawnIntervalSeconds;
+          continue;
+        }
         if (this.spawnIntervalSeconds <= 0) {
           this.spawnCooldown = 0;
           break;
@@ -388,6 +431,8 @@ export class WaveManager {
         this.spawnCooldown += this.spawnIntervalSeconds;
       }
     } else if (activeQueued === 0) {
+      this.wave1BurstPending = false;
+      this.wave2BurstPending = false;
       this.spawnCooldown = 0;
     }
 

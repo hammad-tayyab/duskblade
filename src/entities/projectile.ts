@@ -247,6 +247,9 @@ export class ProjectileManager {
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const p = this.projectiles[i];
+      const prevX = p.x;
+      const prevY = p.y;
+      const prevZ = p.z;
       p.age += safeDt;
       p.vy -= p.gravity * safeDt;
 
@@ -259,20 +262,20 @@ export class ProjectileManager {
       let impacted = false;
 
       if (stepLen > 1e-4) {
-        const hitWorld = physics.castRay(
-          { x: p.x, y: p.y, z: p.z },
+        const hitWorld = physics.castRayStatic(
+          { x: prevX, y: prevY, z: prevZ },
           { x: stepX / stepLen, y: stepY / stepLen, z: stepZ / stepLen },
           stepLen,
         );
         if (hitWorld !== null) {
-          p.x += (stepX / stepLen) * hitWorld.timeOfImpact;
-          p.y += (stepY / stepLen) * hitWorld.timeOfImpact;
-          p.z += (stepZ / stepLen) * hitWorld.timeOfImpact;
+          p.x = prevX + (stepX / stepLen) * hitWorld.timeOfImpact;
+          p.y = prevY + (stepY / stepLen) * hitWorld.timeOfImpact;
+          p.z = prevZ + (stepZ / stepLen) * hitWorld.timeOfImpact;
           impacted = true;
         } else {
-          p.x += stepX;
-          p.y += stepY;
-          p.z += stepZ;
+          p.x = prevX + stepX;
+          p.y = prevY + stepY;
+          p.z = prevZ + stepZ;
         }
       }
 
@@ -386,9 +389,32 @@ export class ProjectileManager {
       } else if (playerAlive) {
         p.mesh.rotation.x += safeDt * 7;
         p.mesh.rotation.z += safeDt * 5;
-        const distXZ = Math.hypot(p.x - playerPos.x, p.z - playerPos.z);
-        const inHeight = p.y >= playerPos.y - 0.1 && p.y <= playerPos.y + 2.0;
-        if (distXZ <= playerRadius + 0.35 && inHeight) {
+        // Swept closest-point check along step segment (prev -> current) so fast rocks never tunnel
+        // or vanish right at the player's feet before dealing damage.
+        const segX = p.x - prevX;
+        const segY = p.y - prevY;
+        const segZ = p.z - prevZ;
+        const segLenSq = segX * segX + segY * segY + segZ * segZ;
+        const targetCenterY = playerPos.y + 0.95;
+        const tClosest =
+          segLenSq > 1e-6
+            ? Math.min(
+                1,
+                Math.max(
+                  0,
+                  ((playerPos.x - prevX) * segX +
+                    (targetCenterY - prevY) * segY +
+                    (playerPos.z - prevZ) * segZ) /
+                    segLenSq,
+                ),
+              )
+            : 1;
+        const cx = prevX + segX * tClosest;
+        const cy = prevY + segY * tClosest;
+        const cz = prevZ + segZ * tClosest;
+        const distXZ = Math.hypot(cx - playerPos.x, cz - playerPos.z);
+        const inHeight = cy >= playerPos.y - 0.15 && cy <= playerPos.y + 2.1;
+        if (distXZ <= playerRadius + 0.42 && inHeight) {
           const speedXZ = Math.hypot(p.vx, p.vz);
           const nx = speedXZ > 1e-4 ? p.vx / speedXZ : 0;
           const nz = speedXZ > 1e-4 ? p.vz / speedXZ : -1;
@@ -396,7 +422,7 @@ export class ProjectileManager {
             damage: p.damage,
             knockbackX: nx * p.knockback,
             knockbackZ: nz * p.knockback,
-            position: { x: p.x, y: p.y, z: p.z },
+            position: { x: cx, y: cy, z: cz },
             chillSlowMultiplier: p.chillSlowMultiplier,
             chillDurationSeconds: p.chillDurationSeconds,
           });
@@ -405,6 +431,7 @@ export class ProjectileManager {
       }
 
       if (impacted || expired) {
+        this.disposeCustomProjectileMaterial(p.mesh);
         this.group.remove(p.mesh);
         this.projectiles.splice(i, 1);
       } else {
@@ -436,6 +463,7 @@ export class ProjectileManager {
 
   public clear(): void {
     for (const p of this.projectiles) {
+      this.disposeCustomProjectileMaterial(p.mesh);
       this.group.remove(p.mesh);
     }
     this.projectiles = [];
@@ -464,6 +492,20 @@ export class ProjectileManager {
     this.rocketMat.dispose();
     this.tipMat.dispose();
     this.rockMat.dispose();
+  }
+
+  private disposeCustomProjectileMaterial(mesh: THREE.Object3D): void {
+    if (
+      mesh instanceof THREE.Mesh &&
+      mesh.material instanceof THREE.Material &&
+      mesh.material !== this.rockMat &&
+      mesh.material !== this.arrowMat &&
+      mesh.material !== this.bulletMat &&
+      mesh.material !== this.rocketMat &&
+      mesh.material !== this.tipMat
+    ) {
+      mesh.material.dispose();
+    }
   }
 
   private createPlayerMesh(kind: PlayerProjectileKind): THREE.Object3D {

@@ -151,7 +151,7 @@ describe('Urban complete enemies & Butcher boss (Sprint 8)', () => {
     expect(sawCharge).toBe(true);
     expect(sawSpin).toBe(true);
 
-    const lethal = butcher.takeDamage(1000, 0, 0, 0.12);
+    const lethal = butcher.takeDamage(butcher.getMaxHp() + 50, 0, 0, 0.12);
     expect(lethal.died).toBe(true);
     expect(butcher.isAlive()).toBe(false);
 

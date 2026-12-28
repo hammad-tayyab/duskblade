@@ -664,7 +664,29 @@ export class PlayerVisual {
     );
     this.visualRoot.add(this.leftLegPivot, this.rightLegPivot);
 
-    // Torso & belt
+    // Torso & layered explorer jacket details
+    const scarfMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xc84b3c, roughness: 0.85, flatShading: true }),
+    );
+    const brassMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xe6b84c, metalness: 0.78, roughness: 0.3, flatShading: true }),
+    );
+    const darkHairMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.88, flatShading: true }),
+    );
+    const eyeWhiteMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.4, flatShading: true }),
+    );
+    const eyeDarkMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.4, flatShading: true }),
+    );
+    const bedrollMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x627a52, roughness: 0.88, flatShading: true }),
+    );
+    const canteenMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x9aa6b5, metalness: 0.52, roughness: 0.38, flatShading: true }),
+    );
+
     const torsoGeo = this.trackGeometry(new THREE.BoxGeometry(0.6, 0.68, 0.36));
     const torso = new THREE.Mesh(torsoGeo, this.torsoMaterial);
     torso.position.set(0, 1.0, 0);
@@ -672,19 +694,74 @@ export class PlayerVisual {
     torso.receiveShadow = true;
     this.visualRoot.add(torso);
 
+    // Jacket front placket strip & collar trim
+    const placket = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.66, 0.04)), leatherMat);
+    placket.position.set(0, 1.0, 0.185);
+    this.visualRoot.add(placket);
+
+    // Warm crimson adventurer scarf + trailing scarf tail on -Z
+    const scarfRing = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.56, 0.13, 0.48)), scarfMat);
+    scarfRing.position.set(0, 1.32, 0.01);
+    scarfRing.castShadow = true;
+    const scarfTail = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.18, 0.42, 0.07)), scarfMat);
+    scarfTail.position.set(-0.14, 1.15, -0.24);
+    scarfTail.rotation.x = 0.28;
+    scarfTail.rotation.z = 0.12;
+    this.visualRoot.add(scarfRing, scarfTail);
+
+    // Leather belt, brass buckle & side utility pouch
     const beltGeo = this.trackGeometry(new THREE.BoxGeometry(0.64, 0.12, 0.4));
     const belt = new THREE.Mesh(beltGeo, leatherMat);
     belt.position.set(0, 0.72, 0);
     belt.castShadow = true;
-    this.visualRoot.add(belt);
+    const buckle = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.18, 0.14, 0.06)), brassMat);
+    buckle.position.set(0, 0.72, 0.2);
+    const pouch = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.16, 0.2, 0.18)), leatherMat);
+    pouch.position.set(0.32, 0.72, -0.05);
+    this.visualRoot.add(belt, buckle, pouch);
 
-    // Backpack on -Z so front (+Z) reads unmistakably from behind the player
-    const packGeo = this.trackGeometry(new THREE.BoxGeometry(0.42, 0.44, 0.22));
+    // Shoulder pads
+    const padGeo = this.trackGeometry(new THREE.BoxGeometry(0.24, 0.14, 0.3));
+    const lPad = new THREE.Mesh(padGeo, leatherMat);
+    lPad.position.set(-0.4, 1.32, 0);
+    const rPad = new THREE.Mesh(padGeo, leatherMat);
+    rPad.position.set(0.4, 1.32, 0);
+    this.visualRoot.add(lPad, rPad);
+
+    // Knee guards
+    const kneeGeo = this.trackGeometry(new THREE.BoxGeometry(0.22, 0.12, 0.06));
+    const lKnee = new THREE.Mesh(kneeGeo, leatherMat);
+    lKnee.position.set(0, -0.34, 0.11);
+    const rKnee = new THREE.Mesh(kneeGeo, leatherMat);
+    rKnee.position.set(0, -0.34, 0.11);
+    this.leftLegPivot.add(lKnee);
+    this.rightLegPivot.add(rKnee);
+
+    // Detailed adventurer backpack on -Z with top flap, brass clasps, canteen & bedroll
+    const packGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.46, 0.24));
     const pack = new THREE.Mesh(packGeo, leatherMat);
-    pack.position.set(0, 1.02, -0.27);
+    pack.position.set(0, 1.01, -0.28);
     pack.castShadow = true;
     pack.receiveShadow = true;
-    this.visualRoot.add(pack);
+    const packFlap = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.46, 0.16, 0.26)), this.visorMaterial);
+    packFlap.position.set(0, 1.18, -0.28);
+    const claspGeo = this.trackGeometry(new THREE.BoxGeometry(0.06, 0.1, 0.04));
+    const cL = new THREE.Mesh(claspGeo, brassMat);
+    cL.position.set(-0.12, 1.08, -0.41);
+    const cR = new THREE.Mesh(claspGeo, brassMat);
+    cR.position.set(0.12, 1.08, -0.41);
+    const bedroll = new THREE.Mesh(
+      this.trackGeometry(new THREE.CylinderGeometry(0.1, 0.1, 0.48, 8)),
+      bedrollMat,
+    );
+    bedroll.rotation.z = Math.PI / 2;
+    bedroll.position.set(0, 1.3, -0.28);
+    const canteen = new THREE.Mesh(
+      this.trackGeometry(new THREE.CylinderGeometry(0.08, 0.08, 0.18, 7)),
+      canteenMat,
+    );
+    canteen.position.set(0.28, 0.96, -0.28);
+    this.visualRoot.add(pack, packFlap, cL, cR, bedroll, canteen);
 
     // Arms pivoted at shoulder (y = 1.24)
     this.leftArmPivot = this.createArm(-0.41, 1.24, this.torsoMaterial, skinMat);
@@ -789,23 +866,54 @@ export class PlayerVisual {
     rpgG.add(rpgTube, rpgTip);
     mountProp('rpg', rpgG);
 
-    // Head + forward-pointing cap/visor on +Z
+    // Head + Expressive low-poly face on +Z + detailed cap with badge
     const headGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.44, 0.44));
     const head = new THREE.Mesh(headGeo, skinMat);
-    head.position.set(0, 1.56, 0);
+    head.position.set(0, 1.58, 0);
     head.castShadow = true;
     head.receiveShadow = true;
     this.visualRoot.add(head);
 
+    // Side & back hair tufts under cap
+    const hairBack = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.46, 0.2, 0.22)), darkHairMat);
+    hairBack.position.set(0, 1.56, -0.14);
+    this.visualRoot.add(hairBack);
+
+    // Eyes with crisp white highlights, determined brows, nose & mouth on +Z
+    const eyeBgGeo = this.trackGeometry(new THREE.BoxGeometry(0.08, 0.085, 0.03));
+    const pupilGeo = this.trackGeometry(new THREE.BoxGeometry(0.05, 0.06, 0.035));
+    const browGeo = this.trackGeometry(new THREE.BoxGeometry(0.11, 0.035, 0.04));
+    for (const ex of [-0.1, 0.1]) {
+      const eWhite = new THREE.Mesh(eyeBgGeo, eyeWhiteMat);
+      eWhite.position.set(ex, 1.6, 0.215);
+      const pupil = new THREE.Mesh(pupilGeo, eyeDarkMat);
+      pupil.position.set(ex, 1.595, 0.222);
+      const brow = new THREE.Mesh(browGeo, darkHairMat);
+      brow.position.set(ex, 1.665, 0.224);
+      brow.rotation.z = ex < 0 ? -0.16 : 0.16;
+      this.visualRoot.add(eWhite, pupil, brow);
+    }
+    const nose = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.06, 0.07, 0.06)), skinMat);
+    nose.position.set(0, 1.545, 0.235);
+    const mouth = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.14, 0.028, 0.03)), darkHairMat);
+    mouth.position.set(0, 1.47, 0.218);
+    this.visualRoot.add(nose, mouth);
+
     const capGeo = this.trackGeometry(new THREE.BoxGeometry(0.48, 0.16, 0.48));
     const cap = new THREE.Mesh(capGeo, this.visorMaterial);
-    cap.position.set(0, 1.78, 0);
+    cap.position.set(0, 1.8, 0);
     cap.castShadow = true;
     this.visualRoot.add(cap);
 
-    const brimGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.06, 0.24));
+    const capStripe = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.5, 0.055, 0.5)), leatherMat);
+    capStripe.position.set(0, 1.74, 0);
+    const capBadge = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.12, 0.1, 0.05)), brassMat);
+    capBadge.position.set(0, 1.82, 0.245);
+    this.visualRoot.add(capStripe, capBadge);
+
+    const brimGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.06, 0.26));
     const brim = new THREE.Mesh(brimGeo, this.visorMaterial);
-    brim.position.set(0, 1.72, 0.3);
+    brim.position.set(0, 1.73, 0.31);
     brim.castShadow = true;
     this.visualRoot.add(brim);
 

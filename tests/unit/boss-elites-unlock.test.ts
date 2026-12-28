@@ -26,7 +26,7 @@ describe('Elites, Watchman shield, Iron Golem boss, and weapon unlock (Sprint 6)
 
   it('includes a weaponized villager in Stage 1 and adds watchman from Stage 2 onward', () => {
     const s1 = computeStageComposition(1, data.stages.difficulty);
-    expect(s1.total).toBe(10);
+    expect(s1.total).toBe(6);
     expect(s1.eliteScheduleWave2).toEqual(['weaponized_villager']);
 
     const s3 = computeStageComposition(3, data.stages.difficulty);
@@ -147,8 +147,8 @@ describe('Elites, Watchman shield, Iron Golem boss, and weapon unlock (Sprint 6)
     }
     expect(jumpedSlamHit).toBe(false);
 
-    // Defeat Iron Golem cleanly
-    const lethal = golem.takeDamage(500, 0, 0, 0.12);
+    // Defeat Iron Golem cleanly (current HP is 2200)
+    const lethal = golem.takeDamage(golem.getMaxHp() + 50, 0, 0, 0.12);
     expect(lethal.died).toBe(true);
     expect(golem.isAlive()).toBe(false);
     expect(golem.getState()).toBe('dead');

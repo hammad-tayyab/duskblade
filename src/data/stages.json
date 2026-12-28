@@ -1,8 +1,8 @@
 {
   "totalStages": 35,
   "wavesPerStage": 2,
-  "wave2DelayAfterClearSeconds": 5,
-  "wave2ForcedStartSeconds": 60,
+  "wave2DelayAfterClearSeconds": 3,
+  "wave2ForcedStartSeconds": 35,
   "bossStages": [5, 10, 15, 20, 25, 30, 35],
   "player": {
     "maxHp": 100,
@@ -36,8 +36,8 @@
     "playerHitInvulnerabilitySeconds": 0.55,
     "hitFlashSeconds": 0.12,
     "villagerRespawnDelaySeconds": 2.5,
-    "spawnIntervalSeconds": 2.8,
-    "minSpawnDistance": 14.0
+    "spawnIntervalSeconds": 0.08,
+    "minSpawnDistance": 16.0
   },
   "pickups": {
     "healRestoreHp": 20,
@@ -52,8 +52,8 @@
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,
     "enemyDamageMultiplierPerStage": 1.05,
-    "enemyCountBase": 8,
-    "enemyCountPerStage": 1.5,
+    "enemyCountBase": 4,
+    "enemyCountPerStage": 2,
     "maxAliveEnemies": 40
   },
   "maps": [

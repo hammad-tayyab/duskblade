@@ -206,7 +206,7 @@ export class PunchArcEffect {
     this.geometry = new THREE.RingGeometry(0.68, 1.0, 20, 1, -halfArcRad, halfArcRad * 2);
     // Align ring center arc to point along local +Z when rotated flat onto XZ plane
     this.geometry.rotateX(-Math.PI / 2);
-    this.geometry.rotateY(Math.PI / 2);
+    this.geometry.rotateY(-Math.PI / 2);
 
     this.material = new THREE.MeshBasicMaterial({
       color: 0xffe4a8,
@@ -232,7 +232,7 @@ export class PunchArcEffect {
     this.active = true;
     this.targetScale = range * 0.72;
     this.material.color.setHex(colorHex);
-    this.mesh.position.set(origin.x, origin.y + 1.05, origin.z);
+    this.mesh.position.set(origin.x + dirX * 0.25, origin.y + 1.05, origin.z + dirZ * 0.25);
     this.mesh.rotation.set(0, Math.atan2(dirX, dirZ) + (hand === 'left' ? 0.08 : -0.08), 0);
     this.mesh.scale.setScalar(this.targetScale * 0.45);
     this.material.opacity = 0.55;

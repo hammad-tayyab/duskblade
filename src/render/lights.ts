@@ -34,14 +34,15 @@ export function createLightingRig(
   sunLight.castShadow = options.shadowsEnabled;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 65;
-  sunLight.shadow.camera.left = -18;
-  sunLight.shadow.camera.right = 18;
-  sunLight.shadow.camera.top = 18;
-  sunLight.shadow.camera.bottom = -18;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.02;
-  sunLight.shadow.radius = 3;
+  sunLight.shadow.camera.far = 90;
+  sunLight.shadow.camera.left = -34;
+  sunLight.shadow.camera.right = 34;
+  sunLight.shadow.camera.top = 34;
+  sunLight.shadow.camera.bottom = -34;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.032;
+  sunLight.shadow.radius = 6;
+  sunLight.shadow.blurSamples = 16;
   scene.add(sunLight);
 
   const fillLight = new THREE.HemisphereLight(

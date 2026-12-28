@@ -49,7 +49,7 @@ import { createLightingRig, type LightingRig } from '../render/lights';
 import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
-import { MainMenuOverlay } from './menu';
+import { MainMenuOverlay, type MenuMapChoice } from './menu';
 import { VictoryOverlay } from './victory';
 import { SoundEngine, type SoundEffect } from '../systems/audio';
 import {
@@ -160,6 +160,8 @@ export class GameScene {
   private rng: Rng = createSeededRng(1);
   private urbanStreetLayout: UrbanStreetLayout | null = null;
   private currentMapId: MapId = 'urban';
+  private selectedMapChoice: MenuMapChoice = 'campaign';
+  private selectedStartStage = 1;
   private activeMapGroup: THREE.Group | null = null;
   private activeMapColliders: RAPIER.Collider[] = [];
   private activeMapHandle: MapBuildResult | null = null;
@@ -426,9 +428,16 @@ export class GameScene {
 
     this.damageNumbers = new DamageNumberOverlay(this.container);
     this.mainMenuOverlay = new MainMenuOverlay(this.container, {
-      onPlay: () => {
+      onPlay: (selection) => {
         this.sound.unlock();
+        this.selectedMapChoice = selection.mapChoice;
+        this.selectedStartStage = selection.startStage;
         this.startNewRunFromMenu();
+      },
+      onSelectMap: (choice) => {
+        this.selectedMapChoice = choice;
+        const previewStage = this.xpTracker?.getSnapshot().stage ?? 1;
+        this.switchMapIfNeeded(previewStage, true);
       },
       onOpenSettings: () => {
         this.sound.unlock();
@@ -474,12 +483,12 @@ export class GameScene {
     this.lights = createLightingRig(scene, renderer, 'urban', {
       shadowsEnabled: this.settings.shadows,
     });
-    // Track player with wide crisp shadow frustum across the 120x120 town
-    this.lights.sunLight.shadow.camera.left = -36;
-    this.lights.sunLight.shadow.camera.right = 36;
-    this.lights.sunLight.shadow.camera.top = 36;
-    this.lights.sunLight.shadow.camera.bottom = -36;
-    this.lights.sunLight.shadow.camera.far = 95;
+    // Track player with wide soft shadow frustum across the 120x120 town
+    this.lights.sunLight.shadow.camera.left = -34;
+    this.lights.sunLight.shadow.camera.right = 34;
+    this.lights.sunLight.shadow.camera.top = 34;
+    this.lights.sunLight.shadow.camera.bottom = -34;
+    this.lights.sunLight.shadow.camera.far = 90;
     this.lights.sunLight.shadow.camera.updateProjectionMatrix();
     scene.add(this.lights.sunLight.target);
 
@@ -568,6 +577,7 @@ export class GameScene {
       wave2DelayAfterClearSeconds: this.gameData.stages.wave2DelayAfterClearSeconds,
       wave2ForcedStartSeconds: this.gameData.stages.wave2ForcedStartSeconds,
       difficulty: this.gameData.stages.difficulty,
+      burstWaveSpawn: true,
     });
     this.xpTracker = new XpTracker(
       this.getStageRequiredXp(1),
@@ -766,22 +776,34 @@ export class GameScene {
   }
 
   private getStageRequiredXp(stage: number): number {
-    const comp = computeStageComposition(stage, this.gameData.stages.difficulty);
+    const mapOverride =
+      this.selectedMapChoice === 'campaign' ? undefined : this.selectedMapChoice;
+    const comp = computeStageComposition(stage, this.gameData.stages.difficulty, mapOverride);
     return (
       comp.totalBasic * this.gameData.enemies.drops.basic.xp +
       comp.totalElite * this.gameData.enemies.drops.elite.xp
     );
   }
 
+  private getActiveMapConfig(stage: number): { id: MapId; name: string; arenaBounds: ArenaBounds } {
+    if (this.selectedMapChoice !== 'campaign') {
+      const found = this.gameData.stages.maps.find((m) => m.id === this.selectedMapChoice);
+      if (found) {
+        return found;
+      }
+    }
+    return getMapForStage(stage, this.gameData.stages);
+  }
+
   private isBossStage(stage: number): boolean {
     return this.gameData.stages.bossStages.includes(stage);
   }
 
-  private switchMapIfNeeded(stage: number): void {
+  private switchMapIfNeeded(stage: number, silent = false): void {
     if (!this.scene || !this.renderer || !this.physics || !this.modelRegistry) {
       return;
     }
-    const targetMap = getMapForStage(stage, this.gameData.stages);
+    const targetMap = this.getActiveMapConfig(stage);
     if (targetMap.id === this.currentMapId) {
       return;
     }
@@ -805,11 +827,11 @@ export class GameScene {
     this.lights = createLightingRig(this.scene, this.renderer, targetMap.id, {
       shadowsEnabled: this.settings.shadows,
     });
-    this.lights.sunLight.shadow.camera.left = -36;
-    this.lights.sunLight.shadow.camera.right = 36;
-    this.lights.sunLight.shadow.camera.top = 36;
-    this.lights.sunLight.shadow.camera.bottom = -36;
-    this.lights.sunLight.shadow.camera.far = 95;
+    this.lights.sunLight.shadow.camera.left = -34;
+    this.lights.sunLight.shadow.camera.right = 34;
+    this.lights.sunLight.shadow.camera.top = 34;
+    this.lights.sunLight.shadow.camera.bottom = -34;
+    this.lights.sunLight.shadow.camera.far = 90;
     this.lights.sunLight.shadow.camera.updateProjectionMatrix();
     this.scene.add(this.lights.sunLight.target);
     this.sunOffset.set(...MAP_PALETTES[targetMap.id].sunPosition);
@@ -861,7 +883,9 @@ export class GameScene {
     this.waveManager?.setSpawnPoints(this.villagerSpawns);
     this.playerController?.reset({ x: 0, z: 0 });
     this.physics.syncQueries();
-    this.hud?.showBanner(`Entering ${targetMap.name}`, 'stage');
+    if (!silent) {
+      this.hud?.showBanner(`Entering ${targetMap.name}`, 'stage');
+    }
   }
 
   private startStage(stage: number): void {
@@ -874,7 +898,9 @@ export class GameScene {
     this.chestManager?.removeTimedChests();
     this.bossSpawnedThisStage = false;
     this.bossDefeatedThisStage = false;
-    this.waveManager?.startStage(stage);
+    const mapOverride =
+      this.selectedMapChoice === 'campaign' ? undefined : this.selectedMapChoice;
+    this.waveManager?.startStage(stage, mapOverride);
     this.lastKillPosition = { x: 0, y: 0, z: -4 };
   }
 
@@ -1290,10 +1316,7 @@ export class GameScene {
                 : undefined,
           }
         : null;
-    const mapRange = getMapForStage(
-      this.xpTracker.getSnapshot().stage,
-      this.gameData.stages,
-    );
+    const mapRange = this.getActiveMapConfig(this.xpTracker.getSnapshot().stage);
 
     this.hud.update({
       hp: this.playerController.getHp(),
@@ -1347,6 +1370,16 @@ export class GameScene {
     this.itemInventory.reset();
     this.weaponProgression.reset();
     this.weaponLoadout.reset();
+    const startStage = this.selectedStartStage;
+    if (startStage > 1) {
+      this.weaponProgression.unlockForStartingStage(startStage, this.gameData.weapons.weapons);
+      for (const id of this.weaponProgression.getUnlockedIds()) {
+        const w = this.weaponEntries.get(id);
+        if (w) {
+          this.weaponLoadout.refillWeaponAmmo(w, 1);
+        }
+      }
+    }
     this.timedChestTimer?.reset();
     this.playerController.reset({ x: 0, z: 0 });
     this.cameraRig = new OrbitCameraRig({
@@ -1355,8 +1388,8 @@ export class GameScene {
       initialFocus: { x: 0, y: this.gameData.stages.camera.pivotHeight, z: 0 },
     });
     this.cameraRig.setScreenShakeEnabled(this.settings.screenShake);
-    this.xpTracker?.reset(this.getStageRequiredXp(1));
-    this.startStage(1);
+    this.xpTracker?.resetToStage(startStage, this.getStageRequiredXp(startStage));
+    this.startStage(startStage);
     this.physics.syncQueries();
     this.syncHud();
     this.syncTelemetry();
@@ -1663,6 +1696,7 @@ export class GameScene {
     this.addWaterTower(scene, physics, 32.5, 31.5);
     this.addBusStopShelter(scene, physics, 4.9, 17.5);
     this.addParkedCars(scene, physics);
+    this.addUrbanStreetDetails(scene, physics);
 
     // Street lamps with shared GPU resources & HDR amber lanterns (lamp-only bloom)
     this.addStreetLamps(scene, physics, layout.streetLamps);
@@ -1803,7 +1837,158 @@ export class GameScene {
     roof.receiveShadow = true;
     group.add(roof);
 
+    // Warm hanging gazebo lantern (HDR amber > 1.25 bloom)
+    const lanternMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffe4ad,
+        emissive: 0xffa63d,
+        emissiveIntensity: 3.0,
+        roughness: 0.3,
+        flatShading: true,
+      }),
+    );
+    const lantern = new THREE.Mesh(
+      this.trackGeometry(new THREE.OctahedronGeometry(0.26, 0)),
+      lanternMat,
+    );
+    lantern.position.y = 2.95;
+    group.add(lantern);
+
     scene.add(group);
+  }
+
+  private addUrbanStreetDetails(scene: THREE.Scene, physics: PhysicsWorld): void {
+    const hydrantMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xc93a32, roughness: 0.48, metalness: 0.25, flatShading: true }),
+    );
+    const mailboxMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x2f5a8f, roughness: 0.45, metalness: 0.32, flatShading: true }),
+    );
+    const ironMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.55, metalness: 0.5, flatShading: true }),
+    );
+    const woodMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x7c5332, roughness: 0.85, flatShading: true }),
+    );
+    const leafMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x4b8a42, roughness: 0.88, flatShading: true }),
+    );
+    const flowerA = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xe66a78, roughness: 0.82, flatShading: true }),
+    );
+    const flowerB = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xf2c249, roughness: 0.82, flatShading: true }),
+    );
+    const umbrellaA = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xc84b3c, roughness: 0.84, flatShading: true }),
+    );
+    const umbrellaB = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3a7a78, roughness: 0.84, flatShading: true }),
+    );
+    const tableMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xe8dfd0, roughness: 0.72, flatShading: true }),
+    );
+
+    // Fire hydrants along main boulevard corners
+    const hydBodyGeo = this.trackGeometry(new THREE.CylinderGeometry(0.16, 0.2, 0.72, 7));
+    const hydCapGeo = this.trackGeometry(new THREE.SphereGeometry(0.17, 7, 5));
+    const hydNozGeo = this.trackGeometry(new THREE.BoxGeometry(0.46, 0.14, 0.14));
+    for (const [hx, hz] of [[-5.1, 7.6], [5.1, -7.6], [-5.1, -18.5], [18.5, 5.1]]) {
+      const h = new THREE.Group();
+      h.position.set(hx, 0, hz);
+      const b = new THREE.Mesh(hydBodyGeo, hydrantMat);
+      b.position.y = 0.36;
+      b.castShadow = true;
+      const c = new THREE.Mesh(hydCapGeo, hydrantMat);
+      c.position.y = 0.72;
+      const n = new THREE.Mesh(hydNozGeo, ironMat);
+      n.position.y = 0.5;
+      h.add(b, c, n);
+      scene.add(h);
+    }
+
+    // Blue street mailboxes
+    const boxBodyGeo = this.trackGeometry(new THREE.BoxGeometry(0.56, 0.92, 0.56));
+    const boxTopGeo = this.trackGeometry(new THREE.CylinderGeometry(0.28, 0.28, 0.56, 8));
+    boxTopGeo.rotateZ(Math.PI / 2);
+    for (const [mx, mz] of [[5.2, 10.5], [-10.5, -5.2]]) {
+      const m = new THREE.Group();
+      m.position.set(mx, 0, mz);
+      const body = new THREE.Mesh(boxBodyGeo, mailboxMat);
+      body.position.y = 0.46;
+      body.castShadow = true;
+      const top = new THREE.Mesh(boxTopGeo, mailboxMat);
+      top.position.y = 0.92;
+      m.add(body, top);
+      scene.add(m);
+      physics.addStaticCuboid({ x: 0.32, y: 0.55, z: 0.32 }, { x: mx, y: 0.55, z: mz });
+    }
+
+    // Sidewalk wooden flower planters with blooms
+    const pBaseGeo = this.trackGeometry(new THREE.BoxGeometry(1.5, 0.62, 0.8));
+    const pBushGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.36, 0));
+    const pBloomGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.18, 0));
+    const planterSpots: Array<[number, number, number]> = [
+      [-5.2, -10.5, Math.PI / 2],
+      [5.2, 13.5, Math.PI / 2],
+      [-13.5, 5.2, 0],
+      [13.5, -5.2, 0],
+      [20.5, 19.5, 0],
+      [28.5, 19.5, 0],
+    ];
+    for (let i = 0; i < planterSpots.length; i += 1) {
+      const [px, pz, rot] = planterSpots[i];
+      const pg = new THREE.Group();
+      pg.position.set(px, 0, pz);
+      pg.rotation.y = rot;
+      const base = new THREE.Mesh(pBaseGeo, woodMat);
+      base.position.y = 0.31;
+      base.castShadow = true;
+      for (const dx of [-0.38, 0, 0.38]) {
+        const bush = new THREE.Mesh(pBushGeo, leafMat);
+        bush.position.set(dx, 0.78, 0);
+        const bloom = new THREE.Mesh(pBloomGeo, (i + (dx > 0 ? 1 : 0)) % 2 === 0 ? flowerA : flowerB);
+        bloom.position.set(dx, 1.05, 0.08);
+        pg.add(bush, bloom);
+      }
+      pg.add(base);
+      scene.add(pg);
+    }
+
+    // Sidewalk bistro café tables with umbrellas near the Market & Plaza
+    const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.06, 0.07, 2.35, 6));
+    const topGeo = this.trackGeometry(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 10));
+    const umbGeo = this.trackGeometry(new THREE.ConeGeometry(1.55, 0.65, 8));
+    const cafeSpots: Array<[number, number]> = [
+      [19.2, -17.8], [26.8, -17.8], [19.5, 28.2],
+    ];
+    for (let i = 0; i < cafeSpots.length; i += 1) {
+      const [cx, cz] = cafeSpots[i];
+      const g = new THREE.Group();
+      g.position.set(cx, 0, cz);
+      const pole = new THREE.Mesh(poleGeo, ironMat);
+      pole.position.y = 1.18;
+      const top = new THREE.Mesh(topGeo, tableMat);
+      top.position.y = 0.82;
+      top.castShadow = true;
+      const umb = new THREE.Mesh(umbGeo, i % 2 === 0 ? umbrellaA : umbrellaB);
+      umb.position.y = 2.48;
+      umb.castShadow = true;
+      g.add(pole, top, umb);
+      scene.add(g);
+      physics.addStaticCuboid({ x: 0.75, y: 0.5, z: 0.75 }, { x: cx, y: 0.5, z: cz });
+    }
+
+    // Sidewalk safety bollards around the central intersection
+    const bollardGeo = this.trackGeometry(new THREE.CylinderGeometry(0.11, 0.13, 0.82, 7));
+    for (const bx of [-4.6, 4.6]) {
+      for (const bz of [-4.6, 4.6]) {
+        const b = new THREE.Mesh(bollardGeo, ironMat);
+        b.position.set(bx, 0.41, bz);
+        b.castShadow = true;
+        scene.add(b);
+      }
+    }
   }
 
   private addMarketSquare(scene: THREE.Scene, physics: PhysicsWorld, cx: number, cz: number): void {
@@ -2972,6 +3157,7 @@ export class GameScene {
         this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
       }
     }
+    this.sky?.update(deltaSeconds, playerPos, this.reducedMotion);
     this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, playerPos, this.reducedMotion);
     this.chestManager?.update(deltaSeconds);
 

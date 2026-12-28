@@ -34,8 +34,13 @@ export class ChestManager {
   private maxBoundZ: number;
   private readonly baseGeo: THREE.BufferGeometry;
   private readonly lidGeo: THREE.BufferGeometry;
+  private readonly lidArchGeo: THREE.BufferGeometry;
   private readonly claspGeo: THREE.BufferGeometry;
+  private readonly keyholeGeo: THREE.BufferGeometry;
   private readonly bandGeo: THREE.BufferGeometry;
+  private readonly cornerGeo: THREE.BufferGeometry;
+  private readonly handleGeo: THREE.BufferGeometry;
+  private readonly glowBedGeo: THREE.BufferGeometry;
   private readonly beaconGeo: THREE.BufferGeometry;
   private readonly materials: Map<string, THREE.MeshStandardMaterial | THREE.MeshBasicMaterial> =
     new Map();
@@ -50,10 +55,15 @@ export class ChestManager {
     this.maxBoundX = Math.max(2, arenaBounds.halfWidth - 2.0);
     this.maxBoundZ = Math.max(2, arenaBounds.halfDepth - 2.0);
 
-    this.baseGeo = new THREE.BoxGeometry(1.16, 0.56, 0.78);
-    this.lidGeo = new THREE.BoxGeometry(1.2, 0.28, 0.82);
-    this.claspGeo = new THREE.BoxGeometry(0.18, 0.24, 0.12);
-    this.bandGeo = new THREE.BoxGeometry(0.14, 0.58, 0.81);
+    this.baseGeo = new THREE.BoxGeometry(1.18, 0.56, 0.8);
+    this.lidGeo = new THREE.BoxGeometry(1.22, 0.16, 0.84);
+    this.lidArchGeo = new THREE.BoxGeometry(1.18, 0.14, 0.56);
+    this.claspGeo = new THREE.BoxGeometry(0.22, 0.28, 0.12);
+    this.keyholeGeo = new THREE.BoxGeometry(0.06, 0.1, 0.04);
+    this.bandGeo = new THREE.BoxGeometry(0.14, 0.6, 0.83);
+    this.cornerGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    this.handleGeo = new THREE.TorusGeometry(0.1, 0.025, 6, 10);
+    this.glowBedGeo = new THREE.BoxGeometry(0.98, 0.08, 0.6);
     this.beaconGeo = new THREE.CylinderGeometry(0.14, 0.42, 4.2, 8, 1, true);
 
     const makeStd = (
@@ -85,6 +95,8 @@ export class ChestManager {
 
     makeStd('boss-body', 0x2e2636, 0.48, 0.5);
     makeStd('boss-trim', 0xe88b42, 0.78, 0.28, 0x7d360c, 0.45);
+    makeStd('keyhole', 0x181312, 0.3, 0.8);
+    makeStd('treasure-glow', 0xffe07d, 0.2, 0.3, 0xffaa2b, 1.15);
 
     this.materials.set(
       'wave-beacon',
@@ -134,6 +146,8 @@ export class ChestManager {
     const bodyMat = this.materials.get(`${kind}-body`) as THREE.MeshStandardMaterial;
     const trimMat = this.materials.get(`${kind}-trim`) as THREE.MeshStandardMaterial;
     const beaconMat = this.materials.get(`${kind}-beacon`) as THREE.MeshBasicMaterial;
+    const keyholeMat = this.materials.get('keyhole') as THREE.MeshStandardMaterial;
+    const glowBedMat = this.materials.get('treasure-glow') as THREE.MeshStandardMaterial;
 
     const chestGroup = new THREE.Group();
     chestGroup.name = `chest-${kind}-${id}`;
@@ -145,24 +159,55 @@ export class ChestManager {
     base.receiveShadow = true;
     chestGroup.add(base);
 
+    // Interior golden treasure bed (revealed when lid swings open)
+    const glowBed = new THREE.Mesh(this.glowBedGeo, glowBedMat);
+    glowBed.position.y = 0.55;
+    chestGroup.add(glowBed);
+
+    // Vertical trim straps & corner rivets
     for (const bx of [-0.38, 0.38]) {
       const band = new THREE.Mesh(this.bandGeo, trimMat);
       band.position.set(bx, 0.29, 0);
       band.castShadow = true;
       chestGroup.add(band);
     }
+    for (const cx of [-0.56, 0.56]) {
+      for (const cz of [-0.37, 0.37]) {
+        const corner = new THREE.Mesh(this.cornerGeo, trimMat);
+        corner.position.set(cx, 0.1, cz);
+        chestGroup.add(corner);
+      }
+      // Side iron ring handles
+      const handle = new THREE.Mesh(this.handleGeo, trimMat);
+      handle.position.set(cx * 1.09, 0.32, 0);
+      handle.rotation.y = Math.PI / 2;
+      chestGroup.add(handle);
+    }
 
+    // Ornate lockplate + dark keyhole recess
     const clasp = new THREE.Mesh(this.claspGeo, trimMat);
-    clasp.position.set(0, 0.5, 0.4);
+    clasp.position.set(0, 0.49, 0.41);
     chestGroup.add(clasp);
+    const keyhole = new THREE.Mesh(this.keyholeGeo, keyholeMat);
+    keyhole.position.set(0, 0.48, 0.465);
+    chestGroup.add(keyhole);
 
-    // Hinged lid pivot at rear top edge of base
+    // Hinged beveled arched lid pivot at rear top edge of base
     const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, 0.56, -0.39);
+    lidPivot.position.set(0, 0.56, -0.4);
     const lid = new THREE.Mesh(this.lidGeo, bodyMat);
-    lid.position.set(0, 0.14, 0.39);
+    lid.position.set(0, 0.08, 0.4);
     lid.castShadow = true;
-    lidPivot.add(lid);
+    const lidArch = new THREE.Mesh(this.lidArchGeo, bodyMat);
+    lidArch.position.set(0, 0.22, 0.4);
+    lidArch.castShadow = true;
+    lidPivot.add(lid, lidArch);
+    for (const bx of [-0.38, 0.38]) {
+      const lidBand = new THREE.Mesh(this.bandGeo, trimMat);
+      lidBand.scale.set(1.0, 0.5, 1.02);
+      lidBand.position.set(bx, 0.16, 0.4);
+      lidPivot.add(lidBand);
+    }
     chestGroup.add(lidPivot);
 
     const beaconMesh = new THREE.Mesh(this.beaconGeo, beaconMat);
@@ -297,8 +342,13 @@ export class ChestManager {
     this.clear();
     this.baseGeo.dispose();
     this.lidGeo.dispose();
+    this.lidArchGeo.dispose();
     this.claspGeo.dispose();
+    this.keyholeGeo.dispose();
     this.bandGeo.dispose();
+    this.cornerGeo.dispose();
+    this.handleGeo.dispose();
+    this.glowBedGeo.dispose();
     this.beaconGeo.dispose();
     for (const mat of this.materials.values()) {
       mat.dispose();

@@ -156,6 +156,22 @@ export class PhysicsWorld {
     return hit ? { timeOfImpact: hit.timeOfImpact } : null;
   }
 
+  public castRayStatic(
+    origin: Vec3,
+    dir: Vec3,
+    maxToi: number,
+  ): RayHit | null {
+    this.assertNotDisposed();
+    const ray = new RAPIER.Ray(origin, dir);
+    const hit = this.world.castRay(
+      ray,
+      maxToi,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC,
+    );
+    return hit ? { timeOfImpact: hit.timeOfImpact } : null;
+  }
+
   public step(deltaSeconds: number, onFixedStep?: (fixedDt: number) => void): number {
     this.assertNotDisposed();
     const clamped = Math.min(Math.max(deltaSeconds, 0), MAX_DELTA_SECONDS);

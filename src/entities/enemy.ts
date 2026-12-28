@@ -265,12 +265,19 @@ export class VillagerController {
           }
         } else if (this.stats.projectileSpeed && this.stats.projectileGravity) {
           if (playerAlive && distToPlayer <= this.stats.attackRange + 3.0) {
-            const origin: Vec3 = { x: this.posX, y: 1.35, z: this.posZ };
+            const launchOffset = this.stats.colliderRadius + 0.55;
+            const origin: Vec3 = {
+              x: this.posX + dirX * launchOffset,
+              y: 1.4,
+              z: this.posZ + dirZ * launchOffset,
+            };
             const targetY = playerPos.y + 0.9;
-            const horizDist = Math.max(0.5, distToPlayer);
+            const dxLaunch = playerPos.x - origin.x;
+            const dzLaunch = playerPos.z - origin.z;
+            const horizDist = Math.max(0.5, Math.hypot(dxLaunch, dzLaunch));
             const flightTime = Math.max(0.25, Math.min(1.6, horizDist / this.stats.projectileSpeed));
-            const vx = dxToPlayer / flightTime;
-            const vz = dzToPlayer / flightTime;
+            const vx = dxLaunch / flightTime;
+            const vz = dzLaunch / flightTime;
             const vy =
               (targetY - origin.y + 0.5 * this.stats.projectileGravity * flightTime * flightTime) /
               flightTime;
@@ -558,6 +565,13 @@ export interface VillagerSharedAssets {
   dogLegGeo: THREE.BufferGeometry;
   dogTailGeo: THREE.BufferGeometry;
   rockGeo: THREE.BufferGeometry;
+  eyeGeo: THREE.BufferGeometry;
+  browGeo: THREE.BufferGeometry;
+  mouthGeo: THREE.BufferGeometry;
+  earGeo: THREE.BufferGeometry;
+  tuskGeo: THREE.BufferGeometry;
+  hatBrimGeo: THREE.BufferGeometry;
+  beardGeo: THREE.BufferGeometry;
   skinMat: THREE.MeshStandardMaterial;
   pantsMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
@@ -565,6 +579,12 @@ export interface VillagerSharedAssets {
   metalMat: THREE.MeshStandardMaterial;
   shieldMat: THREE.MeshStandardMaterial;
   rockMat: THREE.MeshStandardMaterial;
+  eyeDarkMat: THREE.MeshBasicMaterial;
+  eyeGlowAmberMat: THREE.MeshBasicMaterial;
+  eyeGlowCyanMat: THREE.MeshBasicMaterial;
+  strawMat: THREE.MeshStandardMaterial;
+  bandanaMat: THREE.MeshStandardMaterial;
+  boneMat: THREE.MeshStandardMaterial;
   hpBgMat: THREE.MeshBasicMaterial;
   hpFillMat: THREE.MeshBasicMaterial;
   hpEliteFillMat: THREE.MeshBasicMaterial;
@@ -589,6 +609,13 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
   const dogLegGeo = new THREE.BoxGeometry(0.12, 0.34, 0.12);
   const dogTailGeo = new THREE.BoxGeometry(0.09, 0.09, 0.3);
   const rockGeo = new THREE.IcosahedronGeometry(0.18, 0);
+  const eyeGeo = new THREE.BoxGeometry(0.07, 0.065, 0.035);
+  const browGeo = new THREE.BoxGeometry(0.11, 0.032, 0.04);
+  const mouthGeo = new THREE.BoxGeometry(0.14, 0.032, 0.035);
+  const earGeo = new THREE.ConeGeometry(0.065, 0.14, 4);
+  const tuskGeo = new THREE.ConeGeometry(0.035, 0.16, 4);
+  const hatBrimGeo = new THREE.BoxGeometry(0.68, 0.06, 0.68);
+  const beardGeo = new THREE.BoxGeometry(0.36, 0.2, 0.12);
 
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xdfb190,
@@ -627,6 +654,24 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     roughness: 0.9,
     flatShading: true,
   });
+  const eyeDarkMat = new THREE.MeshBasicMaterial({ color: 0x181414 });
+  const eyeGlowAmberMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+  const eyeGlowCyanMat = new THREE.MeshBasicMaterial({ color: 0x80e5ff });
+  const strawMat = new THREE.MeshStandardMaterial({
+    color: 0xd4b252,
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const bandanaMat = new THREE.MeshStandardMaterial({
+    color: 0x9c2f2c,
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const boneMat = new THREE.MeshStandardMaterial({
+    color: 0xebe4d5,
+    roughness: 0.65,
+    flatShading: true,
+  });
   const hpBgMat = new THREE.MeshBasicMaterial({
     color: 0x1a1412,
     side: THREE.DoubleSide,
@@ -658,6 +703,13 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     dogLegGeo,
     dogTailGeo,
     rockGeo,
+    eyeGeo,
+    browGeo,
+    mouthGeo,
+    earGeo,
+    tuskGeo,
+    hatBrimGeo,
+    beardGeo,
     skinMat,
     pantsMat,
     hairMat,
@@ -665,6 +717,12 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     metalMat,
     shieldMat,
     rockMat,
+    eyeDarkMat,
+    eyeGlowAmberMat,
+    eyeGlowCyanMat,
+    strawMat,
+    bandanaMat,
+    boneMat,
     hpBgMat,
     hpFillMat,
     hpEliteFillMat,
@@ -686,6 +744,13 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
       dogLegGeo.dispose();
       dogTailGeo.dispose();
       rockGeo.dispose();
+      eyeGeo.dispose();
+      browGeo.dispose();
+      mouthGeo.dispose();
+      earGeo.dispose();
+      tuskGeo.dispose();
+      hatBrimGeo.dispose();
+      beardGeo.dispose();
       skinMat.dispose();
       pantsMat.dispose();
       hairMat.dispose();
@@ -693,6 +758,12 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
       metalMat.dispose();
       shieldMat.dispose();
       rockMat.dispose();
+      eyeDarkMat.dispose();
+      eyeGlowAmberMat.dispose();
+      eyeGlowCyanMat.dispose();
+      strawMat.dispose();
+      bandanaMat.dispose();
+      boneMat.dispose();
       hpBgMat.dispose();
       hpFillMat.dispose();
       hpEliteFillMat.dispose();
@@ -784,6 +855,27 @@ export class VillagerVisual {
       tail.position.set(0, 0.54 * quadScale, -0.46 * quadScale);
       tail.rotation.x = 0.4;
 
+      // Expressive animal face: eyes, pointed ears, nose & boar tusks
+      const qEyeMat =
+        archetypeId === 'snow_wolf'
+          ? shared.eyeGlowCyanMat
+          : archetypeId === 'wild_boar'
+            ? shared.eyeGlowAmberMat
+            : shared.eyeDarkMat;
+      for (const ex of [-0.09 * quadScale, 0.09 * quadScale]) {
+        const qEye = new THREE.Mesh(shared.eyeGeo, qEyeMat);
+        qEye.position.set(ex, 0.66 * quadScale, 0.58 * quadScale);
+        const ear = new THREE.Mesh(shared.earGeo, this.tunicMaterial);
+        ear.position.set(ex * 1.15, 0.8 * quadScale, 0.36 * quadScale);
+        this.bodyGroup.add(qEye, ear);
+        if (archetypeId === 'wild_boar') {
+          const tusk = new THREE.Mesh(shared.tuskGeo, shared.boneMat);
+          tusk.position.set(ex * 1.1, 0.54 * quadScale, 0.72 * quadScale);
+          tusk.rotation.x = Math.PI * 0.35;
+          this.bodyGroup.add(tusk);
+        }
+      }
+
       this.leftLegPivot.position.set(-0.14 * quadScale, 0.32 * quadScale, 0.24 * quadScale);
       const fl = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
       fl.position.y = -0.17;
@@ -872,17 +964,77 @@ export class VillagerVisual {
     rightArm.castShadow = true;
     this.rightArmPivot.add(rightArm);
 
-    const head = new THREE.Mesh(shared.headGeo, shared.skinMat);
+    const head = new THREE.Mesh(
+      shared.headGeo,
+      archetypeId === 'scarecrow' ? shared.strawMat : shared.skinMat,
+    );
     head.position.set(0, 1.48, 0);
     head.castShadow = true;
     head.receiveShadow = true;
 
     const hair = new THREE.Mesh(
-      archetypeId === 'watchman' ? shared.helmetGeo : shared.hairGeo,
-      archetypeId === 'watchman' ? shared.metalMat : shared.hairMat,
+      archetypeId === 'watchman' || archetypeId === 'frost_knight'
+        ? shared.helmetGeo
+        : shared.hairGeo,
+      archetypeId === 'watchman' || archetypeId === 'frost_knight'
+        ? shared.metalMat
+        : archetypeId === 'scarecrow' || archetypeId === 'farmhand'
+          ? shared.strawMat
+          : shared.hairMat,
     );
     hair.position.set(0, 1.69, 0);
     hair.castShadow = true;
+
+    // Expressive enemy face on +Z (slanted angry brows, eyes, mouth + archetype headgear)
+    const isGlowingVisor =
+      archetypeId === 'watchman' ||
+      archetypeId === 'frost_knight' ||
+      archetypeId === 'scarecrow' ||
+      archetypeId === 'ice_scout' ||
+      archetypeId === 'avalanche_bomber';
+    const enemyEyeMat =
+      archetypeId === 'frost_knight' || archetypeId === 'ice_scout'
+        ? shared.eyeGlowCyanMat
+        : isGlowingVisor
+          ? shared.eyeGlowAmberMat
+          : shared.eyeDarkMat;
+    for (const ex of [-0.1, 0.1]) {
+      const eye = new THREE.Mesh(shared.eyeGeo, enemyEyeMat);
+      eye.position.set(ex, 1.5, 0.21);
+      const brow = new THREE.Mesh(shared.browGeo, shared.hairMat);
+      brow.position.set(ex, 1.565, 0.215);
+      brow.rotation.z = ex < 0 ? -0.28 : 0.28;
+      this.bodyGroup.add(eye, brow);
+    }
+    const mouth = new THREE.Mesh(shared.mouthGeo, shared.eyeDarkMat);
+    mouth.position.set(0, 1.38, 0.21);
+    this.bodyGroup.add(mouth);
+
+    if (archetypeId === 'farmhand' || archetypeId === 'scarecrow' || archetypeId === 'poacher') {
+      const brim = new THREE.Mesh(
+        shared.hatBrimGeo,
+        archetypeId === 'poacher' ? shared.pantsMat : shared.strawMat,
+      );
+      brim.position.set(0, 1.66, 0);
+      this.bodyGroup.add(brim);
+    }
+    if (archetypeId === 'mountaineer') {
+      const beard = new THREE.Mesh(shared.beardGeo, shared.hairMat);
+      beard.position.set(0, 1.33, 0.18);
+      this.bodyGroup.add(beard);
+    }
+    if (archetypeId === 'weaponized_villager' || archetypeId === 'thrower') {
+      const band = new THREE.Mesh(shared.browGeo, shared.bandanaMat);
+      band.scale.set(4.1, 1.8, 11.2);
+      band.position.set(0, 1.6, 0);
+      this.bodyGroup.add(band);
+    }
+    if (archetypeId === 'poacher' || archetypeId === 'bandit_rider') {
+      const bandana = new THREE.Mesh(shared.beardGeo, shared.bandanaMat);
+      bandana.scale.set(1.2, 0.85, 1.3);
+      bandana.position.set(0, 1.38, 0.16);
+      this.bodyGroup.add(bandana);
+    }
 
     if (archetypeId === 'weaponized_villager') {
       const useBlade = stage >= 6;

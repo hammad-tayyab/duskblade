@@ -53,14 +53,21 @@ export class PickupManager {
   private maxBoundZ: number;
 
   private readonly goldGeo: THREE.BufferGeometry;
+  private readonly goldInnerGeo: THREE.BufferGeometry;
   private readonly xpGeo: THREE.BufferGeometry;
+  private readonly xpHaloGeo: THREE.BufferGeometry;
+  private readonly healCaseGeo: THREE.BufferGeometry;
   private readonly healBarHGeo: THREE.BufferGeometry;
   private readonly healBarVGeo: THREE.BufferGeometry;
   private readonly ammoGeo: THREE.BufferGeometry;
+  private readonly ammoLidGeo: THREE.BufferGeometry;
+  private readonly ammoShellGeo: THREE.BufferGeometry;
   private readonly goldMat: THREE.MeshStandardMaterial;
   private readonly xpMat: THREE.MeshStandardMaterial;
+  private readonly healCaseMat: THREE.MeshStandardMaterial;
   private readonly healMat: THREE.MeshStandardMaterial;
   private readonly ammoMat: THREE.MeshStandardMaterial;
+  private readonly ammoBrassMat: THREE.MeshStandardMaterial;
 
   private pickups: ActivePickup[] = [];
   private elapsedSeconds = 0;
@@ -72,46 +79,65 @@ export class PickupManager {
     this.maxBoundX = Math.max(1, arenaBounds.halfWidth - 0.8);
     this.maxBoundZ = Math.max(1, arenaBounds.halfDepth - 0.8);
 
-    this.goldGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8);
+    this.goldGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.065, 10);
     this.goldGeo.rotateZ(Math.PI / 2);
+    this.goldInnerGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.085, 8);
+    this.goldInnerGeo.rotateZ(Math.PI / 2);
 
-    this.xpGeo = new THREE.OctahedronGeometry(0.24, 0);
+    this.xpGeo = new THREE.OctahedronGeometry(0.22, 0);
+    this.xpGeo.scale(0.85, 1.38, 0.85);
+    this.xpHaloGeo = new THREE.TorusGeometry(0.32, 0.025, 6, 16);
 
-    this.healBarHGeo = new THREE.BoxGeometry(0.38, 0.13, 0.13);
-    this.healBarVGeo = new THREE.BoxGeometry(0.13, 0.38, 0.13);
-    this.ammoGeo = new THREE.BoxGeometry(0.34, 0.22, 0.24);
+    this.healCaseGeo = new THREE.BoxGeometry(0.42, 0.34, 0.2);
+    this.healBarHGeo = new THREE.BoxGeometry(0.26, 0.085, 0.24);
+    this.healBarVGeo = new THREE.BoxGeometry(0.085, 0.26, 0.24);
+    this.ammoGeo = new THREE.BoxGeometry(0.38, 0.22, 0.24);
+    this.ammoLidGeo = new THREE.BoxGeometry(0.4, 0.06, 0.26);
+    this.ammoShellGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.16, 6);
 
     // Keep emissiveIntensity well below bloom threshold (1.25) so only street lamps bloom.
     this.goldMat = new THREE.MeshStandardMaterial({
       color: 0xf5c144,
-      metalness: 0.72,
-      roughness: 0.28,
+      metalness: 0.78,
+      roughness: 0.24,
       emissive: 0x6b4b08,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.38,
       flatShading: true,
     });
     this.xpMat = new THREE.MeshStandardMaterial({
       color: 0x46d6b5,
-      metalness: 0.18,
-      roughness: 0.32,
+      metalness: 0.22,
+      roughness: 0.26,
       emissive: 0x1d8f75,
-      emissiveIntensity: 0.65,
+      emissiveIntensity: 0.72,
+      flatShading: true,
+    });
+    this.healCaseMat = new THREE.MeshStandardMaterial({
+      color: 0xf2f4f7,
+      metalness: 0.08,
+      roughness: 0.45,
       flatShading: true,
     });
     this.healMat = new THREE.MeshStandardMaterial({
-      color: 0x57de72,
+      color: 0x43d462,
       metalness: 0.1,
-      roughness: 0.38,
-      emissive: 0x248f3d,
-      emissiveIntensity: 0.65,
+      roughness: 0.36,
+      emissive: 0x1e8a38,
+      emissiveIntensity: 0.6,
       flatShading: true,
     });
     this.ammoMat = new THREE.MeshStandardMaterial({
-      color: 0xc29242,
-      metalness: 0.48,
-      roughness: 0.42,
+      color: 0x556b44,
+      metalness: 0.32,
+      roughness: 0.56,
+      flatShading: true,
+    });
+    this.ammoBrassMat = new THREE.MeshStandardMaterial({
+      color: 0xe3b84f,
+      metalness: 0.78,
+      roughness: 0.28,
       emissive: 0x5e4214,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.25,
       flatShading: true,
     });
   }
@@ -288,38 +314,61 @@ export class PickupManager {
     this.disposed = true;
     this.clear();
     this.goldGeo.dispose();
+    this.goldInnerGeo.dispose();
     this.xpGeo.dispose();
+    this.xpHaloGeo.dispose();
+    this.healCaseGeo.dispose();
     this.healBarHGeo.dispose();
     this.healBarVGeo.dispose();
     this.ammoGeo.dispose();
+    this.ammoLidGeo.dispose();
+    this.ammoShellGeo.dispose();
     this.goldMat.dispose();
     this.xpMat.dispose();
+    this.healCaseMat.dispose();
     this.healMat.dispose();
     this.ammoMat.dispose();
+    this.ammoBrassMat.dispose();
   }
 
   private createMesh(kind: PickupKind): THREE.Object3D {
     if (kind === 'gold') {
-      const coin = new THREE.Mesh(this.goldGeo, this.goldMat);
-      coin.castShadow = true;
-      return coin;
+      const g = new THREE.Group();
+      const rim = new THREE.Mesh(this.goldGeo, this.goldMat);
+      rim.castShadow = true;
+      const inner = new THREE.Mesh(this.goldInnerGeo, this.ammoBrassMat);
+      g.add(rim, inner);
+      return g;
     }
     if (kind === 'xp') {
+      const g = new THREE.Group();
       const gem = new THREE.Mesh(this.xpGeo, this.xpMat);
       gem.castShadow = true;
-      return gem;
+      const halo = new THREE.Mesh(this.xpHaloGeo, this.xpMat);
+      halo.rotation.x = Math.PI / 2.5;
+      g.add(gem, halo);
+      return g;
     }
     if (kind === 'ammo') {
+      const g = new THREE.Group();
       const crate = new THREE.Mesh(this.ammoGeo, this.ammoMat);
       crate.castShadow = true;
-      return crate;
+      const lid = new THREE.Mesh(this.ammoLidGeo, this.ammoMat);
+      lid.position.y = 0.12;
+      g.add(crate, lid);
+      for (const sx of [-0.09, 0, 0.09]) {
+        const shell = new THREE.Mesh(this.ammoShellGeo, this.ammoBrassMat);
+        shell.position.set(sx, 0.18, 0);
+        g.add(shell);
+      }
+      return g;
     }
-    const cross = new THREE.Group();
+    const kit = new THREE.Group();
+    const body = new THREE.Mesh(this.healCaseGeo, this.healCaseMat);
+    body.castShadow = true;
     const hBar = new THREE.Mesh(this.healBarHGeo, this.healMat);
     const vBar = new THREE.Mesh(this.healBarVGeo, this.healMat);
-    hBar.castShadow = true;
-    vBar.castShadow = true;
-    cross.add(hBar, vBar);
-    return cross;
+    kit.add(body, hBar, vBar);
+    return kit;
   }
 }

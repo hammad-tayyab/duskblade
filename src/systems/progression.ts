@@ -98,4 +98,31 @@ export class WeaponProgression {
     this.triggeredBossStages.clear();
     this.activeWeaponId = 'fists';
   }
+
+  public unlockForStartingStage(
+    stage: number,
+    weapons: readonly WeaponEntry[],
+  ): string[] {
+    const safeStage = Math.max(1, Math.floor(stage));
+    const newlyUnlocked: string[] = [];
+    for (const w of weapons) {
+      if (w.stageStart <= safeStage) {
+        if (!this.unlockedIds.has(w.id)) {
+          this.unlockedIds.add(w.id);
+          newlyUnlocked.push(w.id);
+        }
+        if (w.stageStart > 1) {
+          this.triggeredBossStages.add(w.stageStart - 1);
+        }
+      }
+    }
+    // Equip highest-tier weapon unlocked at the chosen starting stage
+    const best = [...weapons]
+      .filter((w) => w.stageStart <= safeStage)
+      .sort((a, b) => b.stageStart - a.stageStart)[0];
+    if (best) {
+      this.activeWeaponId = best.id;
+    }
+    return newlyUnlocked;
+  }
 }

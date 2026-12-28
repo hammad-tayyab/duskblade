@@ -85,8 +85,8 @@ describe('Countryside (Sprint 9), Snow, Warlord 3 phases, and Victory (Sprint 10
     const seen = new Set<string>();
     const all = fast.update(65, { x: 0, y: 0, z: 0 });
     for (const s of all.spawned) seen.add(s.archetypeId);
-    // Stage 25 has 46 enemies (> maxAliveEnemies 40); drain 10 kills so the tail elites spawn
-    for (let k = 0; k < 5; k += 1) {
+    // Stage 25 has 54 enemies (> maxAliveEnemies 40); drain 16 kills so all tail elites spawn
+    for (let k = 0; k < 8; k += 1) {
       fast.notifyEnemyKilled(1);
       fast.notifyEnemyKilled(2);
     }
