@@ -130,7 +130,10 @@ describe('Chests, item stacking, and difficulty scaling (Sprint 5)', () => {
       return found;
     };
 
-    expect(inv.addItem(byId('medkit')).immediateHeal).toBe(40);
+    expect(inv.addItem(byId('medkit')).medkitAdded).toBe(true);
+    expect(inv.getMedkitCharges()).toBe(3);
+    expect(inv.consumeMedkit()).toBe(45);
+    expect(inv.getMedkitCharges()).toBe(2);
     inv.addItem(byId('boots'));
     inv.addItem(byId('boots'));
     inv.addItem(byId('whetstone_scope'));

@@ -126,6 +126,13 @@ export interface PlayerItemModifiers {
   attackSpeedMultiplier: number;
   reviveCharges: number;
   reviveHpFraction: number;
+  maxHpBonus: number;
+  dashCooldownMultiplier: number;
+  lifestealOnKill: number;
+  critChance: number;
+  chainLightningDamage: number;
+  lowHpDamageBonus: number;
+  medkitCharges: number;
 }
 
 export interface InventoryItemSummary {
@@ -135,25 +142,81 @@ export interface InventoryItemSummary {
   count: number;
 }
 
+export interface AddItemResult {
+  immediateHeal: number;
+  maxHpBonus: number;
+  medkitAdded: boolean;
+  stacks: number;
+}
+
 export class ItemInventory {
   private readonly counts = new Map<string, number>();
   private readonly metadata = new Map<string, { name: string; rarity: ItemRarity }>();
   private reviveCharges = 0;
   private reviveHpFraction = 0.3;
+  private medkitCharges = 2;
+  private medkitHealAmount = 45;
 
-  public addItem(item: ChestItemEntry): { immediateHeal: number; stacks: number } {
+  public addItem(item: ChestItemEntry): AddItemResult {
+    if (item.effect === 'heal_flat') {
+      this.medkitHealAmount = item.value ?? this.medkitHealAmount;
+      this.medkitCharges += 1;
+      const totalMedkits = (this.counts.get(item.id) ?? 0) + 1;
+      this.counts.set(item.id, totalMedkits);
+      this.metadata.set(item.id, { name: item.name, rarity: item.rarity });
+      return {
+        immediateHeal: 0,
+        maxHpBonus: 0,
+        medkitAdded: true,
+        stacks: totalMedkits,
+      };
+    }
+
     const nextStacks = (this.counts.get(item.id) ?? 0) + 1;
     this.counts.set(item.id, nextStacks);
     this.metadata.set(item.id, { name: item.name, rarity: item.rarity });
 
-    if (item.effect === 'heal_flat') {
-      return { immediateHeal: item.value ?? 40, stacks: nextStacks };
+    if (item.effect === 'max_hp_flat') {
+      return {
+        immediateHeal: 0,
+        maxHpBonus: item.value ?? 25,
+        medkitAdded: false,
+        stacks: nextStacks,
+      };
     }
     if (item.effect === 'revive_hp_pct') {
       this.reviveCharges += 1;
       this.reviveHpFraction = item.value ?? 0.3;
     }
-    return { immediateHeal: 0, stacks: nextStacks };
+    return { immediateHeal: 0, maxHpBonus: 0, medkitAdded: false, stacks: nextStacks };
+  }
+
+  public addMedkit(count = 1): void {
+    const safe = Math.max(0, Math.floor(count));
+    this.medkitCharges += safe;
+  }
+
+  public consumeMedkit(): number | null {
+    if (this.medkitCharges <= 0) {
+      return null;
+    }
+    this.medkitCharges -= 1;
+    return this.medkitHealAmount;
+  }
+
+  public getMedkitCharges(): number {
+    return this.medkitCharges;
+  }
+
+  public getMedkitHealAmount(): number {
+    return this.medkitHealAmount;
+  }
+
+  public setStartingMedkits(count: number, healAmount = 45): void {
+    this.medkitCharges = Math.max(0, Math.floor(count));
+    if (Number.isFinite(healAmount) && healAmount > 0) {
+      this.medkitHealAmount = healAmount;
+    }
   }
 
   public consumeRevive(): number | null {
@@ -184,6 +247,12 @@ export class ItemInventory {
     let damageReduction = 0;
     let weaponDamageBonus = 0;
     let attackSpeedBonus = 0;
+    let maxHpBonus = 0;
+    let dashCdReduction = 0;
+    let lifestealOnKill = 0;
+    let critChance = 0;
+    let chainLightningDamage = 0;
+    let lowHpDamageBonus = 0;
 
     for (const item of itemsData.items) {
       const stacks = this.counts.get(item.id) ?? 0;
@@ -213,6 +282,28 @@ export class ItemInventory {
         case 'attack_or_reload_speed_pct':
           attackSpeedBonus += stacks * value;
           break;
+        case 'max_hp_flat':
+          maxHpBonus += stacks * value;
+          break;
+        case 'dash_cooldown_reduction_pct': {
+          const cap = item.maxTotal ?? 0.6;
+          dashCdReduction = Math.min(cap, dashCdReduction + stacks * value);
+          break;
+        }
+        case 'lifesteal_on_kill':
+          lifestealOnKill += stacks * value;
+          break;
+        case 'crit_chance_pct': {
+          const cap = item.maxTotal ?? 0.75;
+          critChance = Math.min(cap, critChance + stacks * value);
+          break;
+        }
+        case 'chain_lightning_damage':
+          chainLightningDamage += stacks * value;
+          break;
+        case 'low_hp_damage_pct':
+          lowHpDamageBonus += stacks * value;
+          break;
         default:
           break;
       }
@@ -228,12 +319,23 @@ export class ItemInventory {
       attackSpeedMultiplier: 1 + attackSpeedBonus,
       reviveCharges: this.reviveCharges,
       reviveHpFraction: this.reviveHpFraction,
+      maxHpBonus,
+      dashCooldownMultiplier: Math.max(0.25, 1 - dashCdReduction),
+      lifestealOnKill,
+      critChance,
+      chainLightningDamage,
+      lowHpDamageBonus,
+      medkitCharges: this.medkitCharges,
     };
   }
 
   public getCounts(): InventoryItemSummary[] {
     const out: InventoryItemSummary[] = [];
     for (const [id, count] of this.counts.entries()) {
+      // Pocket Medkits have their own dedicated [M] slot in the HUD
+      if (id === 'medkit') {
+        continue;
+      }
       const meta = this.metadata.get(id);
       if (!meta || count <= 0) {
         continue;
@@ -243,10 +345,14 @@ export class ItemInventory {
     return out;
   }
 
-  public reset(): void {
+  public reset(startMedkits = 2, medkitHealAmount = 45): void {
     this.counts.clear();
     this.metadata.clear();
     this.reviveCharges = 0;
     this.reviveHpFraction = 0.3;
+    this.medkitCharges = Math.max(0, Math.floor(startMedkits));
+    if (Number.isFinite(medkitHealAmount) && medkitHealAmount > 0) {
+      this.medkitHealAmount = medkitHealAmount;
+    }
   }
 }

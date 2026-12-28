@@ -1095,12 +1095,59 @@ body,
 .hud-gold-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 4px 9px;
   border-radius: 7px;
   background: rgba(232, 180, 90, 0.12);
   border: 1px solid rgba(232, 180, 90, 0.34);
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.hud-medkit-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: rgba(46, 178, 98, 0.16);
+  border: 1px solid rgba(78, 224, 136, 0.45);
+  color: #8bf5b2;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  transition: opacity 150ms ease, box-shadow 180ms ease;
+}
+
+.hud-medkit-slot[data-ready='false'] {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--border-subtle);
+  color: var(--ink-muted);
+  opacity: 0.55;
+}
+
+.hud-medkit-slot[data-urgent='true'] {
+  box-shadow: 0 0 14px rgba(78, 224, 136, 0.55);
+  animation: hp-pulse 950ms ease-in-out infinite;
+}
+
+.hud-medkit-key {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  font-size: 9px;
+  background: rgba(78, 224, 136, 0.22);
+  border-color: rgba(78, 224, 136, 0.55);
+  color: #c8ffda;
+}
+
+.hud-medkit-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.hud-medkit-count {
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .hud-coin-icon {
@@ -1669,6 +1716,12 @@ body,
 .dmg-enemy {
   color: #ffe38f;
 }
+.dmg-crit {
+  color: #ffcf3d;
+  font-size: 20px;
+  letter-spacing: 0.03em;
+  text-shadow: 0 2px 8px rgba(255, 132, 24, 0.85), 0 0 2px rgba(0, 0, 0, 0.95);
+}
 .dmg-player {
   color: #ff6b5e;
   font-size: 19px;
@@ -1770,6 +1823,7 @@ body,
   .player-hp-fill,
   .player-hp-trail,
   .hud-heart-icon,
+  .hud-medkit-slot,
   .ui-switch-track,
   .ui-switch-thumb,
   .menu-map-btn,

@@ -18,6 +18,7 @@ export interface PlayerInputFrame {
   jumpRequested: boolean;
   dashRequested: boolean;
   speedMultiplier?: number;
+  dashCooldownMultiplier?: number;
 }
 
 export interface PlayerControllerOptions {
@@ -84,6 +85,7 @@ export class PlayerController {
   private dashTimeRemaining = 0;
   private invulnerabilityRemaining = 0;
   private dashCooldownRemaining = 0;
+  private activeDashCooldownDuration: number;
   private moving = false;
 
   private health: HealthState;
@@ -117,6 +119,7 @@ export class PlayerController {
     this.body = handle.body;
     this.collider = handle.collider;
     this.controller = this.physics.createCharacterController(CHARACTER_OFFSET);
+    this.activeDashCooldownDuration = options.rules.dashCooldownSeconds;
     this.health = createHealth(options.rules.maxHp);
   }
 
@@ -200,7 +203,9 @@ export class PlayerController {
       }
       this.dashTimeRemaining = this.rules.dashDurationSeconds;
       this.invulnerabilityRemaining = this.rules.dashInvulnerabilitySeconds;
-      this.dashCooldownRemaining = this.rules.dashCooldownSeconds;
+      const cdMult = clamp(input.dashCooldownMultiplier ?? 1, 0.25, 2.0);
+      this.activeDashCooldownDuration = this.rules.dashCooldownSeconds * cdMult;
+      this.dashCooldownRemaining = this.activeDashCooldownDuration;
     }
 
     const isDashingNow = this.dashTimeRemaining > 0;
@@ -415,6 +420,16 @@ export class PlayerController {
     return healHealth(this.health, amount);
   }
 
+  public increaseMaxHp(bonus: number): void {
+    if (!Number.isFinite(bonus) || bonus <= 0) {
+      return;
+    }
+    this.health.max += bonus;
+    if (this.health.alive) {
+      this.health.current = Math.min(this.health.max, this.health.current + bonus);
+    }
+  }
+
   public setArenaBounds(bounds: ArenaBounds): void {
     this.arenaBounds = bounds;
     this.maxBoundX = bounds.halfWidth - this.rules.colliderRadius;
@@ -449,6 +464,7 @@ export class PlayerController {
     this.dashTimeRemaining = 0;
     this.invulnerabilityRemaining = 0;
     this.dashCooldownRemaining = 0;
+    this.activeDashCooldownDuration = this.rules.dashCooldownSeconds;
     this.moving = false;
     this.health = createHealth(this.rules.maxHp);
     this.knockbackVx = 0;
@@ -541,7 +557,8 @@ export class PlayerController {
     if (this.dashCooldownRemaining <= 0) {
       return 1;
     }
-    return clamp(1 - this.dashCooldownRemaining / this.rules.dashCooldownSeconds, 0, 1);
+    const denom = Math.max(0.05, this.activeDashCooldownDuration);
+    return clamp(1 - this.dashCooldownRemaining / denom, 0, 1);
   }
 
   public isInsideBounds(): boolean {

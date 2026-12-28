@@ -7,15 +7,21 @@ export type GameIconId =
   | 'weapon_shotgun'
   | 'weapon_ar'
   | 'weapon_rpg'
-  // Powerup items (8)
+  // Powerup items (14)
   | 'item_medkit'
   | 'item_boots'
   | 'item_ammo_pouch'
   | 'item_magnet'
+  | 'item_vitality_heart'
+  | 'item_dash_coil'
   | 'item_armor_plate'
   | 'item_whetstone_scope'
   | 'item_quick_hands'
+  | 'item_vampire_fang'
+  | 'item_crit_lens'
   | 'item_second_wind'
+  | 'item_thunder_ring'
+  | 'item_berserker_totem'
   // Maps / Biomes (4)
   | 'map_campaign'
   | 'map_urban'
@@ -62,14 +68,26 @@ const ICON_MARKUP: Record<GameIconId, string> = {
     '<rect x="4" y="7" width="16" height="12.5" rx="2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8"/><path d="M4 11h16M9 7V4.5M12 7V4M15 7V4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="10.2" y="12.5" width="3.6" height="2.8" rx="0.6" fill="currentColor"/>',
   item_magnet:
     '<path d="M6 4.5h4v7a2 2 0 0 0 4 0v-7h4v7a6 6 0 0 1-12 0v-7Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6 8h4M14 8h4" stroke="currentColor" stroke-width="2"/>',
+  item_vitality_heart:
+    '<path d="M12 20.5S4.5 15.8 4.5 10a4.4 4.4 0 0 1 7.5-3.1A4.4 4.4 0 0 1 19.5 10c0 5.8-7.5 10.5-7.5 10.5Z" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v5M9.5 12h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  item_dash_coil:
+    '<path d="M5 17c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 5 0M5 12c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 5 0M5 7c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 5 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   item_armor_plate:
     '<path d="M12 3 4.5 6.2v5.6c0 4.6 3.2 8.2 7.5 9.4 4.3-1.2 7.5-4.8 7.5-9.4V6.2L12 3Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 7.5v9M8.5 11h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.8"/>',
   item_whetstone_scope:
     '<circle cx="12" cy="12" r="7" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2.8v3.4M12 17.8v3.4M2.8 12h3.4M17.8 12h3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   item_quick_hands:
     '<path d="M13 2.8 5.5 13h5.2L9.8 21.2 18.5 10.5h-5.3L13 2.8Z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>',
+  item_vampire_fang:
+    '<path d="M5 6.5h14l-2.2 11.2L14 11l-2 4-2-4-2.8 6.7L5 6.5Z" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><circle cx="12" cy="19.2" r="1.4" fill="currentColor"/>',
+  item_crit_lens:
+    '<path d="M12 3 15 9l6 3-6 3-3 6-3-6-6-3 6-3 3-6Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
   item_second_wind:
     '<path d="M12 3c2.5 2.4 5 5.4 5 9.2a5 5 0 0 1-10 0C7 8.4 9.5 5.4 12 3Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 20.8v-8.5M9.2 16l2.8-2.2 2.8 2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="9.5" r="1.4" fill="currentColor"/>',
+  item_thunder_ring:
+    '<circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7" stroke-opacity="0.65"/><path d="M13.2 5.2 8.2 12.6h4l-1.4 6.2 5-7.4h-4l1.4-6.2Z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>',
+  item_berserker_totem:
+    '<path d="M5.5 5.5 9 8.5h6l3.5-3-1 6.5c0 4.5-2.2 7.8-5.5 8.8-3.3-1-5.5-4.3-5.5-8.8l-1-6.5Z" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 12.5h1.5m2 0h1.5M9.5 16.5c1.5-1 3.5-1 5 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
 
   // Maps / Biomes
   map_campaign:
@@ -148,14 +166,26 @@ export function getItemIconId(itemId: string): GameIconId {
       return 'item_ammo_pouch';
     case 'magnet':
       return 'item_magnet';
+    case 'vitality_heart':
+      return 'item_vitality_heart';
+    case 'dash_coil':
+      return 'item_dash_coil';
     case 'armor_plate':
       return 'item_armor_plate';
     case 'whetstone_scope':
       return 'item_whetstone_scope';
     case 'quick_hands':
       return 'item_quick_hands';
+    case 'vampire_fang':
+      return 'item_vampire_fang';
+    case 'crit_lens':
+      return 'item_crit_lens';
     case 'second_wind':
       return 'item_second_wind';
+    case 'thunder_ring':
+      return 'item_thunder_ring';
+    case 'berserker_totem':
+      return 'item_berserker_totem';
     default:
       return 'spark';
   }

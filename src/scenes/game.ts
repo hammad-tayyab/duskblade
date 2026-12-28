@@ -39,6 +39,7 @@ import { PlayerController, PlayerVisual } from '../entities/player';
 import { ProjectileManager, type PlayerProjectileKind } from '../entities/projectile';
 import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
 import {
+  ChainLightningEffect,
   DamageNumberOverlay,
   HitParticlePool,
   MuzzleFlashEffect,
@@ -144,6 +145,7 @@ export class GameScene {
   private hitParticles: HitParticlePool | null = null;
   private punchArc: PunchArcEffect | null = null;
   private muzzleFlash: MuzzleFlashEffect | null = null;
+  private chainLightning: ChainLightningEffect | null = null;
   private damageNumbers: DamageNumberOverlay | null = null;
   private villagerAssets: VillagerSharedAssets | null = null;
   private villagers: ActiveVillager[] = [];
@@ -564,6 +566,14 @@ export class GameScene {
     this.muzzleFlash = new MuzzleFlashEffect();
     scene.add(this.muzzleFlash.mesh);
 
+    this.chainLightning = new ChainLightningEffect();
+    scene.add(this.chainLightning.group);
+
+    this.itemInventory.reset(
+      this.gameData.items.medkitStartCount ?? 2,
+      this.gameData.items.medkitHealAmount ?? 45,
+    );
+
     this.villagerAssets = createVillagerSharedAssets();
     this.pickupManager = new PickupManager(this.gameData.stages.pickups, arenaBounds);
     scene.add(this.pickupManager.group);
@@ -719,6 +729,9 @@ export class GameScene {
     this.muzzleFlash?.dispose();
     this.muzzleFlash = null;
 
+    this.chainLightning?.dispose();
+    this.chainLightning = null;
+
     for (const geometry of this.disposableGeometries) {
       geometry.dispose();
     }
@@ -773,7 +786,7 @@ export class GameScene {
     const lockHint = document.createElement('div');
     lockHint.className = 'lock-hint';
     lockHint.textContent =
-      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · E chest · 1-7 weapons';
+      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · M medkit · E chest · 1-7 weapons';
 
     return { crosshair, lockHint };
   }
@@ -1123,6 +1136,15 @@ export class GameScene {
     this.sound.play('chest_open');
     const item = rollChestItem(this.gameData.items, opened.kind, this.rng);
     const added = this.itemInventory.addItem(item);
+    if (added.maxHpBonus > 0) {
+      this.playerController.increaseMaxHp(added.maxHpBonus);
+      const pPos = this.playerController.getPosition();
+      this.damageNumbers?.spawn(
+        { x: pPos.x, y: pPos.y + 2.35, z: pPos.z },
+        `+${added.maxHpBonus} Max HP`,
+        'heal',
+      );
+    }
     if (added.immediateHeal > 0) {
       const restored = this.playerController.heal(added.immediateHeal);
       if (restored > 0) {
@@ -1136,7 +1158,14 @@ export class GameScene {
     }
     this.hitParticles?.burst({ x: opened.position.x, y: 0.9, z: opened.position.z }, 0xffd27d, 10);
     const rarityLabel = item.rarity.charAt(0).toUpperCase() + item.rarity.slice(1);
-    this.hud?.showBanner(`+ ${item.name} (${rarityLabel})`, 'item');
+    if (added.medkitAdded) {
+      this.hud?.showBanner(
+        `+1 Pocket Medkit (Press M · ${this.itemInventory.getMedkitCharges()} ready)`,
+        'item',
+      );
+    } else {
+      this.hud?.showBanner(`+ ${item.name} (${rarityLabel})`, 'item');
+    }
     this.tryAdvanceStageIfReady();
   }
 
@@ -1338,6 +1367,7 @@ export class GameScene {
       ammoLabel,
       ammoLow,
       dashCooldownProgress: this.playerController.getDashCooldownProgress(),
+      medkitCharges: this.itemInventory.getMedkitCharges(),
       slowed: this.playerController.getSlowMultiplier() < 0.99,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),
@@ -1372,6 +1402,7 @@ export class GameScene {
     this.hitParticles?.clear();
     this.punchArc?.clear();
     this.muzzleFlash?.clear();
+    this.chainLightning?.clear();
     this.damageNumbers?.clear();
     this.pickupManager?.clear();
     this.projectileManager?.clear();
@@ -1379,7 +1410,10 @@ export class GameScene {
     this.chestManager?.clear();
     this.clearBoss();
     this.clearVillagers();
-    this.itemInventory.reset();
+    this.itemInventory.reset(
+      this.gameData.items.medkitStartCount ?? 2,
+      this.gameData.items.medkitHealAmount ?? 45,
+    );
     this.weaponProgression.reset();
     this.weaponLoadout.reset();
     const startStage = this.selectedStartStage;
@@ -2358,6 +2392,7 @@ export class GameScene {
     let dashPending = this.input.consumeDashRequest();
     let attackPending = this.input.consumeAttackRequest() || this.input.isAttackHeld();
     const interactPending = this.input.consumeInteractRequest();
+    const medkitPending = this.input.consumeMedkitRequest();
     const debugSkipPending = this.input.consumeDebugSkipStageRequest();
     const debugWeaponPending = this.input.consumeDebugGiveWeaponRequest();
     const debugGodPending = this.input.consumeDebugGodModeRequest();
@@ -2462,12 +2497,43 @@ export class GameScene {
       if (interactPending) {
         this.tryOpenNearestChest();
       }
+      if (medkitPending) {
+        const kits = this.itemInventory.getMedkitCharges();
+        if (kits <= 0) {
+          this.hud?.showBanner('No Pocket Medkits left', 'debug');
+        } else if (this.playerController.getHp() >= this.playerController.getMaxHp()) {
+          this.hud?.showBanner('HP is already full', 'debug');
+        } else {
+          const healAmt = this.itemInventory.consumeMedkit() ?? 45;
+          const restored = this.playerController.heal(healAmt);
+          const pPos = this.playerController.getPosition();
+          this.sound.play('pickup_heal');
+          this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0x4ee088, 12);
+          this.damageNumbers?.spawn(
+            { x: pPos.x, y: pPos.y + 2.35, z: pPos.z },
+            `+${Math.round(restored)} HP`,
+            'heal',
+          );
+          this.hud?.showBanner(
+            `Used Medkit (+${Math.round(restored)} HP · ${this.itemInventory.getMedkitCharges()} left)`,
+            'item',
+          );
+        }
+      }
     }
 
     const combatRules = this.gameData.stages.combat;
     let activeWeapon = this.getActiveWeaponEntry();
+    const isBerserk =
+      itemMods.lowHpDamageBonus > 0 &&
+      this.playerController.getHp() / Math.max(1, this.playerController.getMaxHp()) < 0.5;
     const effectiveCooldown = (activeWeapon.cooldownSeconds ?? 0.32) / itemMods.attackSpeedMultiplier;
-    const effectiveDamage = Math.round((activeWeapon.damage ?? 25) * itemMods.weaponDamageMultiplier);
+    const effectiveDamage = Math.round(
+      (activeWeapon.damage ?? 25) *
+        itemMods.weaponDamageMultiplier *
+        (isBerserk ? 1 + itemMods.lowHpDamageBonus : 1),
+    );
+    const effectiveMoveSpeedMult = itemMods.moveSpeedMultiplier + (isBerserk ? 0.15 : 0);
 
     const applyEnemyDamage = (
       v: ActiveVillager,
@@ -2475,13 +2541,16 @@ export class GameScene {
       attackerOrigin: Vec3,
       kbX: number,
       kbZ: number,
+      allowProcs = true,
     ): void => {
       if (!v.controller.isAlive()) {
         return;
       }
+      const isCrit = allowProcs && itemMods.critChance > 0 && this.rng() < itemMods.critChance;
+      const finalAmount = isCrit ? Math.round(amount * 2) : amount;
       const vPos = v.controller.getPosition();
       const hit = v.controller.takeDirectionalDamage(
-        amount,
+        finalAmount,
         attackerOrigin,
         kbX,
         kbZ,
@@ -2489,20 +2558,53 @@ export class GameScene {
       );
       this.hitParticles?.burst(
         { x: vPos.x, y: 1.05, z: vPos.z },
-        hit.blockedByShield ? 0xb8c7d9 : 0xffd27d,
-        hit.blockedByShield ? 5 : 8,
+        hit.blockedByShield ? 0xb8c7d9 : isCrit ? 0xffcf3d : 0xffd27d,
+        hit.blockedByShield ? 5 : isCrit ? 12 : 8,
       );
       this.sound.play(hit.blockedByShield ? 'block' : 'hit');
       this.damageNumbers?.spawn(
         { x: vPos.x, y: 1.85, z: vPos.z },
-        hit.blockedByShield ? `${hit.applied} BLK` : `${hit.applied}`,
-        hit.blockedByShield ? 'blocked' : 'enemy',
+        hit.blockedByShield
+          ? `${hit.applied} BLK`
+          : isCrit
+            ? `CRIT ${hit.applied}!`
+            : `${hit.applied}`,
+        hit.blockedByShield ? 'blocked' : isCrit ? 'crit' : 'enemy',
       );
+      if (allowProcs && itemMods.chainLightningDamage > 0) {
+        let chained = 0;
+        for (const other of this.villagers) {
+          if (chained >= 2 || other.id === v.id || !other.controller.isAlive()) {
+            continue;
+          }
+          const oPos = other.controller.getPosition();
+          if (Math.hypot(oPos.x - vPos.x, oPos.z - vPos.z) <= 7.5) {
+            chained += 1;
+            this.chainLightning?.trigger(
+              { x: vPos.x, y: 1.15, z: vPos.z },
+              { x: oPos.x, y: 1.15, z: oPos.z },
+            );
+            this.hitParticles?.burst({ x: oPos.x, y: 1.15, z: oPos.z }, 0x74e8ff, 6);
+            applyEnemyDamage(other, itemMods.chainLightningDamage, vPos, 0, 0, false);
+          }
+        }
+      }
       if (hit.died) {
         this.villagersKilled += 1;
         this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
         if (!v.isMinion) {
           this.waveManager?.notifyEnemyKilled(v.wave);
+        }
+        if (itemMods.lifestealOnKill > 0 && this.playerController) {
+          const healed = this.playerController.heal(itemMods.lifestealOnKill);
+          if (healed > 0) {
+            const pPos = this.playerController.getPosition();
+            this.damageNumbers?.spawn(
+              { x: pPos.x, y: pPos.y + 2.2, z: pPos.z },
+              `+${Math.round(healed)} HP`,
+              'heal',
+            );
+          }
         }
         const curW = this.getActiveWeaponEntry();
         const drops = rollEnemyDrops({
@@ -2557,6 +2659,7 @@ export class GameScene {
           this.rng,
         );
         this.spawnChestAt('boss', bPos);
+        this.itemInventory.addMedkit(1);
         const stage = this.xpTracker?.getSnapshot().stage ?? 5;
         const unlock = this.weaponProgression.unlockAfterBossStage(
           stage,
@@ -2652,7 +2755,8 @@ export class GameScene {
         cameraYaw,
         jumpRequested: jumpPending,
         dashRequested: dashPending,
-        speedMultiplier: itemMods.moveSpeedMultiplier,
+        speedMultiplier: effectiveMoveSpeedMult,
+        dashCooldownMultiplier: itemMods.dashCooldownMultiplier,
       });
       jumpPending = false;
       dashPending = false;
@@ -3176,6 +3280,7 @@ export class GameScene {
     this.hitParticles?.update(deltaSeconds);
     this.punchArc?.update(deltaSeconds);
     this.muzzleFlash?.update(deltaSeconds);
+    this.chainLightning?.update(deltaSeconds);
     this.damageNumbers?.update(
       deltaSeconds,
       this.camera,

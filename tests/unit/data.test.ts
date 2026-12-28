@@ -94,7 +94,9 @@ describe('Balance data JSON (src/data)', () => {
 
     // No shop & chest rules
     expect(data.items.shopEnabled).toBe(false);
-    expect(data.items.items).toHaveLength(8);
+    expect(data.items.medkitStartCount).toBe(2);
+    expect(data.items.medkitHealAmount).toBe(45);
+    expect(data.items.items).toHaveLength(14);
     const oddsSum =
       data.items.chestOdds.common +
       data.items.chestOdds.rare +

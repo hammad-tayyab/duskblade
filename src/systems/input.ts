@@ -23,6 +23,7 @@ const DASH_CODES = new Set(['ShiftLeft', 'ShiftRight']);
 const ATTACK_CODES = new Set(['KeyF', 'KeyJ']);
 const RESTART_CODES = new Set(['KeyR']);
 const INTERACT_CODES = new Set(['KeyE']);
+const MEDKIT_CODES = new Set(['KeyM']);
 const DEBUG_SKIP_STAGE_CODES = new Set(['KeyK']);
 const DEBUG_GIVE_WEAPON_CODES = new Set(['KeyU']);
 const DEBUG_GOD_MODE_CODES = new Set(['KeyG']);
@@ -53,6 +54,7 @@ export class DesktopInput {
   private attackHeld = false;
   private restartQueued = false;
   private interactQueued = false;
+  private medkitQueued = false;
   private debugSkipStageQueued = false;
   private debugGiveWeaponQueued = false;
   private debugGodModeQueued = false;
@@ -94,6 +96,9 @@ export class DesktopInput {
         }
         if (INTERACT_CODES.has(event.code)) {
           this.interactQueued = true;
+        }
+        if (MEDKIT_CODES.has(event.code)) {
+          this.medkitQueued = true;
         }
         if (DEBUG_SKIP_STAGE_CODES.has(event.code)) {
           this.debugSkipStageQueued = true;
@@ -172,6 +177,7 @@ export class DesktopInput {
         this.attackHeld = false;
         this.restartQueued = false;
         this.interactQueued = false;
+        this.medkitQueued = false;
         this.debugSkipStageQueued = false;
         this.debugGiveWeaponQueued = false;
         this.debugGodModeQueued = false;
@@ -191,6 +197,7 @@ export class DesktopInput {
       this.attackHeld = false;
       this.restartQueued = false;
       this.interactQueued = false;
+      this.medkitQueued = false;
       this.debugSkipStageQueued = false;
       this.debugGiveWeaponQueued = false;
       this.debugGodModeQueued = false;
@@ -264,6 +271,12 @@ export class DesktopInput {
     return requested;
   }
 
+  public consumeMedkitRequest(): boolean {
+    const requested = this.medkitQueued;
+    this.medkitQueued = false;
+    return requested;
+  }
+
   public consumeDebugSkipStageRequest(): boolean {
     const requested = this.debugSkipStageQueued;
     this.debugSkipStageQueued = false;
@@ -327,6 +340,7 @@ export class DesktopInput {
     this.attackHeld = false;
     this.restartQueued = false;
     this.interactQueued = false;
+    this.medkitQueued = false;
     this.debugSkipStageQueued = false;
     this.debugGiveWeaponQueued = false;
     this.debugGodModeQueued = false;

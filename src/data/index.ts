@@ -154,6 +154,8 @@ export interface ChestItemEntry {
 
 export interface ItemsData {
   shopEnabled: boolean;
+  medkitStartCount?: number;
+  medkitHealAmount?: number;
   chestOdds: ChestOdds;
   waveChest: WaveChestRules;
   timedChest: TimedChestRules;
@@ -450,11 +452,23 @@ function validateItems(items: ItemsData): void {
       `Chest odds must sum to 1.0, got ${oddsSum}.`,
     );
   }
-  if (items.items.length !== 8) {
+  if (items.items.length < 8) {
     throw new DataValidationError(
       'INVALID_ITEM_COUNT',
-      `Expected 8 chest items in items.json, found ${items.items.length}.`,
+      `Expected at least 8 chest items in items.json, found ${items.items.length}.`,
     );
+  }
+  if (
+    items.medkitStartCount !== undefined &&
+    (!Number.isFinite(items.medkitStartCount) || items.medkitStartCount < 0)
+  ) {
+    throw new DataValidationError(
+      'INVALID_MEDKIT_RULE',
+      `medkitStartCount must be a finite number >= 0, got ${items.medkitStartCount}.`,
+    );
+  }
+  if (items.medkitHealAmount !== undefined) {
+    assertPositiveFinite(items.medkitHealAmount, 'INVALID_MEDKIT_RULE', 'items.medkitHealAmount');
   }
 }
 

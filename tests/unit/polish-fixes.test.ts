@@ -4,6 +4,7 @@ import { VillagerController } from '../../src/entities/enemy';
 import { PlayerController } from '../../src/entities/player';
 import { ProjectileManager } from '../../src/entities/projectile';
 import { PunchArcEffect } from '../../src/render/combat-fx';
+import { ItemInventory } from '../../src/systems/chests';
 import { initPhysics, PhysicsWorld } from '../../src/systems/physics';
 import { computeStageEnemyCounts, WaveManager } from '../../src/systems/waves';
 
@@ -220,5 +221,72 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     // Previously 25% (~5 throwers); now 12.5% (2–3 throwers)
     expect(throwerCount).toBeLessThanOrEqual(3);
     expect(throwerCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('stores Pocket Medkits for M key and stacks all 6 new powerups accurately', () => {
+    const data = loadGameData();
+    const inv = new ItemInventory();
+    inv.reset(data.items.medkitStartCount ?? 2, data.items.medkitHealAmount ?? 45);
+    expect(inv.getMedkitCharges()).toBe(2);
+
+    const byId = (id: string) => data.items.items.find((i) => i.id === id)!;
+    expect(inv.addItem(byId('medkit')).medkitAdded).toBe(true);
+    expect(inv.getMedkitCharges()).toBe(3);
+    expect(inv.consumeMedkit()).toBe(45);
+    expect(inv.consumeMedkit()).toBe(45);
+    expect(inv.consumeMedkit()).toBe(45);
+    expect(inv.consumeMedkit()).toBeNull();
+    // Pocket medkits are tracked in the [M] slot, not duplicated in passive tile strip
+    expect(inv.getCounts().some((c) => c.id === 'medkit')).toBe(false);
+
+    expect(inv.addItem(byId('vitality_heart')).maxHpBonus).toBe(25);
+    inv.addItem(byId('vitality_heart'));
+    for (let i = 0; i < 6; i += 1) inv.addItem(byId('dash_coil'));
+    inv.addItem(byId('vampire_fang'));
+    inv.addItem(byId('vampire_fang'));
+    for (let i = 0; i < 7; i += 1) inv.addItem(byId('crit_lens'));
+    inv.addItem(byId('thunder_ring'));
+    inv.addItem(byId('berserker_totem'));
+
+    const mods = inv.getModifiers(data.items);
+    expect(mods.maxHpBonus).toBe(50);
+    expect(mods.dashCooldownMultiplier).toBeCloseTo(0.4, 5);
+    expect(mods.lifestealOnKill).toBe(10);
+    expect(mods.critChance).toBeCloseTo(0.75, 5);
+    expect(mods.chainLightningDamage).toBe(28);
+    expect(mods.lowHpDamageBonus).toBeCloseTo(0.45, 5);
+  });
+
+  it('increases PlayerController max HP and shortens dash cooldown with multiplier', async () => {
+    const rapier = await initPhysics();
+    const physics = new PhysicsWorld(rapier);
+    physics.addStaticCuboid({ x: 40, y: 0.5, z: 40 }, { x: 0, y: -0.5, z: 0 });
+    physics.syncQueries();
+    const data = loadGameData();
+    const player = new PlayerController({
+      physics,
+      rules: data.stages.player,
+      arenaBounds: BOUNDS,
+      spawn: { x: 0, z: 0 },
+    });
+
+    player.increaseMaxHp(25);
+    expect(player.getMaxHp()).toBe(125);
+    expect(player.getHp()).toBe(125);
+
+    player.updateFixed(1 / 60, {
+      forwardInput: 1,
+      strafeInput: 0,
+      cameraYaw: 0,
+      jumpRequested: false,
+      dashRequested: true,
+      dashCooldownMultiplier: 0.5,
+    });
+    expect(player.getDashCooldownRemaining()).toBeLessThanOrEqual(
+      data.stages.player.dashCooldownSeconds * 0.51,
+    );
+
+    player.dispose();
+    physics.dispose();
   });
 });

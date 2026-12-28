@@ -108,6 +108,7 @@ export class HitParticlePool {
 
 export type DamageNumberKind =
   | 'enemy'
+  | 'crit'
   | 'player'
   | 'dodge'
   | 'heal'
@@ -326,5 +327,78 @@ export class MuzzleFlashEffect {
     this.clear();
     this.geometry.dispose();
     this.material.dispose();
+  }
+}
+
+interface ActiveLightningBolt {
+  line: THREE.Line;
+  geometry: THREE.BufferGeometry;
+  material: THREE.LineBasicMaterial;
+  age: number;
+  life: number;
+}
+
+export class ChainLightningEffect {
+  public readonly group = new THREE.Group();
+  private bolts: ActiveLightningBolt[] = [];
+
+  public constructor() {
+    this.group.name = 'chain-lightning-fx';
+  }
+
+  public trigger(from: Vec3, to: Vec3): void {
+    const mid1 = new THREE.Vector3(
+      from.x + (to.x - from.x) * 0.33 + (Math.random() - 0.5) * 0.55,
+      from.y + (to.y - from.y) * 0.33 + (Math.random() - 0.5) * 0.45,
+      from.z + (to.z - from.z) * 0.33 + (Math.random() - 0.5) * 0.55,
+    );
+    const mid2 = new THREE.Vector3(
+      from.x + (to.x - from.x) * 0.66 + (Math.random() - 0.5) * 0.55,
+      from.y + (to.y - from.y) * 0.66 + (Math.random() - 0.5) * 0.45,
+      from.z + (to.z - from.z) * 0.66 + (Math.random() - 0.5) * 0.55,
+    );
+    const points = [
+      new THREE.Vector3(from.x, from.y, from.z),
+      mid1,
+      mid2,
+      new THREE.Vector3(to.x, to.y, to.z),
+    ];
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({
+      color: 0x74e8ff,
+      transparent: true,
+      opacity: 0.95,
+    });
+    const line = new THREE.Line(geometry, material);
+    this.group.add(line);
+    this.bolts.push({ line, geometry, material, age: 0, life: 0.22 });
+  }
+
+  public update(deltaSeconds: number): void {
+    for (let i = this.bolts.length - 1; i >= 0; i -= 1) {
+      const b = this.bolts[i];
+      b.age += deltaSeconds;
+      if (b.age >= b.life) {
+        this.group.remove(b.line);
+        b.geometry.dispose();
+        b.material.dispose();
+        this.bolts.splice(i, 1);
+        continue;
+      }
+      b.material.opacity = 0.95 * (1 - b.age / b.life);
+    }
+  }
+
+  public clear(): void {
+    for (const b of this.bolts) {
+      this.group.remove(b.line);
+      b.geometry.dispose();
+      b.material.dispose();
+    }
+    this.bolts = [];
+  }
+
+  public dispose(): void {
+    this.clear();
   }
 }

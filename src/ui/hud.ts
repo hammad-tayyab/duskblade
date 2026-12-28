@@ -22,6 +22,7 @@ export interface HudState {
   ammoLabel: string;
   ammoLow: boolean;
   dashCooldownProgress?: number;
+  medkitCharges?: number;
   slowed: boolean;
   wave: WaveStatusSnapshot;
   xp: XpSnapshot;
@@ -96,6 +97,8 @@ export class HudOverlay {
   private readonly hpTextEl: HTMLSpanElement;
   private readonly dashMeterEl: HTMLDivElement;
   private readonly dashFillEl: HTMLDivElement;
+  private readonly medkitSlotEl: HTMLDivElement;
+  private readonly medkitCountEl: HTMLSpanElement;
   private readonly goldValueEl: HTMLSpanElement;
   private readonly weaponIconWrap: HTMLSpanElement;
   private readonly weaponValueEl: HTMLSpanElement;
@@ -279,6 +282,26 @@ export class HudOverlay {
     dashTrack.append(this.dashFillEl);
     this.dashMeterEl.append(dashTrack);
 
+    // Pocket Medkit slot ([M] key)
+    this.medkitSlotEl = document.createElement('div');
+    this.medkitSlotEl.id = 'hud-medkit-slot';
+    this.medkitSlotEl.className = 'hud-medkit-slot';
+    this.medkitSlotEl.dataset.ready = 'true';
+    this.medkitSlotEl.dataset.urgent = 'false';
+    this.medkitSlotEl.title = 'Press M to use Pocket Medkit';
+    const mKey = document.createElement('kbd');
+    mKey.className = 'ui-keycap hud-medkit-key';
+    mKey.textContent = 'M';
+    this.medkitCountEl = document.createElement('span');
+    this.medkitCountEl.id = 'hud-medkit-count';
+    this.medkitCountEl.className = 'hud-medkit-count';
+    this.medkitCountEl.textContent = '×2';
+    this.medkitSlotEl.append(
+      mKey,
+      createSvgIcon('item_medkit', 'ui-icon hud-medkit-icon'),
+      this.medkitCountEl,
+    );
+
     const goldChip = document.createElement('div');
     goldChip.className = 'hud-gold-chip';
     goldChip.append(createSvgIcon('coin', 'ui-icon hud-coin-icon'));
@@ -288,7 +311,7 @@ export class HudOverlay {
     this.goldValueEl.textContent = '0';
     goldChip.append(this.goldValueEl);
 
-    utilRow.append(this.dashMeterEl, goldChip);
+    utilRow.append(this.dashMeterEl, this.medkitSlotEl, goldChip);
 
     // 3. Active Weapon Card + 1–7 slot strip
     const weaponCard = document.createElement('div');
@@ -420,6 +443,12 @@ export class HudOverlay {
     const dashPct = Math.max(0, Math.min(100, (state.dashCooldownProgress ?? 1) * 100));
     this.dashFillEl.style.width = `${dashPct.toFixed(1)}%`;
     this.dashMeterEl.dataset.ready = dashPct >= 99.5 ? 'true' : 'false';
+
+    // Pocket Medkit slot ([M])
+    const kits = Math.max(0, Math.floor(state.medkitCharges ?? 0));
+    this.medkitCountEl.textContent = `×${kits}`;
+    this.medkitSlotEl.dataset.ready = kits > 0 ? 'true' : 'false';
+    this.medkitSlotEl.dataset.urgent = kits > 0 && hpPct <= 40 ? 'true' : 'false';
 
     // Gold & active weapon
     this.goldValueEl.textContent = `${Math.max(0, Math.floor(state.gold))}`;

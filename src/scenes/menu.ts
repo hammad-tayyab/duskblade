@@ -29,6 +29,7 @@ const CONTROL_KEYCAPS: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'Space', label: 'Jump' },
   { key: 'Shift', label: 'Dash' },
   { key: 'LMB', label: 'Attack' },
+  { key: 'M', label: 'Medkit' },
   { key: 'E', label: 'Chest' },
   { key: '1–7', label: 'Weapons' },
   { key: 'P', label: 'Pause' },
