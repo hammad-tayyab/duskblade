@@ -1,0 +1,69 @@
+{
+  "emptyAmmoFallback": "melee",
+  "weapons": [
+    {
+      "id": "fists",
+      "name": "Fists",
+      "stageStart": 1,
+      "stageEnd": 5,
+      "ammoDrop": null,
+      "enemyTopWeapon": "fists",
+      "enemyTopWeaponNote": "Stage 1 elites carry sticks as the one exception",
+      "healDropMultiplier": 2
+    },
+    {
+      "id": "melee",
+      "name": "Melee",
+      "stageStart": 6,
+      "stageEnd": 10,
+      "ammoDrop": null,
+      "enemyTopWeapon": "fists",
+      "healDropMultiplier": 2
+    },
+    {
+      "id": "bow",
+      "name": "Bow",
+      "stageStart": 11,
+      "stageEnd": 15,
+      "ammoDrop": "arrows",
+      "enemyTopWeapon": "melee",
+      "healDropMultiplier": 1
+    },
+    {
+      "id": "pistol",
+      "name": "Pistol",
+      "stageStart": 16,
+      "stageEnd": 20,
+      "ammoDrop": "bullets",
+      "enemyTopWeapon": "bow",
+      "healDropMultiplier": 1
+    },
+    {
+      "id": "shotgun",
+      "name": "Shotgun",
+      "stageStart": 21,
+      "stageEnd": 25,
+      "ammoDrop": "shells",
+      "enemyTopWeapon": "pistol",
+      "healDropMultiplier": 1
+    },
+    {
+      "id": "ar",
+      "name": "AR",
+      "stageStart": 26,
+      "stageEnd": 30,
+      "ammoDrop": "rifle_rounds",
+      "enemyTopWeapon": "shotgun",
+      "healDropMultiplier": 1
+    },
+    {
+      "id": "rpg",
+      "name": "RPG",
+      "stageStart": 31,
+      "stageEnd": 35,
+      "ammoDrop": "rockets",
+      "enemyTopWeapon": "ar",
+      "healDropMultiplier": 1
+    }
+  ]
+}

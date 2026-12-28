@@ -1,0 +1,81 @@
+{
+  "shopEnabled": false,
+  "chestOdds": {
+    "common": 0.7,
+    "rare": 0.25,
+    "epic": 0.05
+  },
+  "waveChest": {
+    "free": true,
+    "perClearedWave": 1
+  },
+  "timedChest": {
+    "intervalSeconds": 90,
+    "costBase": 30,
+    "costPerStage": 2,
+    "vanishesOnStageEnd": true
+  },
+  "bossChest": {
+    "free": true,
+    "allowedRarities": ["rare", "epic"]
+  },
+  "items": [
+    {
+      "id": "medkit",
+      "name": "Medkit",
+      "rarity": "common",
+      "effect": "heal_flat",
+      "value": 40
+    },
+    {
+      "id": "boots",
+      "name": "Boots",
+      "rarity": "common",
+      "effect": "move_speed_pct",
+      "value": 0.1
+    },
+    {
+      "id": "ammo_pouch",
+      "name": "Ammo pouch",
+      "rarity": "common",
+      "effect": "ammo_capacity_pct",
+      "value": 0.3
+    },
+    {
+      "id": "magnet",
+      "name": "Magnet",
+      "rarity": "common",
+      "effect": "pickup_radius",
+      "value": null
+    },
+    {
+      "id": "armor_plate",
+      "name": "Armor plate",
+      "rarity": "rare",
+      "effect": "damage_taken_reduction_pct",
+      "value": 0.1,
+      "maxTotal": 0.5
+    },
+    {
+      "id": "whetstone_scope",
+      "name": "Whetstone / scope",
+      "rarity": "rare",
+      "effect": "weapon_damage_pct",
+      "value": 0.15
+    },
+    {
+      "id": "quick_hands",
+      "name": "Quick hands",
+      "rarity": "rare",
+      "effect": "attack_or_reload_speed_pct",
+      "value": 0.12
+    },
+    {
+      "id": "second_wind",
+      "name": "Second wind",
+      "rarity": "epic",
+      "effect": "revive_hp_pct",
+      "value": 0.3
+    }
+  ]
+}

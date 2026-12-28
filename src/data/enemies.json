@@ -1,0 +1,76 @@
+{
+  "drops": {
+    "basic": {
+      "goldMin": 1,
+      "goldMax": 3,
+      "xp": 10,
+      "ammoChance": 0.3
+    },
+    "elite": {
+      "goldMin": 8,
+      "goldMax": 12,
+      "xp": 35,
+      "ammoChance": 0.7
+    },
+    "boss": {
+      "goldMin": 60,
+      "goldMax": 60,
+      "xp": 150,
+      "ammoChance": 1.0
+    }
+  },
+  "maps": {
+    "urban": {
+      "stageStart": 1,
+      "stageEnd": 12,
+      "basic": [
+        { "id": "villager", "name": "Villager", "behaviour": "Walks at you" },
+        { "id": "stray_dog", "name": "Stray dog", "behaviour": "Fast, weak" },
+        { "id": "thrower", "name": "Thrower", "behaviour": "Lobs rocks" }
+      ],
+      "elite": [
+        { "id": "weaponized_villager", "name": "Weaponized villager", "behaviour": "Stick or blade" },
+        { "id": "watchman", "name": "Watchman", "behaviour": "Blocks from the front" }
+      ],
+      "bosses": [
+        { "id": "iron_golem", "name": "Iron Golem", "bossStage": 5, "behaviour": "Slam shockwave" },
+        { "id": "butcher", "name": "Butcher", "bossStage": 10, "behaviour": "Charge and cleaver spin" }
+      ]
+    },
+    "countryside": {
+      "stageStart": 13,
+      "stageEnd": 24,
+      "basic": [
+        { "id": "farmhand", "name": "Farmhand", "behaviour": "Pitchfork reach" },
+        { "id": "wild_boar", "name": "Wild boar", "behaviour": "Straight charge" },
+        { "id": "poacher", "name": "Poacher", "behaviour": "Keeps distance" }
+      ],
+      "elite": [
+        { "id": "hunter", "name": "Hunter", "behaviour": "Lays slow traps" },
+        { "id": "scarecrow", "name": "Scarecrow", "behaviour": "Plays dead, then ambushes" }
+      ],
+      "bosses": [
+        { "id": "harvest_golem", "name": "Harvest Golem", "bossStage": 15, "behaviour": "Summons crows" },
+        { "id": "bandit_chief", "name": "Bandit Chief", "bossStage": 20, "behaviour": "Calls riders" }
+      ]
+    },
+    "snow": {
+      "stageStart": 25,
+      "stageEnd": 35,
+      "basic": [
+        { "id": "mountaineer", "name": "Mountaineer", "behaviour": "Tanky" },
+        { "id": "snow_wolf", "name": "Snow wolf", "behaviour": "Hunts in packs of 3" },
+        { "id": "ice_scout", "name": "Ice scout", "behaviour": "Chilling shots" }
+      ],
+      "elite": [
+        { "id": "frost_knight", "name": "Frost knight", "behaviour": "Front shield" },
+        { "id": "avalanche_bomber", "name": "Avalanche bomber", "behaviour": "Area blasts" }
+      ],
+      "bosses": [
+        { "id": "yeti", "name": "Yeti", "bossStage": 25, "behaviour": "Leap and roar" },
+        { "id": "frost_golem", "name": "Frost Golem", "bossStage": 30, "behaviour": "Freezes the ground" },
+        { "id": "warlord", "name": "Warlord", "bossStage": 35, "behaviour": "3 phases" }
+      ]
+    }
+  }
+}

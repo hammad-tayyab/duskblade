@@ -1,0 +1,76 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+
+export interface EffectsOptions {
+  bloomEnabled: boolean;
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+export interface PostEffects {
+  render: () => void;
+  resize: (width: number, height: number, pixelRatio: number) => void;
+  setBloomEnabled: (enabled: boolean) => void;
+  isBloomEnabled: () => boolean;
+  dispose: () => void;
+}
+
+export function createPostEffects(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  options: EffectsOptions,
+): PostEffects {
+  let bloomEnabled = options.bloomEnabled;
+  const safeWidth = Math.max(1, options.width);
+  const safeHeight = Math.max(1, options.height);
+
+  const composer = new EffectComposer(renderer);
+  composer.setPixelRatio(options.pixelRatio);
+  composer.setSize(safeWidth, safeHeight);
+
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(safeWidth, safeHeight),
+    0.4,
+    0.35,
+    0.88,
+  );
+  composer.addPass(bloomPass);
+
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
+
+  return {
+    render: (): void => {
+      if (bloomEnabled) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    },
+    resize: (width: number, height: number, pixelRatio: number): void => {
+      const nextWidth = Math.max(1, width);
+      const nextHeight = Math.max(1, height);
+      composer.setPixelRatio(pixelRatio);
+      composer.setSize(nextWidth, nextHeight);
+      bloomPass.resolution.set(nextWidth, nextHeight);
+    },
+    setBloomEnabled: (enabled: boolean): void => {
+      bloomEnabled = enabled;
+    },
+    isBloomEnabled: (): boolean => bloomEnabled,
+    dispose: (): void => {
+      renderPass.dispose();
+      bloomPass.dispose();
+      outputPass.dispose();
+      composer.dispose();
+    },
+  };
+}

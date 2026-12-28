@@ -1,0 +1,261 @@
+import enemiesRaw from './enemies.json';
+import itemsRaw from './items.json';
+import stagesRaw from './stages.json';
+import weaponsRaw from './weapons.json';
+
+export type AmmoType = 'arrows' | 'bullets' | 'shells' | 'rifle_rounds' | 'rockets';
+export type MapId = 'urban' | 'countryside' | 'snow';
+export type ItemRarity = 'common' | 'rare' | 'epic';
+export type EnemyTier = 'basic' | 'elite' | 'boss';
+
+export interface WeaponEntry {
+  id: string;
+  name: string;
+  stageStart: number;
+  stageEnd: number;
+  ammoDrop: AmmoType | null;
+  enemyTopWeapon: string;
+  enemyTopWeaponNote?: string;
+  healDropMultiplier: number;
+}
+
+export interface WeaponData {
+  emptyAmmoFallback: string;
+  weapons: WeaponEntry[];
+}
+
+export interface DropTableEntry {
+  goldMin: number;
+  goldMax: number;
+  xp: number;
+  ammoChance: number;
+}
+
+export interface EnemyArchetype {
+  id: string;
+  name: string;
+  behaviour: string;
+}
+
+export interface BossArchetype extends EnemyArchetype {
+  bossStage: number;
+}
+
+export interface MapEnemyRoster {
+  stageStart: number;
+  stageEnd: number;
+  basic: EnemyArchetype[];
+  elite: EnemyArchetype[];
+  bosses: BossArchetype[];
+}
+
+export interface EnemyData {
+  drops: Record<EnemyTier, DropTableEntry>;
+  maps: Record<MapId, MapEnemyRoster>;
+}
+
+export interface ChestOdds {
+  common: number;
+  rare: number;
+  epic: number;
+}
+
+export interface WaveChestRules {
+  free: boolean;
+  perClearedWave: number;
+}
+
+export interface TimedChestRules {
+  intervalSeconds: number;
+  costBase: number;
+  costPerStage: number;
+  vanishesOnStageEnd: boolean;
+}
+
+export interface BossChestRules {
+  free: boolean;
+  allowedRarities: ItemRarity[];
+}
+
+export interface ChestItemEntry {
+  id: string;
+  name: string;
+  rarity: ItemRarity;
+  effect: string;
+  value: number | null;
+  maxTotal?: number;
+}
+
+export interface ItemsData {
+  shopEnabled: boolean;
+  chestOdds: ChestOdds;
+  waveChest: WaveChestRules;
+  timedChest: TimedChestRules;
+  bossChest: BossChestRules;
+  items: ChestItemEntry[];
+}
+
+export interface PlayerRules {
+  maxHp: number;
+  baseHealDropChance: number;
+  dashCooldownSeconds: number;
+}
+
+export interface DifficultyRules {
+  enemyHpMultiplierPerStage: number;
+  enemyDamageMultiplierPerStage: number;
+  enemyCountBase: number;
+  enemyCountPerStage: number;
+  maxAliveEnemies: number;
+}
+
+export interface MapStageRange {
+  id: MapId;
+  name: string;
+  stageStart: number;
+  stageEnd: number;
+}
+
+export interface StagesData {
+  totalStages: number;
+  wavesPerStage: number;
+  wave2DelayAfterClearSeconds: number;
+  wave2ForcedStartSeconds: number;
+  bossStages: number[];
+  player: PlayerRules;
+  difficulty: DifficultyRules;
+  maps: MapStageRange[];
+}
+
+export interface GameData {
+  weapons: WeaponData;
+  enemies: EnemyData;
+  items: ItemsData;
+  stages: StagesData;
+}
+
+export class DataValidationError extends Error {
+  public readonly code: string;
+
+  public constructor(code: string, message: string) {
+    super(message);
+    this.name = 'DataValidationError';
+    this.code = code;
+  }
+}
+
+const EPSILON = 1e-9;
+
+function validateWeapons(weapons: WeaponData): void {
+  if (weapons.weapons.length !== 7) {
+    throw new DataValidationError(
+      'INVALID_WEAPON_COUNT',
+      `Expected 7 weapons in weapons.json, found ${weapons.weapons.length}.`,
+    );
+  }
+  const hasFallback = weapons.weapons.some((w) => w.id === weapons.emptyAmmoFallback);
+  if (!hasFallback) {
+    throw new DataValidationError(
+      'INVALID_FALLBACK_WEAPON',
+      `emptyAmmoFallback "${weapons.emptyAmmoFallback}" does not match any weapon id.`,
+    );
+  }
+}
+
+function validateItems(items: ItemsData): void {
+  if (items.shopEnabled) {
+    throw new DataValidationError(
+      'SHOP_NOT_ALLOWED',
+      'PLAN.md specifies no shop; items.json must keep shopEnabled set to false.',
+    );
+  }
+  const oddsSum = items.chestOdds.common + items.chestOdds.rare + items.chestOdds.epic;
+  if (Math.abs(oddsSum - 1) > EPSILON) {
+    throw new DataValidationError(
+      'INVALID_CHEST_ODDS',
+      `Chest odds must sum to 1.0, got ${oddsSum}.`,
+    );
+  }
+  if (items.items.length !== 8) {
+    throw new DataValidationError(
+      'INVALID_ITEM_COUNT',
+      `Expected 8 chest items in items.json, found ${items.items.length}.`,
+    );
+  }
+}
+
+function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void {
+  if (stages.totalStages !== 35) {
+    throw new DataValidationError(
+      'INVALID_STAGE_COUNT',
+      `Expected totalStages to be 35, got ${stages.totalStages}.`,
+    );
+  }
+  const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];
+  if (
+    stages.bossStages.length !== expectedBossStages.length ||
+    stages.bossStages.some((stage, index) => stage !== expectedBossStages[index])
+  ) {
+    throw new DataValidationError(
+      'INVALID_BOSS_STAGES',
+      `Expected bossStages ${expectedBossStages.join(',')}, got ${stages.bossStages.join(',')}.`,
+    );
+  }
+  const covered = new Set<number>();
+  for (const mapRange of stages.maps) {
+    for (let s = mapRange.stageStart; s <= mapRange.stageEnd; s += 1) {
+      if (covered.has(s)) {
+        throw new DataValidationError(
+          'OVERLAPPING_MAP_STAGE',
+          `Stage ${s} is covered by more than one map.`,
+        );
+      }
+      covered.add(s);
+    }
+  }
+  for (let s = 1; s <= stages.totalStages; s += 1) {
+    if (!covered.has(s)) {
+      throw new DataValidationError(
+        'MISSING_MAP_STAGE',
+        `Stage ${s} is not assigned to any map.`,
+      );
+    }
+  }
+  const mapIds: MapId[] = ['urban', 'countryside', 'snow'];
+  const bossStagesFromEnemies: number[] = [];
+  for (const mapId of mapIds) {
+    const roster = enemies.maps[mapId];
+    if (roster.basic.length !== 3 || roster.elite.length !== 2) {
+      throw new DataValidationError(
+        'INVALID_ENEMY_ROSTER',
+        `Map "${mapId}" must have 3 basic and 2 elite enemies.`,
+      );
+    }
+    for (const boss of roster.bosses) {
+      bossStagesFromEnemies.push(boss.bossStage);
+    }
+  }
+  bossStagesFromEnemies.sort((a, b) => a - b);
+  if (
+    bossStagesFromEnemies.length !== expectedBossStages.length ||
+    bossStagesFromEnemies.some((stage, index) => stage !== expectedBossStages[index])
+  ) {
+    throw new DataValidationError(
+      'INVALID_ENEMY_BOSS_STAGES',
+      `Boss stages in enemies.json (${bossStagesFromEnemies.join(',')}) do not match ${expectedBossStages.join(',')}.`,
+    );
+  }
+}
+
+export function loadGameData(): GameData {
+  const weapons = weaponsRaw as WeaponData;
+  const enemies = enemiesRaw as EnemyData;
+  const items = itemsRaw as ItemsData;
+  const stages = stagesRaw as StagesData;
+
+  validateWeapons(weapons);
+  validateItems(items);
+  validateStagesAndEnemies(stages, enemies);
+
+  return { weapons, enemies, items, stages };
+}

@@ -1,0 +1,39 @@
+{
+  "totalStages": 35,
+  "wavesPerStage": 2,
+  "wave2DelayAfterClearSeconds": 5,
+  "wave2ForcedStartSeconds": 60,
+  "bossStages": [5, 10, 15, 20, 25, 30, 35],
+  "player": {
+    "maxHp": 100,
+    "baseHealDropChance": 0.08,
+    "dashCooldownSeconds": 1.5
+  },
+  "difficulty": {
+    "enemyHpMultiplierPerStage": 1.08,
+    "enemyDamageMultiplierPerStage": 1.05,
+    "enemyCountBase": 8,
+    "enemyCountPerStage": 1.5,
+    "maxAliveEnemies": 40
+  },
+  "maps": [
+    {
+      "id": "urban",
+      "name": "Urban town",
+      "stageStart": 1,
+      "stageEnd": 12
+    },
+    {
+      "id": "countryside",
+      "name": "Countryside",
+      "stageStart": 13,
+      "stageEnd": 24
+    },
+    {
+      "id": "snow",
+      "name": "Snowy mountains",
+      "stageStart": 25,
+      "stageEnd": 35
+    }
+  ]
+}

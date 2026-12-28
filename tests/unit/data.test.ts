@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { loadGameData } from '../../src/data';
+
+describe('Balance data JSON (src/data)', () => {
+  it('loads and validates all PLAN.md invariants', () => {
+    const data = loadGameData();
+
+    // Weapons
+    expect(data.weapons.weapons).toHaveLength(7);
+    expect(data.weapons.emptyAmmoFallback).toBe('melee');
+    expect(data.weapons.weapons[0]?.id).toBe('fists');
+    expect(data.weapons.weapons[0]?.ammoDrop).toBeNull();
+    expect(data.weapons.weapons[0]?.healDropMultiplier).toBe(2);
+    expect(data.weapons.weapons[1]?.id).toBe('melee');
+    expect(data.weapons.weapons[1]?.ammoDrop).toBeNull();
+    expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(2);
+
+    // Stages & difficulty
+    expect(data.stages.totalStages).toBe(35);
+    expect(data.stages.wavesPerStage).toBe(2);
+    expect(data.stages.wave2DelayAfterClearSeconds).toBe(5);
+    expect(data.stages.wave2ForcedStartSeconds).toBe(60);
+    expect(data.stages.bossStages).toEqual([5, 10, 15, 20, 25, 30, 35]);
+    expect(data.stages.player.maxHp).toBe(100);
+    expect(data.stages.player.baseHealDropChance).toBe(0.08);
+    expect(data.stages.player.dashCooldownSeconds).toBe(1.5);
+    expect(data.stages.difficulty.enemyHpMultiplierPerStage).toBe(1.08);
+    expect(data.stages.difficulty.enemyDamageMultiplierPerStage).toBe(1.05);
+    expect(data.stages.difficulty.enemyCountBase).toBe(8);
+    expect(data.stages.difficulty.enemyCountPerStage).toBe(1.5);
+    expect(data.stages.difficulty.maxAliveEnemies).toBe(40);
+
+    // No shop & chest rules
+    expect(data.items.shopEnabled).toBe(false);
+    expect(data.items.items).toHaveLength(8);
+    const oddsSum =
+      data.items.chestOdds.common +
+      data.items.chestOdds.rare +
+      data.items.chestOdds.epic;
+    expect(oddsSum).toBeCloseTo(1.0, 9);
+    expect(data.items.timedChest.intervalSeconds).toBe(90);
+    expect(data.items.timedChest.costBase).toBe(30);
+    expect(data.items.timedChest.costPerStage).toBe(2);
+    expect(data.items.bossChest.free).toBe(true);
+    expect(data.items.bossChest.allowedRarities).toEqual(['rare', 'epic']);
+
+    // Enemies & drop table
+    expect(data.enemies.drops.basic).toEqual({
+      goldMin: 1,
+      goldMax: 3,
+      xp: 10,
+      ammoChance: 0.3,
+    });
+    expect(data.enemies.drops.elite).toEqual({
+      goldMin: 8,
+      goldMax: 12,
+      xp: 35,
+      ammoChance: 0.7,
+    });
+    expect(data.enemies.drops.boss).toEqual({
+      goldMin: 60,
+      goldMax: 60,
+      xp: 150,
+      ammoChance: 1.0,
+    });
+  });
+});
