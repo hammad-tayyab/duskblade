@@ -11,235 +11,126 @@
     { "id": "road-straight-lightposts", "path": "/models/urban/road-straight-lightposts.glb" }
   ],
   "placements": [
-    {
-      "id": "north-shop-w1",
-      "modelId": "building-small-a",
-      "position": [-15.5, 0, -24.5],
-      "rotationYDeg": 0,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.0, 3.6], "offsetY": 4.0 }
-    },
-    {
-      "id": "north-shop-w2",
-      "modelId": "building-small-c",
-      "position": [-8.0, 0, -24.5],
-      "rotationYDeg": 0,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 6.2, 3.6], "offsetY": 6.2 }
-    },
-    {
-      "id": "north-shop-e1",
-      "modelId": "building-small-b",
-      "position": [8.0, 0, -24.5],
-      "rotationYDeg": 0,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.5, 3.6], "offsetY": 4.5 }
-    },
-    {
-      "id": "north-shop-e2",
-      "modelId": "building-small-d",
-      "position": [15.5, 0, -24.5],
-      "rotationYDeg": 0,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.0, 3.6], "offsetY": 4.0 }
-    },
-    {
-      "id": "south-shop-w1",
-      "modelId": "building-garage",
-      "position": [-15.5, 0, 24.5],
-      "rotationYDeg": 180,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 3.4, 3.6], "offsetY": 3.4 }
-    },
-    {
-      "id": "south-shop-w2",
-      "modelId": "building-small-d",
-      "position": [-8.0, 0, 24.5],
-      "rotationYDeg": 180,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.0, 3.6], "offsetY": 4.0 }
-    },
-    {
-      "id": "south-shop-e1",
-      "modelId": "building-small-c",
-      "position": [8.0, 0, 24.5],
-      "rotationYDeg": 180,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 6.2, 3.6], "offsetY": 6.2 }
-    },
-    {
-      "id": "south-shop-e2",
-      "modelId": "building-small-a",
-      "position": [15.5, 0, 24.5],
-      "rotationYDeg": 180,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.0, 3.6], "offsetY": 4.0 }
-    },
-    {
-      "id": "west-shop-n1",
-      "modelId": "building-small-b",
-      "position": [-24.5, 0, -15.5],
-      "rotationYDeg": 90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.5, 3.6], "offsetY": 4.5 }
-    },
-    {
-      "id": "west-shop-n2",
-      "modelId": "building-garage",
-      "position": [-24.5, 0, -8.0],
-      "rotationYDeg": 90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 3.4, 3.6], "offsetY": 3.4 }
-    },
-    {
-      "id": "west-shop-s1",
-      "modelId": "building-small-a",
-      "position": [-24.5, 0, 8.0],
-      "rotationYDeg": 90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.0, 3.6], "offsetY": 4.0 }
-    },
-    {
-      "id": "west-shop-s2",
-      "modelId": "building-small-c",
-      "position": [-24.5, 0, 15.5],
-      "rotationYDeg": 90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 6.2, 3.6], "offsetY": 6.2 }
-    },
-    {
-      "id": "east-shop-n1",
-      "modelId": "building-small-d",
-      "position": [24.5, 0, -15.5],
-      "rotationYDeg": -90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.0, 3.6], "offsetY": 4.0 }
-    },
-    {
-      "id": "east-shop-n2",
-      "modelId": "building-small-c",
-      "position": [24.5, 0, -8.0],
-      "rotationYDeg": -90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 6.2, 3.6], "offsetY": 6.2 }
-    },
-    {
-      "id": "east-shop-s1",
-      "modelId": "building-garage",
-      "position": [24.5, 0, 8.0],
-      "rotationYDeg": -90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 3.4, 3.6], "offsetY": 3.4 }
-    },
-    {
-      "id": "east-shop-s2",
-      "modelId": "building-small-b",
-      "position": [24.5, 0, 15.5],
-      "rotationYDeg": -90,
-      "scale": 7.5,
-      "collider": { "halfExtents": [3.6, 4.5, 3.6], "offsetY": 4.5 }
-    },
-    {
-      "id": "avenue-north",
-      "modelId": "road-straight-lightposts",
-      "position": [0, 0.005, -24.0],
-      "rotationYDeg": 0,
-      "scale": 7.0
-    },
-    {
-      "id": "avenue-south",
-      "modelId": "road-straight-lightposts",
-      "position": [0, 0.005, 24.0],
-      "rotationYDeg": 180,
-      "scale": 7.0
-    },
-    {
-      "id": "avenue-west",
-      "modelId": "road-straight-lightposts",
-      "position": [-24.0, 0.005, 0],
-      "rotationYDeg": 90,
-      "scale": 7.0
-    },
-    {
-      "id": "avenue-east",
-      "modelId": "road-straight-lightposts",
-      "position": [24.0, 0.005, 0],
-      "rotationYDeg": -90,
-      "scale": 7.0
-    },
-    {
-      "id": "square-fountain",
-      "modelId": "pavement-fountain",
-      "position": [0, 0.02, -10.5],
-      "rotationYDeg": 0,
-      "scale": 5.2,
-      "collider": { "halfExtents": [2.1, 1.5, 2.1], "offsetY": 1.5 }
-    },
-    {
-      "id": "park-nw",
-      "modelId": "grass-trees",
-      "position": [-13.5, 0.01, -13.5],
-      "rotationYDeg": 0,
-      "scale": 6.2,
-      "collider": { "halfExtents": [1.9, 1.8, 1.9], "offsetY": 1.8 }
-    },
-    {
-      "id": "park-ne",
-      "modelId": "grass-trees-tall",
-      "position": [13.5, 0.01, -13.5],
-      "rotationYDeg": 90,
-      "scale": 6.2,
-      "collider": { "halfExtents": [1.9, 2.0, 1.9], "offsetY": 2.0 }
-    },
-    {
-      "id": "park-sw",
-      "modelId": "grass-trees-tall",
-      "position": [-13.5, 0.01, 13.5],
-      "rotationYDeg": 180,
-      "scale": 6.2,
-      "collider": { "halfExtents": [1.9, 2.0, 1.9], "offsetY": 2.0 }
-    },
-    {
-      "id": "park-se",
-      "modelId": "grass-trees",
-      "position": [13.5, 0.01, 13.5],
-      "rotationYDeg": 270,
-      "scale": 6.2,
-      "collider": { "halfExtents": [1.9, 1.8, 1.9], "offsetY": 1.8 }
-    },
-    {
-      "id": "park-accent-sw",
-      "modelId": "grass-trees",
-      "position": [-14.5, 0.01, 6.8],
-      "rotationYDeg": 45,
-      "scale": 4.8,
-      "collider": { "halfExtents": [1.4, 1.6, 1.4], "offsetY": 1.6 }
-    },
-    {
-      "id": "park-accent-ne",
-      "modelId": "grass-trees-tall",
-      "position": [14.5, 0.01, -6.8],
-      "rotationYDeg": 225,
-      "scale": 4.8,
-      "collider": { "halfExtents": [1.4, 1.8, 1.4], "offsetY": 1.8 }
-    }
+    { "id": "ns-w-1", "modelId": "building-small-a", "position": [-10.4, 0, -28.0], "rotationYDeg": 90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-w-2", "modelId": "building-small-c", "position": [-10.4, 0, -19.5], "rotationYDeg": 90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-w-3", "modelId": "building-small-b", "position": [-10.4, 0, -11.0], "rotationYDeg": 90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-w-4", "modelId": "building-small-d", "position": [-10.4, 0, 11.0], "rotationYDeg": 90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-w-5", "modelId": "building-garage", "position": [-10.4, 0, 19.5], "rotationYDeg": 90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-w-6", "modelId": "building-small-a", "position": [-10.4, 0, 28.0], "rotationYDeg": 90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ns-e-1", "modelId": "building-small-d", "position": [10.4, 0, -28.0], "rotationYDeg": -90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-e-2", "modelId": "building-small-a", "position": [10.4, 0, -19.5], "rotationYDeg": -90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-e-3", "modelId": "building-small-c", "position": [10.4, 0, -11.0], "rotationYDeg": -90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-e-4", "modelId": "building-small-b", "position": [10.4, 0, 11.0], "rotationYDeg": -90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-e-5", "modelId": "building-small-a", "position": [10.4, 0, 19.5], "rotationYDeg": -90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ns-e-6", "modelId": "building-garage", "position": [10.4, 0, 28.0], "rotationYDeg": -90, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ew-n-1", "modelId": "building-small-b", "position": [-30.0, 0, -10.4], "rotationYDeg": 0, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ew-n-2", "modelId": "building-garage", "position": [-21.0, 0, -10.4], "rotationYDeg": 0, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ew-n-3", "modelId": "building-small-a", "position": [21.0, 0, -10.4], "rotationYDeg": 0, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ew-n-4", "modelId": "building-small-d", "position": [30.0, 0, -10.4], "rotationYDeg": 0, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ew-s-1", "modelId": "building-small-c", "position": [-30.0, 0, 10.4], "rotationYDeg": 180, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ew-s-2", "modelId": "building-small-d", "position": [-21.0, 0, 10.4], "rotationYDeg": 180, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ew-s-3", "modelId": "building-small-b", "position": [21.0, 0, 10.4], "rotationYDeg": 180, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ew-s-4", "modelId": "building-small-a", "position": [30.0, 0, 10.4], "rotationYDeg": 180, "scale": 8.0, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ring-n-1", "modelId": "building-small-d", "position": [-33.0, 0, -50.2], "rotationYDeg": 0, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-n-2", "modelId": "building-small-a", "position": [-23.5, 0, -50.2], "rotationYDeg": 0, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-n-3", "modelId": "building-small-c", "position": [-14.0, 0, -50.2], "rotationYDeg": 0, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-n-4", "modelId": "building-small-b", "position": [14.0, 0, -50.2], "rotationYDeg": 0, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-n-5", "modelId": "building-garage", "position": [23.5, 0, -50.2], "rotationYDeg": 0, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-n-6", "modelId": "building-small-a", "position": [33.0, 0, -50.2], "rotationYDeg": 0, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ring-s-1", "modelId": "building-small-b", "position": [-33.0, 0, 50.2], "rotationYDeg": 180, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-s-2", "modelId": "building-garage", "position": [-23.5, 0, 50.2], "rotationYDeg": 180, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-s-3", "modelId": "building-small-d", "position": [-14.0, 0, 50.2], "rotationYDeg": 180, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-s-4", "modelId": "building-small-a", "position": [14.0, 0, 50.2], "rotationYDeg": 180, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-s-5", "modelId": "building-small-c", "position": [23.5, 0, 50.2], "rotationYDeg": 180, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-s-6", "modelId": "building-small-d", "position": [33.0, 0, 50.2], "rotationYDeg": 180, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ring-w-1", "modelId": "building-small-c", "position": [-50.2, 0, -33.0], "rotationYDeg": 90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-w-2", "modelId": "building-small-a", "position": [-50.2, 0, -23.5], "rotationYDeg": 90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-w-3", "modelId": "building-small-d", "position": [-50.2, 0, -14.0], "rotationYDeg": 90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-w-4", "modelId": "building-garage", "position": [-50.2, 0, 14.0], "rotationYDeg": 90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-w-5", "modelId": "building-small-b", "position": [-50.2, 0, 23.5], "rotationYDeg": 90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-w-6", "modelId": "building-small-a", "position": [-50.2, 0, 33.0], "rotationYDeg": 90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "ring-e-1", "modelId": "building-small-a", "position": [50.2, 0, -33.0], "rotationYDeg": -90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-e-2", "modelId": "building-small-d", "position": [50.2, 0, -23.5], "rotationYDeg": -90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-e-3", "modelId": "building-small-b", "position": [50.2, 0, -14.0], "rotationYDeg": -90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-e-4", "modelId": "building-small-c", "position": [50.2, 0, 14.0], "rotationYDeg": -90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-e-5", "modelId": "building-garage", "position": [50.2, 0, 23.5], "rotationYDeg": -90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+    { "id": "ring-e-6", "modelId": "building-small-b", "position": [50.2, 0, 33.0], "rotationYDeg": -90, "scale": 8.4, "collider": { "mode": "mesh", "insetXZ": 0.55 } },
+
+    { "id": "corner-nw", "modelId": "building-small-c", "position": [-50.5, 0, -50.5], "rotationYDeg": 45, "scale": 8.8, "collider": { "mode": "mesh", "insetXZ": 0.65 } },
+    { "id": "corner-ne", "modelId": "building-small-b", "position": [50.5, 0, -50.5], "rotationYDeg": -45, "scale": 8.8, "collider": { "mode": "mesh", "insetXZ": 0.65 } },
+    { "id": "corner-sw", "modelId": "building-small-d", "position": [-50.5, 0, 50.5], "rotationYDeg": 135, "scale": 8.8, "collider": { "mode": "mesh", "insetXZ": 0.65 } },
+    { "id": "corner-se", "modelId": "building-small-c", "position": [50.5, 0, 50.5], "rotationYDeg": -135, "scale": 8.8, "collider": { "mode": "mesh", "insetXZ": 0.65 } },
+
+    { "id": "avenue-north", "modelId": "road-straight-lightposts", "position": [0, 0.005, -64.5], "rotationYDeg": 0, "scale": 7.5 },
+    { "id": "avenue-south", "modelId": "road-straight-lightposts", "position": [0, 0.005, 64.5], "rotationYDeg": 180, "scale": 7.5 },
+    { "id": "avenue-west", "modelId": "road-straight-lightposts", "position": [-64.5, 0.005, 0], "rotationYDeg": 90, "scale": 7.5 },
+    { "id": "avenue-east", "modelId": "road-straight-lightposts", "position": [64.5, 0.005, 0], "rotationYDeg": -90, "scale": 7.5 },
+
+    { "id": "square-fountain", "modelId": "pavement-fountain", "position": [24.5, 0.02, 24.5], "rotationYDeg": 0, "scale": 6.4, "collider": { "mode": "fountain" } },
+
+    { "id": "park-grove-1", "modelId": "grass-trees-tall", "position": [-29.0, 0.01, -29.0], "rotationYDeg": 0, "scale": 6.5, "collider": { "mode": "tree_grove" } },
+    { "id": "park-grove-2", "modelId": "grass-trees", "position": [-20.0, 0.01, -29.5], "rotationYDeg": 90, "scale": 6.0, "collider": { "mode": "tree_grove" } },
+    { "id": "park-grove-3", "modelId": "grass-trees", "position": [-30.0, 0.01, -19.5], "rotationYDeg": 180, "scale": 5.8, "collider": { "mode": "tree_grove" } },
+
+    { "id": "courtyard-tree-1", "modelId": "grass-trees", "position": [-30.5, 0.01, 29.5], "rotationYDeg": 45, "scale": 5.6, "collider": { "mode": "tree_grove" } },
+    { "id": "courtyard-tree-2", "modelId": "grass-trees-tall", "position": [-19.0, 0.01, 30.0], "rotationYDeg": 225, "scale": 5.8, "collider": { "mode": "tree_grove" } },
+
+    { "id": "fountain-tree-1", "modelId": "grass-trees-tall", "position": [31.5, 0.01, 18.5], "rotationYDeg": 120, "scale": 5.4, "collider": { "mode": "tree_grove" } },
+    { "id": "market-tree-1", "modelId": "grass-trees", "position": [31.5, 0.01, -30.5], "rotationYDeg": 270, "scale": 5.4, "collider": { "mode": "tree_grove" } },
+
+    { "id": "outer-tree-n1", "modelId": "grass-trees-tall", "position": [-56.0, 0.01, -4.5], "rotationYDeg": 15, "scale": 5.4, "collider": { "mode": "tree_grove" } },
+    { "id": "outer-tree-s1", "modelId": "grass-trees", "position": [56.0, 0.01, 4.5], "rotationYDeg": 195, "scale": 5.4, "collider": { "mode": "tree_grove" } }
   ],
   "streetLamps": [
-    { "position": [-4.6, -13.5] },
-    { "position": [4.6, -13.5] },
-    { "position": [-4.6, 13.5] },
-    { "position": [4.6, 13.5] },
-    { "position": [-13.5, 4.6] },
-    { "position": [13.5, -4.6] }
+    { "position": [-5.0, -8.0] },
+    { "position": [5.0, -8.0] },
+    { "position": [-5.0, 8.0] },
+    { "position": [5.0, 8.0] },
+    { "position": [-5.0, -24.0] },
+    { "position": [5.0, -24.0] },
+    { "position": [-5.0, 24.0] },
+    { "position": [5.0, 24.0] },
+    { "position": [-16.0, -5.0] },
+    { "position": [16.0, -5.0] },
+    { "position": [-16.0, 5.0] },
+    { "position": [16.0, 5.0] },
+    { "position": [-35.5, -35.5] },
+    { "position": [35.5, -35.5] },
+    { "position": [-35.5, 35.5] },
+    { "position": [35.5, 35.5] },
+    { "position": [-5.0, -45.5] },
+    { "position": [5.0, 45.5] },
+    { "position": [-45.5, 5.0] },
+    { "position": [45.5, -5.0] }
   ],
   "streetFurniture": [
-    { "id": "bench-nw", "position": [-5.8, -7.8], "size": [0.9, 0.65, 2.1], "color": "#7c5334", "collider": true },
-    { "id": "bench-ne", "position": [5.8, -7.8], "size": [0.9, 0.65, 2.1], "color": "#7c5334", "collider": true },
-    { "id": "planter-sw", "position": [-6.8, 6.8], "size": [1.8, 0.85, 1.8], "color": "#8f6241", "collider": true },
-    { "id": "planter-se", "position": [6.8, 6.8], "size": [1.8, 0.85, 1.8], "color": "#8f6241", "collider": true },
-    { "id": "barricade-n", "position": [0, -19.1], "size": [5.6, 0.75, 0.55], "color": "#c27a3e", "collider": true },
-    { "id": "barricade-s", "position": [0, 19.1], "size": [5.6, 0.75, 0.55], "color": "#c27a3e", "collider": true },
-    { "id": "barricade-w", "position": [-19.1, 0], "size": [0.55, 0.75, 5.6], "color": "#c27a3e", "collider": true },
-    { "id": "barricade-e", "position": [19.1, 0], "size": [0.55, 0.75, 5.6], "color": "#c27a3e", "collider": true }
+    { "id": "bench-sq-nw", "position": [-6.2, -14.5], "size": [0.95, 0.58, 2.2], "color": "#7c5334", "collider": true },
+    { "id": "bench-sq-ne", "position": [6.2, -14.5], "size": [0.95, 0.58, 2.2], "color": "#7c5334", "collider": true },
+    { "id": "bench-park-1", "position": [-24.5, -18.2], "size": [2.2, 0.58, 0.9], "color": "#7c5334", "collider": true },
+    { "id": "bench-park-2", "position": [-18.2, -24.5], "size": [0.9, 0.58, 2.2], "color": "#7c5334", "collider": true },
+    { "id": "bench-fountain-1", "position": [24.5, 19.2], "size": [2.4, 0.58, 0.9], "color": "#7c5334", "collider": true },
+    { "id": "bench-fountain-2", "position": [24.5, 29.8], "size": [2.4, 0.58, 0.9], "color": "#7c5334", "collider": true },
+
+    { "id": "planter-sw", "position": [-6.6, 14.5], "size": [1.8, 0.72, 1.8], "color": "#8f6241", "collider": true },
+    { "id": "planter-se", "position": [6.6, 14.5], "size": [1.8, 0.72, 1.8], "color": "#8f6241", "collider": true },
+    { "id": "planter-c1", "position": [-21.5, 18.5], "size": [2.0, 0.72, 1.6], "color": "#6f8254", "collider": true },
+    { "id": "planter-c2", "position": [-27.5, 21.5], "size": [1.6, 0.72, 2.0], "color": "#6f8254", "collider": true },
+
+    { "id": "crate-step-1", "position": [-16.2, 17.5], "size": [1.2, 0.75, 1.2], "color": "#b8824c", "collider": true },
+    { "id": "crate-step-2", "position": [-16.2, 18.9], "size": [1.2, 1.4, 1.2], "color": "#9e6b3d", "collider": true },
+    { "id": "crate-mkt-1", "position": [17.8, -19.5], "size": [1.1, 0.75, 1.1], "color": "#c0894f", "collider": true },
+    { "id": "crate-mkt-2", "position": [17.8, -20.8], "size": [1.1, 1.35, 1.1], "color": "#a26d3d", "collider": true },
+
+    { "id": "barricade-n", "position": [0, -58.8], "size": [6.8, 0.75, 0.6], "color": "#c27a3e", "collider": true },
+    { "id": "barricade-s", "position": [0, 58.8], "size": [6.8, 0.75, 0.6], "color": "#c27a3e", "collider": true },
+    { "id": "barricade-w", "position": [-58.8, 0], "size": [0.6, 0.75, 6.8], "color": "#c27a3e", "collider": true },
+    { "id": "barricade-e", "position": [58.8, 0], "size": [0.6, 0.75, 6.8], "color": "#c27a3e", "collider": true }
   ]
 }

@@ -9,8 +9,8 @@ describe('Urban street layout & CC0 GLB assets (Sprint 2)', () => {
   it('validates layout manifest and confirms all 9 GLB files and colormap texture exist with valid magic headers', () => {
     const layout = loadUrbanStreetLayout();
     expect(layout.models).toHaveLength(9);
-    expect(layout.placements.length).toBeGreaterThanOrEqual(20);
-    expect(layout.streetLamps).toHaveLength(6);
+    expect(layout.placements.length).toBeGreaterThanOrEqual(50);
+    expect(layout.streetLamps.length).toBeGreaterThanOrEqual(16);
 
     for (const model of layout.models) {
       const diskPath = path.join(publicDir, model.path.replace(/^\//, ''));
@@ -36,8 +36,22 @@ describe('Urban street layout & CC0 GLB assets (Sprint 2)', () => {
       if (!placement.collider) {
         continue;
       }
-      const dx = Math.max(Math.abs(placement.position[0]) - placement.collider.halfExtents[0], 0);
-      const dz = Math.max(Math.abs(placement.position[2]) - placement.collider.halfExtents[2], 0);
+      const hx =
+        placement.collider.halfExtents?.[0] ??
+        (placement.collider.mode === 'fountain'
+          ? placement.scale * 0.28
+          : placement.collider.mode === 'tree_grove'
+            ? placement.scale * 0.16
+            : placement.scale * 0.55);
+      const hz =
+        placement.collider.halfExtents?.[2] ??
+        (placement.collider.mode === 'fountain'
+          ? placement.scale * 0.28
+          : placement.collider.mode === 'tree_grove'
+            ? placement.scale * 0.16
+            : placement.scale * 0.55);
+      const dx = Math.max(Math.abs(placement.position[0]) - hx, 0);
+      const dz = Math.max(Math.abs(placement.position[2]) - hz, 0);
       expect(Math.hypot(dx, dz)).toBeGreaterThanOrEqual(2.5);
     }
 

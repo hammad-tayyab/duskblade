@@ -172,8 +172,10 @@ export interface ModelManifestEntry {
 }
 
 export interface StreetColliderSpec {
-  halfExtents: [number, number, number];
-  offsetY: number;
+  mode?: 'box' | 'mesh' | 'fountain' | 'tree_grove';
+  halfExtents?: [number, number, number];
+  offsetY?: number;
+  insetXZ?: number;
 }
 
 export interface StreetModelPlacement {
@@ -492,7 +494,7 @@ export function loadUrbanStreetLayout(): UrbanStreetLayout {
       'INVALID_PLACEMENT_SCALE',
       `placements.${placement.id}.scale`,
     );
-    if (placement.collider) {
+    if (placement.collider && placement.collider.halfExtents) {
       const dist = distanceToAabbXZ(
         0,
         0,

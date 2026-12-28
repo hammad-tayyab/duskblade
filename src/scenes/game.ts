@@ -3,6 +3,7 @@ import {
   loadUrbanStreetLayout,
   type ArenaBounds,
   type GameData,
+  type StreetModelPlacement,
   type UrbanStreetLayout,
 } from '../data';
 import { PlayerController, PlayerVisual } from '../entities/player';
@@ -39,6 +40,7 @@ export class GameScene {
   private cameraRig: OrbitCameraRig | null = null;
   private playerController: PlayerController | null = null;
   private playerVisual: PlayerVisual | null = null;
+  private finialOrbMesh: THREE.Mesh | null = null;
   private crosshairEl: HTMLDivElement | null = null;
   private lockHintEl: HTMLDivElement | null = null;
 
@@ -46,6 +48,7 @@ export class GameScene {
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
+  private elapsedSeconds = 0;
   private lastReportedSteps = -1;
   private lastCameraDistance = 0;
   private lastCameraY = 0;
@@ -109,17 +112,19 @@ export class GameScene {
 
     const scene = new THREE.Scene();
 
-    const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 220);
+    const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 280);
     this.camera = camera;
 
     this.sky = createSkyAndFog(scene, 'urban');
     this.lights = createLightingRig(scene, renderer, 'urban', {
       shadowsEnabled: this.shadowsEnabled,
     });
-    this.lights.sunLight.shadow.camera.left = -24;
-    this.lights.sunLight.shadow.camera.right = 24;
-    this.lights.sunLight.shadow.camera.top = 24;
-    this.lights.sunLight.shadow.camera.bottom = -24;
+    // Track player with wide crisp shadow frustum across the 120x120 town
+    this.lights.sunLight.shadow.camera.left = -36;
+    this.lights.sunLight.shadow.camera.right = 36;
+    this.lights.sunLight.shadow.camera.top = 36;
+    this.lights.sunLight.shadow.camera.bottom = -36;
+    this.lights.sunLight.shadow.camera.far = 95;
     this.lights.sunLight.shadow.camera.updateProjectionMatrix();
     scene.add(this.lights.sunLight.target);
 
@@ -144,7 +149,10 @@ export class GameScene {
     this.container.dataset.modelsReady = 'true';
 
     this.physics = new PhysicsWorld(rapier);
-    this.buildFinishedUrbanStreet(scene, this.physics, arenaBounds, urbanStreetLayout, registry);
+    this.buildFinishedUrbanTown(scene, this.physics, arenaBounds, urbanStreetLayout, registry);
+
+    // Sync Rapier broad-phase scene queries before first player tick & camera raycast
+    this.physics.syncQueries();
 
     this.playerController = new PlayerController({
       physics: this.physics,
@@ -247,6 +255,7 @@ export class GameScene {
 
     this.camera = null;
     this.cameraRig = null;
+    this.finialOrbMesh = null;
   }
 
   private createOverlayElements(): { crosshair: HTMLDivElement; lockHint: HTMLDivElement } {
@@ -267,7 +276,7 @@ export class GameScene {
     return { crosshair, lockHint };
   }
 
-  private buildFinishedUrbanStreet(
+  private buildFinishedUrbanTown(
     scene: THREE.Scene,
     physics: PhysicsWorld,
     bounds: ArenaBounds,
@@ -278,9 +287,9 @@ export class GameScene {
     const width = bounds.halfWidth * 2;
     const depth = bounds.halfDepth * 2;
 
-    // Outer ground apron extending smoothly into the warm fog
+    // Outer ground apron extending smoothly into the golden-hour fog
     const apronMesh = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(width + 80, 0.8, depth + 80)),
+      this.trackGeometry(new THREE.BoxGeometry(width + 120, 0.8, depth + 120)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
           color: 0x4b5c3c,
@@ -315,7 +324,7 @@ export class GameScene {
       { x: 0, y: -0.5, z: 0 },
     );
 
-    // 2. Distinct pavement colour (warm stone sidewalks & perimeter walkway)
+    // 2. Distinct pavement colour (sidewalks flanking central boulevards, ring road, plazas)
     const pavementMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: palette.pavementColor,
@@ -324,73 +333,6 @@ export class GameScene {
         flatShading: true,
       }),
     );
-    const curbMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0x9e9384,
-        roughness: 0.85,
-        metalness: 0.04,
-        flatShading: true,
-      }),
-    );
-
-    const nsPavement = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(9.8, 0.02, depth - 0.1)),
-      pavementMat,
-    );
-    nsPavement.position.set(0, 0.01, 0);
-    nsPavement.receiveShadow = true;
-    nsPavement.name = 'urban-pavement-ns';
-    scene.add(nsPavement);
-
-    const ewPavement = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(width - 0.1, 0.02, 9.8)),
-      pavementMat,
-    );
-    ewPavement.position.set(0, 0.011, 0);
-    ewPavement.receiveShadow = true;
-    ewPavement.name = 'urban-pavement-ew';
-    scene.add(ewPavement);
-
-    // Perimeter walkway strip flanking the storefronts
-    const borderDepth = 2.6;
-    const borderSpecs: Array<{ pos: [number, number]; size: [number, number] }> = [
-      { pos: [0, -(bounds.halfDepth - borderDepth / 2)], size: [width, borderDepth] },
-      { pos: [0, bounds.halfDepth - borderDepth / 2], size: [width, borderDepth] },
-      { pos: [-(bounds.halfWidth - borderDepth / 2), 0], size: [borderDepth, depth - borderDepth * 2] },
-      { pos: [bounds.halfWidth - borderDepth / 2, 0], size: [borderDepth, depth - borderDepth * 2] },
-    ];
-    for (const b of borderSpecs) {
-      const strip = new THREE.Mesh(
-        this.trackGeometry(new THREE.BoxGeometry(b.size[0], 0.02, b.size[1])),
-        pavementMat,
-      );
-      strip.position.set(b.pos[0], 0.01, b.pos[1]);
-      strip.receiveShadow = true;
-      scene.add(strip);
-    }
-
-    // Crisp raised curb trim lining the road edges
-    const curbLen = (bounds.halfDepth - 4.9) - 0.1;
-    const curbSegGeoNS = this.trackGeometry(new THREE.BoxGeometry(0.26, 0.09, curbLen));
-    const curbSegGeoEW = this.trackGeometry(new THREE.BoxGeometry(curbLen, 0.09, 0.26));
-    const curbCenter = 4.9 + curbLen / 2;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const curbNS = new THREE.Mesh(curbSegGeoNS, curbMat);
-        curbNS.position.set(sx * 3.15, 0.045, sz * curbCenter);
-        curbNS.castShadow = true;
-        curbNS.receiveShadow = true;
-        scene.add(curbNS);
-
-        const curbEW = new THREE.Mesh(curbSegGeoEW, curbMat);
-        curbEW.position.set(sx * curbCenter, 0.045, sz * 3.15);
-        curbEW.castShadow = true;
-        curbEW.receiveShadow = true;
-        scene.add(curbEW);
-      }
-    }
-
-    // 3. Distinct road colour (dark charcoal asphalt cross-roads + lane dashes + crosswalks)
     const roadMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: palette.roadColor,
@@ -399,72 +341,128 @@ export class GameScene {
         flatShading: true,
       }),
     );
-
-    const nsRoad = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(6.0, 0.02, depth - 0.1)),
-      roadMat,
+    const curbMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x9b9080,
+        roughness: 0.86,
+        metalness: 0.04,
+        flatShading: true,
+      }),
     );
-    nsRoad.position.set(0, 0.02, 0);
-    nsRoad.receiveShadow = true;
-    nsRoad.name = 'urban-road-ns';
-    scene.add(nsRoad);
-
-    const ewRoad = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(width - 0.1, 0.02, 6.0)),
-      roadMat,
-    );
-    ewRoad.position.set(0, 0.021, 0);
-    ewRoad.receiveShadow = true;
-    ewRoad.name = 'urban-road-ew';
-    scene.add(ewRoad);
-
-    // Muted road lane markings & zebra crosswalk stripes
     const paintMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xb0a695,
+        color: 0xb5aa98,
         roughness: 0.88,
         metalness: 0.02,
         flatShading: true,
       }),
     );
-    const nsDashGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.008, 1.5));
-    const ewDashGeo = this.trackGeometry(new THREE.BoxGeometry(1.5, 0.008, 0.18));
-    for (let d = -16; d <= 16; d += 4) {
-      if (Math.abs(d) < 6) {
-        continue;
-      }
-      const dashNS = new THREE.Mesh(nsDashGeo, paintMat);
-      dashNS.position.set(0, 0.032, d);
-      dashNS.receiveShadow = true;
-      scene.add(dashNS);
 
-      const dashEW = new THREE.Mesh(ewDashGeo, paintMat);
-      dashEW.position.set(d, 0.032, 0);
-      dashEW.receiveShadow = true;
-      scene.add(dashEW);
+    const addFlatSlab = (
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+      mat: THREE.Material,
+      name?: string,
+    ): void => {
+      const mesh = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(w, h, d)), mat);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      if (name) {
+        mesh.name = name;
+      }
+      scene.add(mesh);
+    };
+
+    // Central boulevard & cross avenue pavements (width 11.8 flanking 7.0 roads)
+    addFlatSlab(0, 0.01, 0, 11.8, 0.02, depth - 0.2, pavementMat, 'urban-pavement-ns');
+    addFlatSlab(0, 0.011, 0, width - 0.2, 0.02, 11.8, pavementMat, 'urban-pavement-ew');
+
+    // Outer ring road pavements at ±40 (width 10.0 flanking 6.0 roads)
+    addFlatSlab(0, 0.009, -40, 90.0, 0.02, 10.0, pavementMat);
+    addFlatSlab(0, 0.009, 40, 90.0, 0.02, 10.0, pavementMat);
+    addFlatSlab(-40, 0.009, 0, 10.0, 0.02, 90.0, pavementMat);
+    addFlatSlab(40, 0.009, 0, 10.0, 0.02, 90.0, pavementMat);
+
+    // Market square & fountain plaza stone paving
+    addFlatSlab(24.5, 0.012, -24.5, 16.5, 0.02, 16.5, pavementMat);
+    addFlatSlab(24.5, 0.012, 24.5, 17.0, 0.02, 17.0, pavementMat);
+    // Park cross garden paths
+    addFlatSlab(-24.5, 0.012, -24.5, 16.0, 0.02, 3.2, pavementMat);
+    addFlatSlab(-24.5, 0.012, -24.5, 3.2, 0.02, 16.0, pavementMat);
+
+    // 3. Distinct road colour (dark charcoal asphalt)
+    addFlatSlab(0, 0.02, 0, 7.0, 0.02, depth - 0.2, roadMat, 'urban-road-ns');
+    addFlatSlab(0, 0.021, 0, width - 0.2, 0.02, 7.0, roadMat, 'urban-road-ew');
+
+    addFlatSlab(0, 0.018, -40, 86.0, 0.02, 6.0, roadMat);
+    addFlatSlab(0, 0.018, 40, 86.0, 0.02, 6.0, roadMat);
+    addFlatSlab(-40, 0.018, 0, 6.0, 0.02, 86.0, roadMat);
+    addFlatSlab(40, 0.018, 0, 6.0, 0.02, 86.0, roadMat);
+
+    // Center lane dashes along all boulevards & ring roads
+    const nsDashGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.008, 1.8));
+    const ewDashGeo = this.trackGeometry(new THREE.BoxGeometry(1.8, 0.008, 0.18));
+    for (let d = -54; d <= 54; d += 4.5) {
+      if (Math.abs(d) > 6 && Math.abs(Math.abs(d) - 40) > 6) {
+        const dashNS = new THREE.Mesh(nsDashGeo, paintMat);
+        dashNS.position.set(0, 0.032, d);
+        dashNS.receiveShadow = true;
+        scene.add(dashNS);
+
+        const dashEW = new THREE.Mesh(ewDashGeo, paintMat);
+        dashEW.position.set(d, 0.032, 0);
+        dashEW.receiveShadow = true;
+        scene.add(dashEW);
+      }
+      if (Math.abs(d) > 6 && Math.abs(d) < 35) {
+        for (const r of [-40, 40]) {
+          const rDashEW = new THREE.Mesh(ewDashGeo, paintMat);
+          rDashEW.position.set(d, 0.03, r);
+          rDashEW.receiveShadow = true;
+          scene.add(rDashEW);
+
+          const rDashNS = new THREE.Mesh(nsDashGeo, paintMat);
+          rDashNS.position.set(r, 0.03, d);
+          rDashNS.receiveShadow = true;
+          scene.add(rDashNS);
+        }
+      }
     }
 
-    // Zebra crosswalk stripes framing the central intersection
-    const cwGeoNS = this.trackGeometry(new THREE.BoxGeometry(0.42, 0.008, 1.25));
-    const cwGeoEW = this.trackGeometry(new THREE.BoxGeometry(1.25, 0.008, 0.42));
-    for (const s of [-1, 1]) {
-      for (let lane = -2.1; lane <= 2.15; lane += 0.84) {
-        const stripeNS = new THREE.Mesh(cwGeoNS, paintMat);
-        stripeNS.position.set(lane, 0.032, s * 4.05);
-        stripeNS.receiveShadow = true;
-        scene.add(stripeNS);
+    // Zebra crosswalks at the central intersection and all 4 ring junctions
+    const cwGeoNS = this.trackGeometry(new THREE.BoxGeometry(0.45, 0.008, 1.35));
+    const cwGeoEW = this.trackGeometry(new THREE.BoxGeometry(1.35, 0.008, 0.45));
+    const junctions: Array<[number, number]> = [
+      [0, 0],
+      [0, -40],
+      [0, 40],
+      [-40, 0],
+      [40, 0],
+    ];
+    for (const [jx, jz] of junctions) {
+      for (const s of [-1, 1]) {
+        for (let lane = -2.4; lane <= 2.45; lane += 0.96) {
+          const sNS = new THREE.Mesh(cwGeoNS, paintMat);
+          sNS.position.set(jx + lane, 0.033, jz + s * 4.5);
+          sNS.receiveShadow = true;
+          scene.add(sNS);
 
-        const stripeEW = new THREE.Mesh(cwGeoEW, paintMat);
-        stripeEW.position.set(s * 4.05, 0.032, lane);
-        stripeEW.receiveShadow = true;
-        scene.add(stripeEW);
+          const sEW = new THREE.Mesh(cwGeoEW, paintMat);
+          sEW.position.set(jx + s * 4.5, 0.033, jz + lane);
+          sEW.receiveShadow = true;
+          scene.add(sEW);
+        }
       }
     }
 
-    // 4 solid tall perimeter Rapier colliders + low stone perimeter curb visuals
+    // Outer boundary curb visuals + tall Rapier wall colliders (prevents escape & camera clip)
     const wallThickness = 2;
-    const colliderHeight = 12;
-    const perimeterCurbHeight = 0.55;
+    const colliderHeight = 14;
+    const curbH = 0.65;
     const wallSpecs: Array<{
       name: string;
       pos: [number, number, number];
@@ -474,25 +472,25 @@ export class GameScene {
       {
         name: 'wall-north',
         pos: [0, 0, -(bounds.halfDepth + wallThickness / 2)],
-        visualSize: [width + wallThickness * 2, perimeterCurbHeight, wallThickness],
+        visualSize: [width + wallThickness * 2, curbH, wallThickness],
         colliderHalf: [bounds.halfWidth + wallThickness, colliderHeight / 2, wallThickness / 2],
       },
       {
         name: 'wall-south',
         pos: [0, 0, bounds.halfDepth + wallThickness / 2],
-        visualSize: [width + wallThickness * 2, perimeterCurbHeight, wallThickness],
+        visualSize: [width + wallThickness * 2, curbH, wallThickness],
         colliderHalf: [bounds.halfWidth + wallThickness, colliderHeight / 2, wallThickness / 2],
       },
       {
         name: 'wall-west',
         pos: [-(bounds.halfWidth + wallThickness / 2), 0, 0],
-        visualSize: [wallThickness, perimeterCurbHeight, depth],
+        visualSize: [wallThickness, curbH, depth],
         colliderHalf: [wallThickness / 2, colliderHeight / 2, bounds.halfDepth],
       },
       {
         name: 'wall-east',
         pos: [bounds.halfWidth + wallThickness / 2, 0, 0],
-        visualSize: [wallThickness, perimeterCurbHeight, depth],
+        visualSize: [wallThickness, curbH, depth],
         colliderHalf: [wallThickness / 2, colliderHeight / 2, bounds.halfDepth],
       },
     ];
@@ -501,7 +499,7 @@ export class GameScene {
         this.trackGeometry(new THREE.BoxGeometry(...wall.visualSize)),
         curbMat,
       );
-      curb.position.set(wall.pos[0], perimeterCurbHeight / 2, wall.pos[2]);
+      curb.position.set(wall.pos[0], curbH / 2, wall.pos[2]);
       curb.castShadow = true;
       curb.receiveShadow = true;
       curb.name = wall.name;
@@ -513,9 +511,15 @@ export class GameScene {
       );
     }
 
-    // Instantiate all Kenney CC0 .glb models from urban-street.json
+    // Instantiate all Kenney CC0 .glb models with exact mesh-derived colliders
     const streetGroup = new THREE.Group();
     streetGroup.name = 'urban-street-models';
+    scene.add(streetGroup);
+
+    const tempBox = new THREE.Box3();
+    const tempSize = new THREE.Vector3();
+    const tempCenter = new THREE.Vector3();
+
     for (const placement of layout.placements) {
       const instance = registry.instantiate(placement.modelId);
       instance.name = placement.id;
@@ -525,25 +529,13 @@ export class GameScene {
       streetGroup.add(instance);
 
       if (placement.collider) {
-        physics.addStaticCuboid(
-          {
-            x: placement.collider.halfExtents[0],
-            y: placement.collider.halfExtents[1],
-            z: placement.collider.halfExtents[2],
-          },
-          {
-            x: placement.position[0],
-            y: placement.collider.offsetY,
-            z: placement.position[2],
-          },
-        );
+        this.addPlacementCollider(physics, instance, placement, tempBox, tempSize, tempCenter);
       }
     }
-    scene.add(streetGroup);
 
-    // Metallic reflection finial floating cleanly above the town square fountain
+    // Metallic reflection finial floating above the SE plaza fountain
     const finialOrb = new THREE.Mesh(
-      this.trackGeometry(new THREE.IcosahedronGeometry(0.62, 1)),
+      this.trackGeometry(new THREE.IcosahedronGeometry(0.75, 1)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
           color: 0xd8dce3,
@@ -554,15 +546,23 @@ export class GameScene {
         }),
       ),
     );
-    finialOrb.position.set(0, 3.05, -10.5);
+    finialOrb.position.set(24.5, 3.85, 24.5);
     finialOrb.castShadow = true;
     finialOrb.name = 'metal-reflection-probe';
     scene.add(finialOrb);
+    this.finialOrbMesh = finialOrb;
 
-    // Street lamps with HDR emissive amber lanterns (only lamps exceed bloom threshold 1.25)
+    // Creative District Landmarks (shared materials, zero Sprint 3+ gameplay mechanics)
+    this.addParkGazebo(scene, physics, -24.5, -24.5);
+    this.addMarketSquare(scene, physics, 24.5, -24.5);
+    this.addWaterTower(scene, physics, 32.5, 31.5);
+    this.addBusStopShelter(scene, physics, 4.9, 17.5);
+    this.addParkedCars(scene, physics);
+
+    // Street lamps with shared GPU resources & HDR amber lanterns (lamp-only bloom)
     this.addStreetLamps(scene, physics, layout.streetLamps);
 
-    // Street furniture (benches, planters, low avenue gateway barricades)
+    // Street furniture (jumpable benches, planters, stepped crate stacks, barricades)
     for (const item of layout.streetFurniture) {
       const mesh = new THREE.Mesh(
         this.trackGeometry(new THREE.BoxGeometry(...item.size)),
@@ -587,6 +587,367 @@ export class GameScene {
           { x: item.position[0], y: item.size[1] / 2, z: item.position[1] },
         );
       }
+    }
+  }
+
+  private addPlacementCollider(
+    physics: PhysicsWorld,
+    instance: THREE.Object3D,
+    placement: StreetModelPlacement,
+    tempBox: THREE.Box3,
+    tempSize: THREE.Vector3,
+    tempCenter: THREE.Vector3,
+  ): void {
+    const spec = placement.collider;
+    if (!spec) {
+      return;
+    }
+    const mode = spec.mode ?? 'box';
+
+    if (mode === 'box' && spec.halfExtents) {
+      physics.addStaticCuboid(
+        { x: spec.halfExtents[0], y: spec.halfExtents[1], z: spec.halfExtents[2] },
+        { x: placement.position[0], y: spec.offsetY ?? spec.halfExtents[1], z: placement.position[2] },
+      );
+      return;
+    }
+
+    if (mode === 'fountain') {
+      // Exact jumpable circular/square fountain basin in the center of the tile
+      const r = placement.scale * 0.28;
+      const h = 0.72;
+      physics.addStaticCuboid(
+        { x: r, y: h / 2, z: r },
+        { x: placement.position[0], y: h / 2, z: placement.position[2] },
+      );
+      // Center spout pillar
+      physics.addStaticCuboid(
+        { x: 0.42, y: 1.4, z: 0.42 },
+        { x: placement.position[0], y: 1.4, z: placement.position[2] },
+      );
+      return;
+    }
+
+    if (mode === 'tree_grove') {
+      // Tight central tree trunk cluster so players can walk freely on outer grass
+      const half = placement.scale * 0.16;
+      physics.addStaticCuboid(
+        { x: half, y: 2.2, z: half },
+        { x: placement.position[0], y: 2.2, z: placement.position[2] },
+      );
+      return;
+    }
+
+    // mode === 'mesh': derive tight exact world-space AABB from actual rendered GLB geometry
+    instance.updateMatrixWorld(true);
+    tempBox.setFromObject(instance);
+    tempBox.getSize(tempSize);
+    tempBox.getCenter(tempCenter);
+
+    const inset = spec.insetXZ ?? 0.5;
+    const hx = Math.max(0.5, tempSize.x / 2 - inset);
+    const hy = Math.max(0.5, tempSize.y / 2);
+    const hz = Math.max(0.5, tempSize.z / 2 - inset);
+    physics.addStaticCuboid(
+      { x: hx, y: hy, z: hz },
+      { x: tempCenter.x, y: tempCenter.y, z: tempCenter.z },
+    );
+  }
+
+  private addParkGazebo(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
+    const woodMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x7c5132, roughness: 0.85, flatShading: true }),
+    );
+    const roofMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xb55a3c, roughness: 0.82, flatShading: true }),
+    );
+
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    group.name = 'park-gazebo';
+
+    // Jumpable raised octagonal deck (y = 0.42)
+    const deck = new THREE.Mesh(
+      this.trackGeometry(new THREE.CylinderGeometry(3.2, 3.35, 0.42, 8)),
+      woodMat,
+    );
+    deck.position.y = 0.21;
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    group.add(deck);
+    physics.addStaticCuboid({ x: 2.5, y: 0.21, z: 2.5 }, { x, y: 0.21, z });
+
+    const pillarGeo = this.trackGeometry(new THREE.BoxGeometry(0.24, 2.8, 0.24));
+    for (const sx of [-1.85, 1.85]) {
+      for (const sz of [-1.85, 1.85]) {
+        const pillar = new THREE.Mesh(pillarGeo, woodMat);
+        pillar.position.set(sx, 1.82, sz);
+        pillar.castShadow = true;
+        group.add(pillar);
+        physics.addStaticCuboid({ x: 0.14, y: 1.4, z: 0.14 }, { x: x + sx, y: 1.82, z: z + sz });
+      }
+    }
+
+    const roof = new THREE.Mesh(
+      this.trackGeometry(new THREE.ConeGeometry(4.0, 1.85, 8)),
+      roofMat,
+    );
+    roof.position.y = 4.1;
+    roof.rotation.y = Math.PI / 8;
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    group.add(roof);
+
+    scene.add(group);
+  }
+
+  private addMarketSquare(scene: THREE.Scene, physics: PhysicsWorld, cx: number, cz: number): void {
+    const woodMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x8a5d3b, roughness: 0.86, flatShading: true }),
+    );
+    const poleMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.65, metalness: 0.4, flatShading: true }),
+    );
+    const bulbMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffe4ad,
+        emissive: 0xffa63d,
+        emissiveIntensity: 3.2,
+        roughness: 0.3,
+        flatShading: true,
+      }),
+    );
+
+    const counterGeo = this.trackGeometry(new THREE.BoxGeometry(3.0, 0.88, 1.2));
+    const canopyGeo = this.trackGeometry(new THREE.BoxGeometry(3.4, 0.18, 2.2));
+    const stallPostGeo = this.trackGeometry(new THREE.BoxGeometry(0.14, 2.4, 0.14));
+
+    const stalls: Array<{ dx: number; dz: number; rotY: number; color: number }> = [
+      { dx: -4.2, dz: -3.2, rotY: 0, color: 0xc85242 },
+      { dx: 1.8, dz: -3.2, rotY: 0, color: 0x3a827d },
+      { dx: -4.2, dz: 3.2, rotY: Math.PI, color: 0xd9a13b },
+      { dx: 1.8, dz: 3.2, rotY: Math.PI, color: 0x6f5b9e },
+    ];
+
+    for (const s of stalls) {
+      const g = new THREE.Group();
+      g.position.set(cx + s.dx, 0, cz + s.dz);
+      g.rotation.y = s.rotY;
+
+      const counter = new THREE.Mesh(counterGeo, woodMat);
+      counter.position.y = 0.44;
+      counter.castShadow = true;
+      counter.receiveShadow = true;
+      g.add(counter);
+
+      const canopyMat = this.trackMaterial(
+        new THREE.MeshStandardMaterial({ color: s.color, roughness: 0.85, flatShading: true }),
+      );
+      const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+      canopy.position.set(0, 2.42, 0.1);
+      canopy.rotation.x = 0.14;
+      canopy.castShadow = true;
+      canopy.receiveShadow = true;
+      g.add(canopy);
+
+      for (const px of [-1.42, 1.42]) {
+        const post = new THREE.Mesh(stallPostGeo, woodMat);
+        post.position.set(px, 1.2, -0.45);
+        post.castShadow = true;
+        g.add(post);
+      }
+
+      scene.add(g);
+      // Exact jumpable market counter collider
+      physics.addStaticCuboid({ x: 1.5, y: 0.44, z: 0.6 }, { x: cx + s.dx, y: 0.44, z: cz + s.dz });
+    }
+
+    // Cozy warm festoon string lights overhead across the market
+    const bulbGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.14, 0));
+    const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 6));
+    for (const px of [-6.2, 4.2]) {
+      for (const pz of [-5.2, 5.2]) {
+        const p = new THREE.Mesh(poleGeo, poleMat);
+        p.position.set(cx + px, 1.9, cz + pz);
+        p.castShadow = true;
+        scene.add(p);
+      }
+    }
+    for (let t = 0; t <= 6; t += 1) {
+      const f = t / 6;
+      const bx = cx - 6.2 + f * 10.4;
+      const sag = Math.sin(f * Math.PI) * 0.45;
+      for (const pz of [-5.2, 0, 5.2]) {
+        const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+        bulb.position.set(bx, 3.65 - sag, cz + pz);
+        scene.add(bulb);
+      }
+    }
+  }
+
+  private addWaterTower(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
+    const legMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x4b4642, roughness: 0.72, metalness: 0.4, flatShading: true }),
+    );
+    const tankMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x9b5a44, roughness: 0.86, flatShading: true }),
+    );
+    const capMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x565c66, roughness: 0.65, metalness: 0.5, flatShading: true }),
+    );
+
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    group.name = 'urban-water-tower';
+
+    const legGeo = this.trackGeometry(new THREE.BoxGeometry(0.32, 6.4, 0.32));
+    for (const sx of [-1.25, 1.25]) {
+      for (const sz of [-1.25, 1.25]) {
+        const leg = new THREE.Mesh(legGeo, legMat);
+        leg.position.set(sx, 3.2, sz);
+        leg.castShadow = true;
+        group.add(leg);
+      }
+    }
+
+    const tank = new THREE.Mesh(
+      this.trackGeometry(new THREE.CylinderGeometry(2.1, 2.1, 3.6, 10)),
+      tankMat,
+    );
+    tank.position.y = 8.1;
+    tank.castShadow = true;
+    tank.receiveShadow = true;
+    group.add(tank);
+
+    const roof = new THREE.Mesh(
+      this.trackGeometry(new THREE.ConeGeometry(2.45, 1.6, 10)),
+      capMat,
+    );
+    roof.position.y = 10.65;
+    roof.castShadow = true;
+    group.add(roof);
+
+    scene.add(group);
+    physics.addStaticCuboid({ x: 1.5, y: 3.5, z: 1.5 }, { x, y: 3.5, z });
+  }
+
+  private addBusStopShelter(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
+    const metalMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3b4450, metalness: 0.55, roughness: 0.45, flatShading: true }),
+    );
+    const roofMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xd07c3c, roughness: 0.78, flatShading: true }),
+    );
+    const glassMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xaad4ec,
+        transparent: true,
+        opacity: 0.35,
+        roughness: 0.15,
+        metalness: 0.2,
+      }),
+    );
+
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    group.name = 'bus-stop-shelter';
+
+    const backPanel = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(0.12, 2.2, 3.2)),
+      glassMat,
+    );
+    backPanel.position.set(0.6, 1.15, 0);
+    group.add(backPanel);
+
+    const roof = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(1.7, 0.16, 3.5)),
+      roofMat,
+    );
+    roof.position.set(0.15, 2.38, 0);
+    roof.castShadow = true;
+    group.add(roof);
+
+    const bench = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(0.55, 0.5, 2.2)),
+      metalMat,
+    );
+    bench.position.set(0.28, 0.25, 0);
+    bench.castShadow = true;
+    bench.receiveShadow = true;
+    group.add(bench);
+
+    for (const pz of [-1.5, 1.5]) {
+      const post = new THREE.Mesh(
+        this.trackGeometry(new THREE.BoxGeometry(0.12, 2.35, 0.12)),
+        metalMat,
+      );
+      post.position.set(0.65, 1.18, pz);
+      post.castShadow = true;
+      group.add(post);
+    }
+
+    scene.add(group);
+    // Exact jumpable bench & back panel colliders
+    physics.addStaticCuboid({ x: 0.28, y: 0.25, z: 1.1 }, { x: x + 0.28, y: 0.25, z });
+    physics.addStaticCuboid({ x: 0.08, y: 1.15, z: 1.6 }, { x: x + 0.6, y: 1.15, z });
+  }
+
+  private addParkedCars(scene: THREE.Scene, physics: PhysicsWorld): void {
+    const wheelMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x222326, roughness: 0.9, flatShading: true }),
+    );
+    const glassMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x7da4be, roughness: 0.25, metalness: 0.35, flatShading: true }),
+    );
+
+    const bodyGeo = this.trackGeometry(new THREE.BoxGeometry(1.9, 0.72, 3.8));
+    const cabinGeo = this.trackGeometry(new THREE.BoxGeometry(1.65, 0.58, 2.0));
+    const wheelGeo = this.trackGeometry(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 8));
+    wheelGeo.rotateZ(Math.PI / 2);
+
+    const cars: Array<{ x: number; z: number; rotY: number; color: number }> = [
+      { x: -2.0, z: 22.0, rotY: 0, color: 0xd9a938 }, // Yellow taxi on Central Blvd
+      { x: 2.0, z: -20.0, rotY: Math.PI, color: 0xc24943 }, // Red sedan
+      { x: -23.0, z: -38.4, rotY: Math.PI / 2, color: 0x3b76a8 }, // Blue car on North Ring
+      { x: 21.0, z: 38.4, rotY: -Math.PI / 2, color: 0xd9d4c7 }, // Cream car on South Ring
+    ];
+
+    for (const car of cars) {
+      const group = new THREE.Group();
+      group.position.set(car.x, 0, car.z);
+      group.rotation.y = car.rotY;
+
+      const bodyMat = this.trackMaterial(
+        new THREE.MeshStandardMaterial({ color: car.color, roughness: 0.58, metalness: 0.12, flatShading: true }),
+      );
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.y = 0.66;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      group.add(body);
+
+      const cabin = new THREE.Mesh(cabinGeo, glassMat);
+      cabin.position.set(0, 1.28, -0.15);
+      cabin.castShadow = true;
+      group.add(cabin);
+
+      for (const wx of [-0.92, 0.92]) {
+        for (const wz of [-1.18, 1.18]) {
+          const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+          wheel.position.set(wx, 0.34, wz);
+          wheel.castShadow = true;
+          group.add(wheel);
+        }
+      }
+
+      scene.add(group);
+
+      // Exact rotated-axis collider matching car footprint (jumpable onto hood/roof!)
+      const isEW = Math.abs(Math.sin(car.rotY)) > 0.5;
+      physics.addStaticCuboid(
+        { x: isEW ? 1.9 : 0.95, y: 0.72, z: isEW ? 0.95 : 1.9 },
+        { x: car.x, y: 0.72, z: car.z },
+      );
     }
   }
 
@@ -618,17 +979,17 @@ export class GameScene {
       new THREE.MeshBasicMaterial({
         color: 0xffb35c,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.12,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
 
-    const baseGeo = this.trackGeometry(new THREE.CylinderGeometry(0.2, 0.28, 0.55, 6));
-    const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.08, 0.11, 3.6, 6));
+    const baseGeo = this.trackGeometry(new THREE.CylinderGeometry(0.18, 0.24, 0.52, 6));
+    const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.075, 0.1, 3.6, 6));
     const lanternGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.32, 0));
     const capGeo = this.trackGeometry(new THREE.ConeGeometry(0.42, 0.28, 6));
-    const poolGeo = this.trackGeometry(new THREE.CircleGeometry(2.4, 20));
+    const poolGeo = this.trackGeometry(new THREE.CircleGeometry(2.5, 18));
     poolGeo.rotateX(-Math.PI / 2);
 
     for (const lamp of lamps) {
@@ -637,7 +998,7 @@ export class GameScene {
       group.position.set(x, 0, z);
 
       const base = new THREE.Mesh(baseGeo, poleMat);
-      base.position.y = 0.275;
+      base.position.y = 0.26;
       base.castShadow = true;
       base.receiveShadow = true;
       group.add(base);
@@ -656,13 +1017,13 @@ export class GameScene {
       cap.castShadow = true;
       group.add(cap);
 
-      // Soft additive warm light pool on pavement (zero extra shadow-light cost)
       const pool = new THREE.Mesh(poolGeo, poolMat);
       pool.position.y = 0.036;
       group.add(pool);
 
       scene.add(group);
-      physics.addStaticCuboid({ x: 0.28, y: 1.5, z: 0.28 }, { x, y: 1.5, z });
+      // Tight collider matching actual pole radius
+      physics.addStaticCuboid({ x: 0.2, y: 2.0, z: 0.2 }, { x, y: 2.0, z });
     }
   }
 
@@ -682,6 +1043,7 @@ export class GameScene {
 
     const deltaSeconds = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
+    this.elapsedSeconds += deltaSeconds;
 
     const mouseDelta = this.input.consumeMouseDelta();
     if (mouseDelta.x !== 0 || mouseDelta.y !== 0) {
@@ -711,9 +1073,24 @@ export class GameScene {
       this.container.dataset.rapierSteps = String(steps);
     }
 
-    this.playerVisual.sync(this.playerController, deltaSeconds);
-
     const playerPos = this.playerController.getPosition();
+    let groundShadowY = playerPos.y;
+    if (!this.playerController.isGrounded()) {
+      const hit = this.physics.castRay(
+        { x: playerPos.x, y: playerPos.y + 0.5, z: playerPos.z },
+        { x: 0, y: -1, z: 0 },
+        30,
+        this.playerController.getCollider(),
+      );
+      groundShadowY = hit ? Math.max(0, playerPos.y + 0.5 - hit.timeOfImpact) : 0;
+    }
+    this.playerVisual.sync(this.playerController, deltaSeconds, groundShadowY);
+
+    if (this.finialOrbMesh && !this.reducedMotion) {
+      this.finialOrbMesh.rotation.y = this.elapsedSeconds * 0.6;
+      this.finialOrbMesh.position.y = 3.85 + Math.sin(this.elapsedSeconds * 1.6) * 0.14;
+    }
+
     const camResult = this.cameraRig.update(
       deltaSeconds,
       playerPos,

@@ -158,6 +158,11 @@ export class PhysicsWorld {
     return this.stepCount;
   }
 
+  public syncQueries(): void {
+    this.assertNotDisposed();
+    this.world.step();
+  }
+
   public dispose(): void {
     if (this.disposed) {
       return;

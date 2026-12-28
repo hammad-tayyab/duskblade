@@ -12,10 +12,10 @@
     "dashSpeed": 20.0,
     "dashDurationSeconds": 0.18,
     "dashInvulnerabilitySeconds": 0.22,
-    "jumpSpeed": 9.2,
-    "gravity": 24.0,
-    "coyoteTimeSeconds": 0.1,
-    "jumpBufferSeconds": 0.1,
+    "jumpSpeed": 10.5,
+    "gravity": 26.0,
+    "coyoteTimeSeconds": 0.12,
+    "jumpBufferSeconds": 0.12,
     "colliderRadius": 0.45,
     "colliderHalfHeight": 0.45
   },
@@ -46,8 +46,8 @@
       "stageStart": 1,
       "stageEnd": 12,
       "arenaBounds": {
-        "halfWidth": 20,
-        "halfDepth": 20
+        "halfWidth": 60,
+        "halfDepth": 60
       }
     },
     {

@@ -25,7 +25,7 @@ export const MAP_PALETTES: Record<MapMood, MapPalette> = {
     zenithColor: 0x476494,
     horizonColor: 0xe6a674,
     fogColor: 0xdca77e,
-    fogDensity: 0.008,
+    fogDensity: 0.0052,
     sunColor: 0xffd2a0,
     sunIntensity: 1.35,
     sunPosition: [14, 18, 10],

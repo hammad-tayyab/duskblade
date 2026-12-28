@@ -22,6 +22,7 @@ const BOUNDS_EPSILON = 1e-4;
 const CHARACTER_OFFSET = 0.02;
 const TURN_SMOOTH_RATE = 18;
 const GROUND_EPSILON = 0.005;
+const GROUND_PROBE_EXTRA = 0.1;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -155,52 +156,119 @@ export class PlayerController {
       ? this.dashDirZ * this.rules.dashSpeed * fixedDt
       : moveZ * this.rules.moveSpeed * fixedDt;
 
-    if (!this.grounded) {
-      this.verticalVelocity -= this.rules.gravity * fixedDt;
-    }
-    const desiredDy =
-      this.grounded && this.verticalVelocity <= 0
-        ? 0
-        : this.verticalVelocity * fixedDt;
+    if (this.grounded) {
+      // Horizontal pass only while grounded so floor normals never steal movement speed
+      this.controller.computeColliderMovement(this.collider, {
+        x: desiredDx,
+        y: 0,
+        z: desiredDz,
+      });
+      const corrected = this.controller.computedMovement();
+      const current = this.body.translation();
+      const nextX = clamp(current.x + corrected.x, -this.maxBoundX, this.maxBoundX);
+      const nextZ = clamp(current.z + corrected.z, -this.maxBoundZ, this.maxBoundZ);
+      let nextY = Math.max(CHARACTER_OFFSET, this.posY);
 
-    this.controller.computeColliderMovement(this.collider, {
-      x: desiredDx,
-      y: desiredDy,
-      z: desiredDz,
-    });
-    const corrected = this.controller.computedMovement();
+      // Probe directly beneath feet to stay snapped on ledges and fall smoothly when stepping off
+      const probeOriginY = nextY + this.rules.colliderRadius;
+      const maxProbe = this.rules.colliderRadius + CHARACTER_OFFSET + GROUND_PROBE_EXTRA;
+      const groundHit = this.physics.castRay(
+        { x: nextX, y: probeOriginY, z: nextZ },
+        { x: 0, y: -1, z: 0 },
+        maxProbe,
+        this.collider,
+      );
 
-    const current = this.body.translation();
-    const nextX = clamp(current.x + corrected.x, -this.maxBoundX, this.maxBoundX);
-    const nextZ = clamp(current.z + corrected.z, -this.maxBoundZ, this.maxBoundZ);
-    const rawFeetY = current.y - this.centerY + corrected.y;
-    let nextY = Math.max(CHARACTER_OFFSET, rawFeetY);
-
-    if (this.verticalVelocity > 0 && corrected.y < desiredDy - 0.001) {
-      this.verticalVelocity = 0;
-    }
-
-    if (
-      this.verticalVelocity <= 0 &&
-      (this.controller.computedGrounded() || nextY <= CHARACTER_OFFSET + GROUND_EPSILON)
-    ) {
-      this.grounded = true;
-      this.verticalVelocity = 0;
-      if (nextY <= CHARACTER_OFFSET + GROUND_EPSILON) {
-        nextY = CHARACTER_OFFSET;
+      if (groundHit !== null) {
+        const surfaceY = probeOriginY - groundHit.timeOfImpact;
+        nextY = Math.max(CHARACTER_OFFSET, surfaceY + CHARACTER_OFFSET);
+        this.grounded = true;
+        this.verticalVelocity = 0;
+      } else {
+        // Also check capsule rim via short vertical probe at edge of benches/crates
+        const rimOffsets: Array<[number, number]> = [
+          [this.rules.colliderRadius * 0.65, 0],
+          [-this.rules.colliderRadius * 0.65, 0],
+          [0, this.rules.colliderRadius * 0.65],
+          [0, -this.rules.colliderRadius * 0.65],
+        ];
+        let supportedSurfaceY: number | null = null;
+        for (const [ox, oz] of rimOffsets) {
+          const rimHit = this.physics.castRay(
+            { x: nextX + ox, y: probeOriginY, z: nextZ + oz },
+            { x: 0, y: -1, z: 0 },
+            maxProbe,
+            this.collider,
+          );
+          if (rimHit !== null) {
+            const sy = probeOriginY - rimHit.timeOfImpact;
+            if (supportedSurfaceY === null || sy > supportedSurfaceY) {
+              supportedSurfaceY = sy;
+            }
+          }
+        }
+        if (supportedSurfaceY !== null) {
+          nextY = Math.max(CHARACTER_OFFSET, supportedSurfaceY + CHARACTER_OFFSET);
+          this.grounded = true;
+          this.verticalVelocity = 0;
+        } else {
+          this.grounded = false;
+          this.verticalVelocity = -0.5;
+        }
       }
-    } else {
-      this.grounded = false;
-    }
 
-    this.posX = nextX;
-    this.posY = nextY;
-    this.posZ = nextZ;
-    this.body.setNextKinematicTranslation({
-      x: nextX,
-      y: nextY + this.centerY,
-      z: nextZ,
-    });
+      this.posX = nextX;
+      this.posY = nextY;
+      this.posZ = nextZ;
+      this.body.setNextKinematicTranslation({
+        x: nextX,
+        y: nextY + this.centerY,
+        z: nextZ,
+      });
+    } else {
+      // Airborne pass with full gravity, wall slide, head-bonk, and landing on elevated props
+      this.verticalVelocity -= this.rules.gravity * fixedDt;
+      const desiredDy = this.verticalVelocity * fixedDt;
+
+      this.controller.computeColliderMovement(this.collider, {
+        x: desiredDx,
+        y: desiredDy,
+        z: desiredDz,
+      });
+      const corrected = this.controller.computedMovement();
+
+      const current = this.body.translation();
+      const nextX = clamp(current.x + corrected.x, -this.maxBoundX, this.maxBoundX);
+      const nextZ = clamp(current.z + corrected.z, -this.maxBoundZ, this.maxBoundZ);
+      const rawFeetY = current.y - this.centerY + corrected.y;
+      let nextY = Math.max(CHARACTER_OFFSET, rawFeetY);
+
+      if (this.verticalVelocity > 0 && corrected.y < desiredDy - 0.001) {
+        this.verticalVelocity = 0;
+      }
+
+      if (
+        this.verticalVelocity <= 0 &&
+        (this.controller.computedGrounded() || nextY <= CHARACTER_OFFSET + GROUND_EPSILON)
+      ) {
+        this.grounded = true;
+        this.verticalVelocity = 0;
+        if (nextY <= CHARACTER_OFFSET + GROUND_EPSILON) {
+          nextY = CHARACTER_OFFSET;
+        }
+      } else {
+        this.grounded = false;
+      }
+
+      this.posX = nextX;
+      this.posY = nextY;
+      this.posZ = nextZ;
+      this.body.setNextKinematicTranslation({
+        x: nextX,
+        y: nextY + this.centerY,
+        z: nextZ,
+      });
+    }
 
     // Character turns smoothly toward movement / dash direction
     if (isDashingNow || this.moving) {
@@ -217,8 +285,11 @@ export class PlayerController {
   }
 
   public getPosition(): Vec3 {
-    const feetY = this.grounded ? 0 : Math.max(0, this.posY - CHARACTER_OFFSET);
-    return { x: this.posX, y: feetY, z: this.posZ };
+    return {
+      x: this.posX,
+      y: Math.max(0, this.posY - CHARACTER_OFFSET),
+      z: this.posZ,
+    };
   }
 
   public getFacingYaw(): number {
@@ -445,10 +516,10 @@ export class PlayerVisual {
     this.root.add(this.dashRingMesh);
   }
 
-  public sync(controller: PlayerController, deltaSeconds: number): void {
+  public sync(controller: PlayerController, deltaSeconds: number, groundY = 0): void {
     const pos = controller.getPosition();
     this.root.position.set(pos.x, pos.y, pos.z);
-    this.dashRingMesh.position.y = 0.028 - pos.y;
+    this.dashRingMesh.position.y = groundY + 0.028 - pos.y;
     this.visualRoot.rotation.y = controller.getFacingYaw();
 
     const isMoving = controller.isMoving();

@@ -70,8 +70,8 @@ test('player moves with WASD, jumps with Space, dashes with Shift, and stays ins
   const camY = Number((await app.getAttribute('data-camera-y')) ?? '0');
 
   expect(await app.getAttribute('data-player-in-bounds')).toBe('true');
-  expect(Math.abs(finalX)).toBeLessThanOrEqual(19.6);
-  expect(Math.abs(finalZ)).toBeLessThanOrEqual(19.6);
+  expect(Math.abs(finalX)).toBeLessThanOrEqual(59.6);
+  expect(Math.abs(finalZ)).toBeLessThanOrEqual(59.6);
   expect(camY).toBeGreaterThanOrEqual(0.35);
 
   expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join(' | ')}`).toEqual([]);

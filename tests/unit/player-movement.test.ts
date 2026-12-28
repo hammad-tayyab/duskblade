@@ -158,7 +158,7 @@ describe('PlayerController (Sprint 1 camera-relative movement, jump & dash)', ()
     ];
 
     for (const dir of inputs) {
-      stepFrames(world, player, 420, { forward: dir.forward, strafe: dir.strafe });
+      stepFrames(world, player, 600, { forward: dir.forward, strafe: dir.strafe });
       const pos = player.getPosition();
       expect(player.isInsideBounds()).toBe(true);
       expect(Math.abs(pos.x)).toBeLessThanOrEqual(maxX + 1e-4);
@@ -236,5 +236,42 @@ describe('PlayerController (Sprint 1 camera-relative movement, jump & dash)', ()
     const pos = player.getPosition();
     expect(player.isInsideBounds()).toBe(true);
     expect(pos.z).toBeGreaterThan(1.0);
+  });
+
+  it('lands cleanly on top of an elevated prop and falls smoothly when walking off its ledge', async () => {
+    const rapier = await initPhysics();
+    world = new PhysicsWorld(rapier);
+    addGround(world, bounds);
+    addPerimeterWalls(world, bounds);
+
+    // Jumpable crate/bench: top surface at y = 0.72, x in [-3, -1], z in [-1, 1]
+    world.addStaticCuboid({ x: 1.0, y: 0.36, z: 1.0 }, { x: -2.0, y: 0.36, z: 0 });
+    world.syncQueries();
+
+    player = new PlayerController({
+      physics: world,
+      rules,
+      arenaBounds: bounds,
+      spawn: { x: 0, z: 0 },
+    });
+
+    // Jump and move west onto the top of the crate
+    stepFrames(world, player, 1, { forward: 0, strafe: -1, jumpRequested: true });
+    stepFrames(world, player, 22, { forward: 0, strafe: -1 });
+    // Stand still while descending onto the crate center (x ≈ -2.0)
+    stepFrames(world, player, 45, { forward: 0, strafe: 0 });
+
+    const onTop = player.getPosition();
+    expect(onTop.x).toBeLessThan(-1.0);
+    expect(onTop.x).toBeGreaterThan(-3.0);
+    expect(player.isGrounded()).toBe(true);
+    expect(onTop.y).toBeCloseTo(0.72, 1);
+
+    // Walk east straight off the crate edge — player must enter freefall and land back at y = 0
+    stepFrames(world, player, 25, { forward: 0, strafe: 1 });
+    stepFrames(world, player, 60, { forward: 0, strafe: 0 });
+
+    expect(player.isGrounded()).toBe(true);
+    expect(player.getPosition().y).toBeCloseTo(0, 2);
   });
 });
