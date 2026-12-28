@@ -78,6 +78,7 @@ import { computeStageComposition, WaveManager } from '../systems/waves';
 import { AMMO_DISPLAY_NAMES, WeaponLoadout } from '../systems/weapons';
 import { XpTracker } from '../systems/xp';
 import { HudOverlay } from '../ui/hud';
+import { createSvgIcon } from '../ui/icons';
 import { PauseOverlay } from '../ui/pause';
 
 export type GameMode = 'menu' | 'playing' | 'paused' | 'dead' | 'victory';
@@ -420,7 +421,14 @@ export class GameScene {
     this.pauseButtonEl.id = 'hud-pause-button';
     this.pauseButtonEl.type = 'button';
     this.pauseButtonEl.className = 'hud-pause-btn';
-    this.pauseButtonEl.textContent = 'Pause (P)';
+    this.pauseButtonEl.setAttribute('aria-label', 'Pause game');
+    this.pauseButtonEl.append(createSvgIcon('pause', 'ui-icon hud-pause-icon'));
+    const pauseText = document.createElement('span');
+    pauseText.textContent = 'Pause';
+    const pauseKey = document.createElement('kbd');
+    pauseKey.className = 'ui-keycap hud-pause-key';
+    pauseKey.textContent = 'P';
+    this.pauseButtonEl.append(pauseText, pauseKey);
     this.pauseButtonEl.addEventListener('click', () => {
       this.openPauseMenu();
     });
@@ -1323,9 +1331,13 @@ export class GameScene {
       maxHp: this.playerController.getMaxHp(),
       gold: this.gold,
       mapName: mapRange.name,
+      mapId: mapRange.id,
       weaponName: activeWeapon.name,
+      activeWeaponId: activeWeapon.id,
+      unlockedWeaponIds: this.weaponProgression.getUnlockedIds(),
       ammoLabel,
       ammoLow,
+      dashCooldownProgress: this.playerController.getDashCooldownProgress(),
       slowed: this.playerController.getSlowMultiplier() < 0.99,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),

@@ -1,4 +1,5 @@
 import type { GameSettings } from '../systems/storage';
+import { createSvgIcon } from './icons';
 
 export type PauseMode = 'pause' | 'settings_only';
 
@@ -47,9 +48,16 @@ export class PauseOverlay {
     const card = document.createElement('div');
     card.className = 'pause-card';
 
+    const titleHeader = document.createElement('div');
+    titleHeader.className = 'modal-title-row';
+    titleHeader.append(createSvgIcon('settings', 'ui-icon modal-crest-icon'));
     this.titleEl = document.createElement('h1');
     this.titleEl.className = 'pause-title';
     this.titleEl.textContent = 'Paused';
+    titleHeader.append(this.titleEl);
+
+    const rule = document.createElement('div');
+    rule.className = 'menu-rule';
 
     this.pauseActionsEl = document.createElement('div');
     this.pauseActionsEl.className = 'pause-actions';
@@ -58,7 +66,10 @@ export class PauseOverlay {
     this.resumeButton.id = 'pause-resume-button';
     this.resumeButton.type = 'button';
     this.resumeButton.className = 'menu-play-btn';
-    this.resumeButton.textContent = 'Resume';
+    this.resumeButton.append(createSvgIcon('play', 'ui-icon btn-icon'));
+    const resumeLbl = document.createElement('span');
+    resumeLbl.textContent = 'Resume';
+    this.resumeButton.append(resumeLbl);
     this.resumeButton.addEventListener('click', () => {
       callbacks.onResume();
     });
@@ -88,7 +99,7 @@ export class PauseOverlay {
 
     const settingsHeading = document.createElement('h2');
     settingsHeading.className = 'settings-heading';
-    settingsHeading.textContent = 'Settings';
+    settingsHeading.textContent = 'Display & Audio';
     settingsGrid.append(settingsHeading);
 
     const emit = (): void => {
@@ -109,19 +120,30 @@ export class PauseOverlay {
       row.className = 'setting-row';
       row.htmlFor = id;
       const text = document.createElement('span');
+      text.className = 'setting-label';
       text.textContent = labelText;
+
+      const switchWrap = document.createElement('span');
+      switchWrap.className = 'ui-switch';
       const input = document.createElement('input');
       input.id = id;
       input.type = 'checkbox';
-      input.className = 'setting-toggle';
+      input.className = 'ui-switch-input';
       input.addEventListener('change', emit);
-      row.append(text, input);
+      const track = document.createElement('span');
+      track.className = 'ui-switch-track';
+      const thumb = document.createElement('span');
+      thumb.className = 'ui-switch-thumb';
+      track.append(thumb);
+      switchWrap.append(input, track);
+
+      row.append(text, switchWrap);
       settingsGrid.append(row);
       return input;
     };
 
-    this.shadowsInput = addToggleRow('setting-shadows', 'Shadows');
-    this.bloomInput = addToggleRow('setting-bloom', 'Bloom');
+    this.shadowsInput = addToggleRow('setting-shadows', 'Soft Shadows');
+    this.bloomInput = addToggleRow('setting-bloom', 'Lamp Bloom');
     this.shakeInput = addToggleRow('setting-shake', 'Screen Shake');
     this.soundInput = addToggleRow('setting-sound', 'Sound Effects');
 
@@ -129,12 +151,14 @@ export class PauseOverlay {
     volumeRow.className = 'setting-row setting-volume-row';
     volumeRow.htmlFor = 'setting-volume';
     const volumeLabel = document.createElement('span');
-    volumeLabel.textContent = 'Volume';
+    volumeLabel.className = 'setting-label';
+    volumeLabel.textContent = 'Master Volume';
     const volumeWrap = document.createElement('div');
     volumeWrap.className = 'setting-volume-wrap';
     this.volumeInput = document.createElement('input');
     this.volumeInput.id = 'setting-volume';
     this.volumeInput.type = 'range';
+    this.volumeInput.className = 'ui-slider';
     this.volumeInput.min = '0';
     this.volumeInput.max = '100';
     this.volumeInput.step = '5';
@@ -152,13 +176,13 @@ export class PauseOverlay {
     this.backButton.id = 'settings-back-button';
     this.backButton.type = 'button';
     this.backButton.className = 'menu-play-btn';
-    this.backButton.textContent = 'Back';
+    this.backButton.textContent = 'Done';
     this.backButton.addEventListener('click', () => {
       callbacks.onBackFromSettings();
     });
     this.settingsBackEl.append(this.backButton);
 
-    card.append(this.titleEl, this.pauseActionsEl, settingsGrid, this.settingsBackEl);
+    card.append(titleHeader, rule, this.pauseActionsEl, settingsGrid, this.settingsBackEl);
     this.root.append(card);
     container.append(this.root);
   }

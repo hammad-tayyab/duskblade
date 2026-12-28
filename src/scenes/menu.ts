@@ -1,5 +1,6 @@
 import type { MapId } from '../data';
 import type { SavedProgress } from '../systems/storage';
+import { createSvgIcon, getMapIconId } from '../ui/icons';
 
 export type MenuMapChoice = 'campaign' | MapId;
 
@@ -16,16 +17,26 @@ export interface MainMenuCallbacks {
 
 const MAP_OPTIONS: ReadonlyArray<{ id: MenuMapChoice; label: string; hint: string }> = [
   { id: 'campaign', label: 'Campaign', hint: 'Auto 1–35' },
-  { id: 'urban', label: 'Urban Town', hint: 'Any level' },
-  { id: 'countryside', label: 'Countryside', hint: 'Any level' },
-  { id: 'snow', label: 'Snowy Mts', hint: 'Any level' },
+  { id: 'urban', label: 'Urban Town', hint: 'Sundown Streets' },
+  { id: 'countryside', label: 'Countryside', hint: 'Mill & Meadow' },
+  { id: 'snow', label: 'Snowy Mts', hint: 'Alpine Outpost' },
 ];
 
 const QUICK_STAGES: readonly number[] = [1, 5, 10, 15, 25, 35];
 
+const CONTROL_KEYCAPS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'WASD', label: 'Move' },
+  { key: 'Space', label: 'Jump' },
+  { key: 'Shift', label: 'Dash' },
+  { key: 'LMB', label: 'Attack' },
+  { key: 'E', label: 'Chest' },
+  { key: '1–7', label: 'Weapons' },
+  { key: 'P', label: 'Pause' },
+];
+
 export class MainMenuOverlay {
   private readonly root: HTMLElement;
-  private readonly bestStatEl: HTMLParagraphElement;
+  private readonly bestStatTextEl: HTMLSpanElement;
   private readonly playButton: HTMLButtonElement;
   private readonly mapButtons = new Map<MenuMapChoice, HTMLButtonElement>();
   private readonly stageValueEl: HTMLSpanElement;
@@ -43,28 +54,42 @@ export class MainMenuOverlay {
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Sundown Roguelite main menu');
 
-    const card = document.createElement('div');
-    card.className = 'menu-card';
+    // Top-right floating record badge
+    const bestPill = document.createElement('div');
+    bestPill.id = 'menu-best-stat';
+    bestPill.className = 'menu-best-pill';
+    bestPill.append(createSvgIcon('crown', 'ui-icon menu-best-icon'));
+    this.bestStatTextEl = document.createElement('span');
+    this.bestStatTextEl.textContent = 'Best Stage 0 / 35 · 0 Kills';
+    bestPill.append(this.bestStatTextEl);
 
+    // Asymmetric left-docked title rail leaving live 3D arena exposed on the right
+    const rail = document.createElement('div');
+    rail.className = 'menu-rail';
+
+    const eyebrow = document.createElement('p');
+    eyebrow.className = 'menu-eyebrow';
+    eyebrow.textContent = '35 STAGES · 3 BIOMES · 7 WEAPONS';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'menu-title-wrap';
     const title = document.createElement('h1');
     title.className = 'menu-title';
-    title.textContent = 'Sundown Roguelite';
+    title.textContent = 'Sundown';
+    const titleSub = document.createElement('span');
+    titleSub.className = 'menu-title-sub';
+    titleSub.textContent = 'ROGUELITE';
+    titleWrap.append(title, titleSub);
 
-    const subtitle = document.createElement('p');
-    subtitle.className = 'menu-subtitle';
-    subtitle.textContent = '35 Stages · 3 Biomes · 7 Weapons · No Shop';
+    const rule = document.createElement('div');
+    rule.className = 'menu-rule';
 
-    this.bestStatEl = document.createElement('p');
-    this.bestStatEl.id = 'menu-best-stat';
-    this.bestStatEl.className = 'menu-best-stat';
-    this.bestStatEl.textContent = 'Best Stage: 0 / 35 · Best Kills: 0';
-
-    // Map selector (any map playable at any level)
+    // Map / Biome selector (2x2 visual emblem cards)
     const mapSection = document.createElement('div');
     mapSection.className = 'menu-section';
     const mapLabel = document.createElement('div');
     mapLabel.className = 'menu-section-label';
-    mapLabel.textContent = 'Select Map';
+    mapLabel.textContent = 'Choose Battlefield';
     const mapGrid = document.createElement('div');
     mapGrid.className = 'menu-map-grid';
     mapGrid.setAttribute('role', 'radiogroup');
@@ -75,18 +100,26 @@ export class MainMenuOverlay {
       btn.type = 'button';
       btn.id = `menu-map-${opt.id}`;
       btn.className = 'menu-map-btn';
+      btn.dataset.biome = opt.id;
       btn.setAttribute('role', 'radio');
       btn.dataset.selected = opt.id === this.selectedMap ? 'true' : 'false';
       btn.setAttribute('aria-checked', opt.id === this.selectedMap ? 'true' : 'false');
 
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'menu-map-icon-wrap';
+      iconWrap.append(createSvgIcon(getMapIconId(opt.id), 'ui-icon menu-map-icon'));
+
+      const textWrap = document.createElement('span');
+      textWrap.className = 'menu-map-text';
       const nameSpan = document.createElement('span');
       nameSpan.className = 'menu-map-name';
       nameSpan.textContent = opt.label;
       const hintSpan = document.createElement('span');
       hintSpan.className = 'menu-map-hint';
       hintSpan.textContent = opt.hint;
-      btn.append(nameSpan, hintSpan);
+      textWrap.append(nameSpan, hintSpan);
 
+      btn.append(iconWrap, textWrap);
       btn.addEventListener('click', () => {
         this.setSelectedMap(opt.id);
         callbacks.onSelectMap(opt.id);
@@ -149,6 +182,7 @@ export class MainMenuOverlay {
     }
     stageSection.append(stageHeader, presetsRow);
 
+    // Primary CTA row
     const actions = document.createElement('div');
     actions.className = 'menu-actions';
 
@@ -156,7 +190,10 @@ export class MainMenuOverlay {
     this.playButton.id = 'menu-play-button';
     this.playButton.type = 'button';
     this.playButton.className = 'menu-play-btn';
-    this.playButton.textContent = 'Play Run';
+    this.playButton.append(createSvgIcon('play', 'ui-icon btn-icon'));
+    const playText = document.createElement('span');
+    playText.textContent = 'Play Run';
+    this.playButton.append(playText);
     this.playButton.addEventListener('click', () => {
       callbacks.onPlay({
         mapChoice: this.selectedMap,
@@ -168,20 +205,34 @@ export class MainMenuOverlay {
     settingsButton.id = 'menu-settings-button';
     settingsButton.type = 'button';
     settingsButton.className = 'menu-secondary-btn';
-    settingsButton.textContent = 'Settings';
+    settingsButton.append(createSvgIcon('settings', 'ui-icon btn-icon'));
+    const setText = document.createElement('span');
+    setText.textContent = 'Settings';
+    settingsButton.append(setText);
     settingsButton.addEventListener('click', () => {
       callbacks.onOpenSettings();
     });
 
     actions.append(this.playButton, settingsButton);
 
-    const controls = document.createElement('p');
-    controls.className = 'menu-controls';
-    controls.textContent =
-      'WASD Move · Space Jump · Shift Dash · LMB/F Attack · E Chest · 1–7 Weapons · P Pause';
+    rail.append(eyebrow, titleWrap, rule, mapSection, stageSection, actions);
 
-    card.append(title, subtitle, this.bestStatEl, mapSection, stageSection, actions, controls);
-    this.root.append(card);
+    // Bottom-right floating keycap controls strip
+    const controlsBar = document.createElement('div');
+    controlsBar.className = 'menu-controls-bar';
+    for (const c of CONTROL_KEYCAPS) {
+      const pair = document.createElement('span');
+      pair.className = 'menu-key-item';
+      const kbd = document.createElement('kbd');
+      kbd.className = 'ui-keycap';
+      kbd.textContent = c.key;
+      const lbl = document.createElement('span');
+      lbl.textContent = c.label;
+      pair.append(kbd, lbl);
+      controlsBar.append(pair);
+    }
+
+    this.root.append(bestPill, rail, controlsBar);
     container.append(this.root);
   }
 
@@ -213,8 +264,8 @@ export class MainMenuOverlay {
   public show(progress: SavedProgress): void {
     this.visible = true;
     const victorySuffix =
-      progress.victories > 0 ? ` · Victories: ${progress.victories}` : '';
-    this.bestStatEl.textContent = `Best Stage: ${progress.bestStage} / 35 · Best Kills: ${progress.bestKills}${victorySuffix}`;
+      progress.victories > 0 ? ` · ${progress.victories} Win${progress.victories > 1 ? 's' : ''}` : '';
+    this.bestStatTextEl.textContent = `Best Stage ${progress.bestStage} / 35 · ${progress.bestKills} Kills${victorySuffix}`;
     this.root.dataset.visible = 'true';
     this.playButton.focus();
   }
