@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadGameData } from '../../src/data';
+import { getMapForStage, loadGameData } from '../../src/data';
 
 describe('Balance data JSON (src/data)', () => {
   it('loads and validates all PLAN.md invariants', () => {
@@ -35,6 +35,21 @@ describe('Balance data JSON (src/data)', () => {
       if (w.ammoDrop !== null) {
         expect(w.baseMaxAmmo).toBeGreaterThan(0);
         expect(w.ammoDropAmount).toBeGreaterThan(0);
+      }
+    }
+    // Map resolution across all 35 stages
+    expect(getMapForStage(1, data.stages).id).toBe('urban');
+    expect(getMapForStage(12, data.stages).id).toBe('urban');
+    expect(getMapForStage(13, data.stages).id).toBe('countryside');
+    expect(getMapForStage(24, data.stages).id).toBe('countryside');
+    expect(getMapForStage(25, data.stages).id).toBe('snow');
+    expect(getMapForStage(35, data.stages).id).toBe('snow');
+    // All 3 maps have fully populated enemy & boss stats
+    for (const mapId of ['urban', 'countryside', 'snow'] as const) {
+      const roster = data.enemies.maps[mapId];
+      for (const e of [...roster.basic, ...roster.elite, ...roster.bosses]) {
+        expect(e.maxHp).toBeGreaterThan(0);
+        expect(e.damage).toBeGreaterThan(0);
       }
     }
     expect(data.weapons.weapons[1]?.id).toBe('melee');

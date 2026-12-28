@@ -30,8 +30,8 @@ function clamp(value: number, min: number, max: number): number {
 export class ChestManager {
   public readonly group = new THREE.Group();
 
-  private readonly maxBoundX: number;
-  private readonly maxBoundZ: number;
+  private maxBoundX: number;
+  private maxBoundZ: number;
   private readonly baseGeo: THREE.BufferGeometry;
   private readonly lidGeo: THREE.BufferGeometry;
   private readonly claspGeo: THREE.BufferGeometry;
@@ -238,6 +238,11 @@ export class ChestManager {
       }
     }
     return removed;
+  }
+
+  public setArenaBounds(bounds: ArenaBounds): void {
+    this.maxBoundX = Math.max(2, bounds.halfWidth - 2.0);
+    this.maxBoundZ = Math.max(2, bounds.halfDepth - 2.0);
   }
 
   public getUnopenedCount(kind?: ChestKind): number {

@@ -63,6 +63,20 @@ export interface EnemyArchetype {
   projectileGravity?: number;
   frontBlockArcDeg?: number;
   frontBlockDamageMultiplier?: number;
+  chargeSpeed?: number;
+  chargeWindupSeconds?: number;
+  chargeDurationSeconds?: number;
+  chargeCooldownSeconds?: number;
+  trapCooldownSeconds?: number;
+  trapRadius?: number;
+  trapSlowMultiplier?: number;
+  trapSlowDurationSeconds?: number;
+  ambushTriggerRadius?: number;
+  packSize?: number;
+  chillSlowMultiplier?: number;
+  chillDurationSeconds?: number;
+  bombRadius?: number;
+  bombFuseSeconds?: number;
 }
 
 export interface BossArchetype extends EnemyArchetype {
@@ -86,6 +100,11 @@ export interface BossArchetype extends EnemyArchetype {
   spinDurationSeconds?: number;
   spinCooldownSeconds?: number;
   spinRecoverSeconds?: number;
+  summonCooldownSeconds?: number;
+  summonCount?: number;
+  freezeZoneRadius?: number;
+  freezeZoneDurationSeconds?: number;
+  freezeZoneCooldownSeconds?: number;
 }
 
 export interface MapEnemyRoster {
@@ -839,7 +858,25 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
         `Map "${mapId}" must have 3 basic and 2 elite enemies.`,
       );
     }
+    for (const enemy of [...roster.basic, ...roster.elite]) {
+      if (enemy.maxHp === undefined || enemy.damage === undefined) {
+        throw new DataValidationError(
+          'INVALID_ENEMY_STATS',
+          `Enemy "${enemy.id}" in map "${mapId}" must define maxHp and damage.`,
+        );
+      }
+      assertPositiveFinite(enemy.maxHp, 'INVALID_ENEMY_STATS', `${mapId}.${enemy.id}.maxHp`);
+      assertPositiveFinite(enemy.damage, 'INVALID_ENEMY_STATS', `${mapId}.${enemy.id}.damage`);
+    }
     for (const boss of roster.bosses) {
+      if (boss.maxHp === undefined || boss.damage === undefined) {
+        throw new DataValidationError(
+          'INVALID_BOSS_STATS',
+          `Boss "${boss.id}" in map "${mapId}" must define maxHp and damage.`,
+        );
+      }
+      assertPositiveFinite(boss.maxHp, 'INVALID_BOSS_STATS', `${mapId}.${boss.id}.maxHp`);
+      assertPositiveFinite(boss.damage, 'INVALID_BOSS_STATS', `${mapId}.${boss.id}.damage`);
       bossStagesFromEnemies.push(boss.bossStage);
     }
   }
@@ -853,6 +890,20 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
       `Boss stages in enemies.json (${bossStagesFromEnemies.join(',')}) do not match ${expectedBossStages.join(',')}.`,
     );
   }
+}
+
+export function getMapForStage(stage: number, stages: StagesData): MapStageRange {
+  const safeStage = Math.max(1, Math.min(stages.totalStages, Math.floor(stage)));
+  const found = stages.maps.find(
+    (m) => safeStage >= m.stageStart && safeStage <= m.stageEnd,
+  );
+  if (!found) {
+    throw new DataValidationError(
+      'MISSING_MAP_STAGE',
+      `No map configured for stage ${safeStage}.`,
+    );
+  }
+  return found;
 }
 
 export function loadGameData(): GameData {

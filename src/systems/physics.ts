@@ -125,6 +125,18 @@ export class PhysicsWorld {
     this.world.removeRigidBody(body);
   }
 
+  public removeStaticCollider(collider: RAPIER.Collider): void {
+    if (this.disposed) {
+      return;
+    }
+    const parent = collider.parent();
+    if (parent) {
+      this.world.removeRigidBody(parent);
+    } else {
+      this.world.removeCollider(collider, true);
+    }
+  }
+
   public castRay(
     origin: Vec3,
     dir: Vec3,

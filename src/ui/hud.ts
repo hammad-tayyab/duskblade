@@ -13,14 +13,16 @@ export interface HudState {
   hp: number;
   maxHp: number;
   gold: number;
+  mapName: string;
   weaponName: string;
   ammoLabel: string;
   ammoLow: boolean;
+  slowed: boolean;
   wave: WaveStatusSnapshot;
   xp: XpSnapshot;
   timedChestCountdownSeconds: number;
   interactPrompt: { label: string; affordable: boolean } | null;
-  boss: { name: string; hp: number; maxHp: number } | null;
+  boss: { name: string; hp: number; maxHp: number; phase?: number } | null;
   items: HudItemEntry[];
   reviveCharges: number;
   godMode: boolean;
@@ -246,7 +248,7 @@ export class HudOverlay {
   }
 
   public update(state: HudState): void {
-    this.stageLabelEl.textContent = `Stage ${state.xp.stage} · Lv ${state.xp.playerLevel}`;
+    this.stageLabelEl.textContent = `Stage ${state.xp.stage} · ${state.mapName} · Lv ${state.xp.playerLevel}`;
     this.waveLabelEl.textContent = formatWaveLabel(state.wave, state.stageGateHint);
 
     const xpPct = Math.max(0, Math.min(100, state.xp.progressRatio * 100));
@@ -256,7 +258,9 @@ export class HudOverlay {
 
     if (state.boss) {
       this.bossBarEl.dataset.visible = 'true';
-      this.bossNameEl.textContent = state.boss.name;
+      this.bossNameEl.textContent = state.boss.phase
+        ? `${state.boss.name} · Phase ${state.boss.phase}`
+        : state.boss.name;
       const bHp = Math.max(0, Math.ceil(state.boss.hp));
       const bMax = Math.max(1, Math.ceil(state.boss.maxHp));
       this.bossHpTextEl.textContent = `${bHp} / ${bMax}`;
@@ -284,12 +288,12 @@ export class HudOverlay {
     this.ammoValueEl.textContent = state.ammoLabel;
     this.ammoValueEl.dataset.low = String(state.ammoLow);
 
-    const sig = `${state.godMode ? 'G' : ''}|${state.reviveCharges}|${state.items
+    const sig = `${state.godMode ? 'G' : ''}|${state.slowed ? 'S' : ''}|${state.reviveCharges}|${state.items
       .map((i) => `${i.id}:${i.count}`)
       .join(',')}`;
     if (sig !== this.lastItemsSignature) {
       this.lastItemsSignature = sig;
-      this.renderItemsStrip(state.items, state.godMode);
+      this.renderItemsStrip(state.items, state.godMode, state.slowed);
     }
   }
 
@@ -328,13 +332,20 @@ export class HudOverlay {
     this.itemsStripEl.remove();
   }
 
-  private renderItemsStrip(items: HudItemEntry[], godMode: boolean): void {
+  private renderItemsStrip(items: HudItemEntry[], godMode: boolean, slowed: boolean): void {
     this.itemsStripEl.replaceChildren();
-    if (items.length === 0 && !godMode) {
+    if (items.length === 0 && !godMode && !slowed) {
       this.itemsStripEl.dataset.empty = 'true';
       return;
     }
     this.itemsStripEl.dataset.empty = 'false';
+
+    if (slowed) {
+      const slowTag = document.createElement('span');
+      slowTag.className = 'hud-slow-tag';
+      slowTag.textContent = 'SLOWED';
+      this.itemsStripEl.append(slowTag);
+    }
 
     if (godMode) {
       const godTag = document.createElement('span');

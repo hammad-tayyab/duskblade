@@ -7,7 +7,19 @@ export type WaveArchetypeId =
   | 'stray_dog'
   | 'thrower'
   | 'weaponized_villager'
-  | 'watchman';
+  | 'watchman'
+  | 'farmhand'
+  | 'wild_boar'
+  | 'poacher'
+  | 'hunter'
+  | 'scarecrow'
+  | 'mountaineer'
+  | 'snow_wolf'
+  | 'ice_scout'
+  | 'frost_knight'
+  | 'avalanche_bomber'
+  | 'crow'
+  | 'bandit_rider';
 
 export interface StageEnemyCounts {
   total: number;
@@ -44,13 +56,21 @@ export function computeStageComposition(stage: number, difficulty: DifficultyRul
   const eliteScheduleWave1: WaveArchetypeId[] = [];
   const eliteScheduleWave2: WaveArchetypeId[] = [];
 
+  const elitePair: [WaveArchetypeId, WaveArchetypeId] =
+    safeStage >= 25
+      ? ['frost_knight', 'avalanche_bomber']
+      : safeStage >= 13
+        ? ['hunter', 'scarecrow']
+        : ['weaponized_villager', 'watchman'];
+
   if (safeStage === 1) {
     // Stage 1 exception from PLAN.md: one weaponized villager with a stick in Wave 2
     eliteScheduleWave2.push('weaponized_villager');
   } else {
-    const eliteTotal = Math.min(3, Math.floor((safeStage + 1) / 2));
-    for (let i = 0; i < eliteTotal; i += 1) {
-      const id: WaveArchetypeId = i % 2 === 0 ? 'weaponized_villager' : 'watchman';
+    const eliteTotal = Math.min(4, Math.max(2, Math.floor((safeStage + 1) / 2)));
+    const clampedEliteTotal = Math.min(eliteTotal, counts.total - 2);
+    for (let i = 0; i < clampedEliteTotal; i += 1) {
+      const id: WaveArchetypeId = elitePair[i % 2];
       if (i % 2 === 0) {
         if (eliteScheduleWave2.length < counts.wave2) {
           eliteScheduleWave2.push(id);
@@ -143,16 +163,47 @@ function buildWaveQueue(
   wave: 1 | 2,
 ): QueuedSpawn[] {
   const queue: QueuedSpawn[] = [];
-  for (let i = 0; i < basicCount; i += 1) {
-    let archetypeId: WaveArchetypeId = 'villager';
-    if (stage === 1) {
-      archetypeId = i === basicCount - 1 ? 'stray_dog' : 'villager';
-    } else {
-      const slot = (i + (wave === 2 ? 1 : 0)) % 4;
-      archetypeId = slot === 1 ? 'stray_dog' : slot === 3 ? 'thrower' : 'villager';
+  if (stage >= 25) {
+    // Snow: schedule Snow Wolves in packs of 3 alongside Mountaineers & Ice Scouts
+    let remaining = basicCount;
+    let packInserted = false;
+    let idx = 0;
+    while (remaining > 0) {
+      if (!packInserted && remaining >= 3) {
+        packInserted = true;
+        queue.push(
+          { archetypeId: 'snow_wolf', tier: 'basic' },
+          { archetypeId: 'snow_wolf', tier: 'basic' },
+          { archetypeId: 'snow_wolf', tier: 'basic' },
+        );
+        remaining -= 3;
+        continue;
+      }
+      const archetypeId: WaveArchetypeId = (idx + wave) % 2 === 0 ? 'mountaineer' : 'ice_scout';
+      queue.push({ archetypeId, tier: 'basic' });
+      idx += 1;
+      remaining -= 1;
     }
-    queue.push({ archetypeId, tier: 'basic' });
+  } else if (stage >= 13) {
+    for (let i = 0; i < basicCount; i += 1) {
+      const slot = (i + (wave === 2 ? 1 : 0)) % 3;
+      const archetypeId: WaveArchetypeId =
+        slot === 0 ? 'farmhand' : slot === 1 ? 'wild_boar' : 'poacher';
+      queue.push({ archetypeId, tier: 'basic' });
+    }
+  } else {
+    for (let i = 0; i < basicCount; i += 1) {
+      let archetypeId: WaveArchetypeId = 'villager';
+      if (stage === 1) {
+        archetypeId = i === basicCount - 1 ? 'stray_dog' : 'villager';
+      } else {
+        const slot = (i + (wave === 2 ? 1 : 0)) % 4;
+        archetypeId = slot === 1 ? 'stray_dog' : slot === 3 ? 'thrower' : 'villager';
+      }
+      queue.push({ archetypeId, tier: 'basic' });
+    }
   }
+
   for (const eliteId of elites) {
     queue.push({ archetypeId: eliteId, tier: 'elite' });
   }
@@ -160,7 +211,7 @@ function buildWaveQueue(
 }
 
 export class WaveManager {
-  private readonly spawnPoints: ReadonlyArray<[number, number]>;
+  private spawnPoints: ReadonlyArray<[number, number]>;
   private readonly spawnIntervalSeconds: number;
   private readonly minSpawnDistance: number;
   private readonly wave2DelayAfterClearSeconds: number;
@@ -195,6 +246,11 @@ export class WaveManager {
     this.startStage(1);
   }
 
+  public setSpawnPoints(spawnPoints: ReadonlyArray<[number, number]>): void {
+    this.spawnPoints = spawnPoints;
+    this.nextSpawnPointIndex = 0;
+  }
+
   public startStage(stage: number): void {
     const comp = computeStageComposition(stage, this.difficulty);
     this.stage = Math.max(1, Math.floor(stage));
@@ -206,18 +262,8 @@ export class WaveManager {
     this.wave1ClearedEmitted = false;
     this.wave2ClearedEmitted = false;
     this.spawnCooldown = 0;
-    this.wave1Queue = buildWaveQueue(
-      comp.wave1Basic,
-      comp.eliteScheduleWave1,
-      this.stage,
-      1,
-    );
-    this.wave2Queue = buildWaveQueue(
-      comp.wave2Basic,
-      comp.eliteScheduleWave2,
-      this.stage,
-      2,
-    );
+    this.wave1Queue = buildWaveQueue(comp.wave1Basic, comp.eliteScheduleWave1, this.stage, 1);
+    this.wave2Queue = buildWaveQueue(comp.wave2Basic, comp.eliteScheduleWave2, this.stage, 2);
     this.wave1Alive = 0;
     this.wave2Alive = 0;
     this.totalEnemiesInStage = comp.total;
@@ -287,7 +333,8 @@ export class WaveManager {
             : this.wave1Queue.length > 0
               ? 1
               : 2;
-        const nextEntry = waveToSpawn === 1 ? this.wave1Queue.shift() : this.wave2Queue.shift();
+        const queue = waveToSpawn === 1 ? this.wave1Queue : this.wave2Queue;
+        const nextEntry = queue.shift();
         if (!nextEntry) {
           break;
         }
@@ -303,9 +350,36 @@ export class WaveManager {
           archetypeId: nextEntry.archetypeId,
           tier: nextEntry.tier,
         });
+        totalAlive = this.wave1Alive + this.wave2Alive;
+
+        // Snow wolves hunt in packs of 3: deploy queued packmates immediately nearby
+        if (nextEntry.archetypeId === 'snow_wolf') {
+          let packmatesSpawned = 0;
+          while (
+            packmatesSpawned < 2 &&
+            queue.length > 0 &&
+            queue[0].archetypeId === 'snow_wolf' &&
+            totalAlive < this.difficulty.maxAliveEnemies
+          ) {
+            const mate = queue.shift()!;
+            packmatesSpawned += 1;
+            const offsetX = packmatesSpawned === 1 ? -1.8 : 1.8;
+            if (waveToSpawn === 1) {
+              this.wave1Alive += 1;
+            } else {
+              this.wave2Alive += 1;
+            }
+            spawned.push({
+              wave: waveToSpawn,
+              spawnPoint: [spawnPoint[0] + offsetX, spawnPoint[1] + 1.2],
+              archetypeId: mate.archetypeId,
+              tier: mate.tier,
+            });
+            totalAlive = this.wave1Alive + this.wave2Alive;
+          }
+        }
 
         activeQueued = this.wave1Queue.length + (this.wave2Started ? this.wave2Queue.length : 0);
-        totalAlive = this.wave1Alive + this.wave2Alive;
 
         if (this.spawnIntervalSeconds <= 0) {
           this.spawnCooldown = 0;

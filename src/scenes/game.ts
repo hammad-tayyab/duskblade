@@ -1,8 +1,12 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import {
+  getMapForStage,
   loadUrbanStreetLayout,
   type ArenaBounds,
+  type BossArchetype,
   type GameData,
+  type MapId,
   type StreetModelPlacement,
   type UrbanStreetLayout,
   type WeaponEntry,
@@ -15,6 +19,11 @@ import {
   type ButcherStats,
   type IronGolemStats,
 } from '../entities/boss';
+import {
+  DynamicBossController,
+  DynamicBossVisual,
+  type DynamicBossId,
+} from '../entities/dynamic-boss';
 import { ChestManager, type ActiveChestInfo } from '../entities/chest';
 import {
   createVillagerSharedAssets,
@@ -24,6 +33,7 @@ import {
   type VillagerSharedAssets,
   type VillagerStats,
 } from '../entities/enemy';
+import { HazardManager } from '../entities/hazard';
 import { PickupManager } from '../entities/pickup';
 import { PlayerController, PlayerVisual } from '../entities/player';
 import { ProjectileManager, type PlayerProjectileKind } from '../entities/projectile';
@@ -36,8 +46,10 @@ import {
 } from '../render/combat-fx';
 import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
+import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
+import { VictoryOverlay } from './victory';
 import {
   getTimedChestCost,
   ItemInventory,
@@ -69,11 +81,13 @@ interface ActiveVillager {
   controller: VillagerController;
   visual: VillagerVisual;
   wave: 1 | 2;
+  isMinion: boolean;
 }
 
 type ActiveBoss =
   | { kind: 'iron_golem'; controller: IronGolemController; visual: IronGolemVisual; name: string }
-  | { kind: 'butcher'; controller: ButcherController; visual: ButcherVisual; name: string };
+  | { kind: 'butcher'; controller: ButcherController; visual: ButcherVisual; name: string }
+  | { kind: 'dynamic'; controller: DynamicBossController; visual: DynamicBossVisual; name: string };
 
 const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
 const PLAYABLE_WEAPON_IDS = ['fists', 'melee', 'bow', 'pistol', 'shotgun', 'ar', 'rpg'] as const;
@@ -102,6 +116,7 @@ export class GameScene {
   private lockHintEl: HTMLDivElement | null = null;
   private hud: HudOverlay | null = null;
   private deathOverlay: DeathOverlay | null = null;
+  private victoryOverlay: VictoryOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
   private punchArc: PunchArcEffect | null = null;
   private muzzleFlash: MuzzleFlashEffect | null = null;
@@ -112,6 +127,7 @@ export class GameScene {
   private pickupManager: PickupManager | null = null;
   private chestManager: ChestManager | null = null;
   private projectileManager: ProjectileManager | null = null;
+  private hazardManager: HazardManager | null = null;
   private waveManager: WaveManager | null = null;
   private xpTracker: XpTracker | null = null;
   private readonly itemInventory = new ItemInventory();
@@ -119,9 +135,15 @@ export class GameScene {
   private readonly weaponLoadout = new WeaponLoadout();
   private timedChestTimer: TimedChestTimer | null = null;
   private rng: Rng = createSeededRng(1);
+  private urbanStreetLayout: UrbanStreetLayout | null = null;
+  private currentMapId: MapId = 'urban';
+  private activeMapGroup: THREE.Group | null = null;
+  private activeMapColliders: RAPIER.Collider[] = [];
+  private activeMapHandle: MapBuildResult | null = null;
   private arenaBounds: ArenaBounds | null = null;
   private villagerSpawns: Array<[number, number]> = [];
   private enemyBaseStats = new Map<UrbanEnemyArchetypeId, VillagerStats>();
+  private bossConfigs = new Map<string, BossArchetype>();
   private ironGolemBaseStats: IronGolemStats | null = null;
   private ironGolemName = 'Iron Golem';
   private butcherBaseStats: ButcherStats | null = null;
@@ -135,13 +157,14 @@ export class GameScene {
   private stagesCleared = 0;
   private bossSpawnedThisStage = false;
   private bossDefeatedThisStage = false;
+  private victoryShown = false;
   private godMode = false;
   private lastKillPosition: Vec3 = { x: 0, y: 0, z: -4 };
   private restartCount = 0;
   private lastViewportWidth = 1;
   private lastViewportHeight = 1;
 
-  private readonly sunOffset = new THREE.Vector3(...MAP_PALETTES.urban.sunPosition);
+  private sunOffset = new THREE.Vector3(...MAP_PALETTES.urban.sunPosition);
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -215,38 +238,81 @@ export class GameScene {
       throw new Error('Missing urban enemy/boss stats in enemies.json.');
     }
 
+    this.urbanStreetLayout = urbanStreetLayout;
     this.arenaBounds = arenaBounds;
     this.villagerSpawns = urbanStreetLayout.sprint3VillagerSpawns;
     for (const w of this.gameData.weapons.weapons) {
       this.weaponEntries.set(w.id, w);
     }
 
-    const addBasicOrElite = (
+    const addArchetype = (
       id: UrbanEnemyArchetypeId,
       e: typeof villagerEntry,
     ): void => {
       this.enemyBaseStats.set(id, {
-        maxHp: e.maxHp!,
-        moveSpeed: e.moveSpeed!,
-        damage: e.damage!,
-        attackRange: e.attackRange!,
-        attackWindupSeconds: e.attackWindupSeconds!,
-        attackCooldownSeconds: e.attackCooldownSeconds!,
-        knockback: e.knockback!,
-        colliderRadius: e.colliderRadius!,
-        colliderHalfHeight: e.colliderHalfHeight!,
+        maxHp: e.maxHp ?? 45,
+        moveSpeed: e.moveSpeed ?? 3.4,
+        damage: e.damage ?? 8,
+        attackRange: e.attackRange ?? 1.7,
+        attackWindupSeconds: e.attackWindupSeconds ?? 0.38,
+        attackCooldownSeconds: e.attackCooldownSeconds ?? 1.4,
+        knockback: e.knockback ?? 4.5,
+        colliderRadius: e.colliderRadius ?? 0.42,
+        colliderHalfHeight: e.colliderHalfHeight ?? 0.42,
         preferredRange: e.preferredRange,
         projectileSpeed: e.projectileSpeed,
         projectileGravity: e.projectileGravity,
         frontBlockArcDeg: e.frontBlockArcDeg,
         frontBlockDamageMultiplier: e.frontBlockDamageMultiplier,
+        chargeSpeed: e.chargeSpeed,
+        chargeWindupSeconds: e.chargeWindupSeconds,
+        chargeDurationSeconds: e.chargeDurationSeconds,
+        chargeCooldownSeconds: e.chargeCooldownSeconds,
+        trapCooldownSeconds: e.trapCooldownSeconds,
+        trapRadius: e.trapRadius,
+        trapSlowMultiplier: e.trapSlowMultiplier,
+        trapSlowDurationSeconds: e.trapSlowDurationSeconds,
+        ambushTriggerRadius: e.ambushTriggerRadius,
+        chillSlowMultiplier: e.chillSlowMultiplier,
+        chillDurationSeconds: e.chillDurationSeconds,
+        bombRadius: e.bombRadius,
+        bombFuseSeconds: e.bombFuseSeconds,
       });
     };
-    addBasicOrElite('villager', villagerEntry);
-    addBasicOrElite('stray_dog', strayDogEntry);
-    addBasicOrElite('thrower', throwerEntry);
-    addBasicOrElite('weaponized_villager', weaponizedEntry);
-    addBasicOrElite('watchman', watchmanEntry);
+
+    for (const mapId of ['urban', 'countryside', 'snow'] as const) {
+      const roster = this.gameData.enemies.maps[mapId];
+      for (const e of [...roster.basic, ...roster.elite]) {
+        addArchetype(e.id as UrbanEnemyArchetypeId, e);
+      }
+      for (const b of roster.bosses) {
+        this.bossConfigs.set(b.id, b);
+      }
+    }
+
+    // Minion profiles summoned by Harvest Golem & Bandit Chief
+    this.enemyBaseStats.set('crow', {
+      maxHp: 22,
+      moveSpeed: 6.2,
+      damage: 8,
+      attackRange: 1.5,
+      attackWindupSeconds: 0.25,
+      attackCooldownSeconds: 1.0,
+      knockback: 3.0,
+      colliderRadius: 0.32,
+      colliderHalfHeight: 0.25,
+    });
+    this.enemyBaseStats.set('bandit_rider', {
+      maxHp: 62,
+      moveSpeed: 6.0,
+      damage: 14,
+      attackRange: 1.9,
+      attackWindupSeconds: 0.32,
+      attackCooldownSeconds: 1.15,
+      knockback: 5.5,
+      colliderRadius: 0.44,
+      colliderHalfHeight: 0.44,
+    });
 
     this.ironGolemName = ironGolemEntry.name;
     this.ironGolemBaseStats = {
@@ -321,6 +387,9 @@ export class GameScene {
     this.deathOverlay = new DeathOverlay(this.container, () => {
       this.restart();
     });
+    this.victoryOverlay = new VictoryOverlay(this.container, () => {
+      this.restart();
+    });
 
     const scene = new THREE.Scene();
     this.scene = scene;
@@ -362,7 +431,27 @@ export class GameScene {
     this.container.dataset.modelsReady = 'true';
 
     this.physics = new PhysicsWorld(rapier);
-    this.buildFinishedUrbanTown(scene, this.physics, arenaBounds, urbanStreetLayout, registry);
+    const urbanGroup = new THREE.Group();
+    urbanGroup.name = 'map-urban';
+    const urbanColliders: RAPIER.Collider[] = [];
+    const physicsProxy = {
+      addStaticCuboid: (h: Vec3, p: Vec3): RAPIER.Collider => {
+        const c = this.physics!.addStaticCuboid(h, p);
+        urbanColliders.push(c);
+        return c;
+      },
+    } as PhysicsWorld;
+    this.buildFinishedUrbanTown(
+      urbanGroup as unknown as THREE.Scene,
+      physicsProxy,
+      arenaBounds,
+      urbanStreetLayout,
+      registry,
+    );
+    scene.add(urbanGroup);
+    this.activeMapGroup = urbanGroup;
+    this.activeMapColliders = urbanColliders;
+    this.currentMapId = 'urban';
 
     // Sync Rapier broad-phase scene queries before first player tick & camera raycast
     this.physics.syncQueries();
@@ -394,6 +483,9 @@ export class GameScene {
 
     this.projectileManager = new ProjectileManager();
     scene.add(this.projectileManager.group);
+
+    this.hazardManager = new HazardManager();
+    scene.add(this.hazardManager.group);
 
     this.timedChestTimer = new TimedChestTimer(this.gameData.items.timedChest.intervalSeconds);
     this.waveManager = new WaveManager({
@@ -476,6 +568,9 @@ export class GameScene {
     this.deathOverlay?.dispose();
     this.deathOverlay = null;
 
+    this.victoryOverlay?.dispose();
+    this.victoryOverlay = null;
+
     this.damageNumbers?.dispose();
     this.damageNumbers = null;
 
@@ -487,6 +582,14 @@ export class GameScene {
 
     this.projectileManager?.dispose();
     this.projectileManager = null;
+
+    this.hazardManager?.dispose();
+    this.hazardManager = null;
+
+    this.activeMapHandle?.dispose();
+    this.activeMapHandle = null;
+    this.activeMapGroup = null;
+    this.activeMapColliders = [];
 
     this.clearBoss();
     this.clearVillagers();
@@ -581,11 +684,100 @@ export class GameScene {
     return this.gameData.stages.bossStages.includes(stage);
   }
 
+  private switchMapIfNeeded(stage: number): void {
+    if (!this.scene || !this.renderer || !this.physics || !this.modelRegistry) {
+      return;
+    }
+    const targetMap = getMapForStage(stage, this.gameData.stages);
+    if (targetMap.id === this.currentMapId) {
+      return;
+    }
+
+    // Tear down old map meshes & static Rapier colliders
+    if (this.activeMapGroup) {
+      this.scene.remove(this.activeMapGroup);
+    }
+    this.activeMapHandle?.dispose();
+    this.activeMapHandle = null;
+    for (const col of this.activeMapColliders) {
+      this.physics.removeStaticCollider(col);
+    }
+    this.activeMapColliders = [];
+    this.finialOrbMesh = null;
+
+    // Rebuild sky, fog, and lighting palette for new map mood
+    this.sky?.dispose();
+    this.lights?.dispose();
+    this.sky = createSkyAndFog(this.scene, targetMap.id);
+    this.lights = createLightingRig(this.scene, this.renderer, targetMap.id, {
+      shadowsEnabled: this.shadowsEnabled,
+    });
+    this.lights.sunLight.shadow.camera.left = -36;
+    this.lights.sunLight.shadow.camera.right = 36;
+    this.lights.sunLight.shadow.camera.top = 36;
+    this.lights.sunLight.shadow.camera.bottom = -36;
+    this.lights.sunLight.shadow.camera.far = 95;
+    this.lights.sunLight.shadow.camera.updateProjectionMatrix();
+    this.scene.add(this.lights.sunLight.target);
+    this.sunOffset.set(...MAP_PALETTES[targetMap.id].sunPosition);
+
+    const bounds = targetMap.arenaBounds;
+    if (targetMap.id === 'urban' && this.urbanStreetLayout) {
+      const urbanGroup = new THREE.Group();
+      urbanGroup.name = 'map-urban';
+      const urbanColliders: RAPIER.Collider[] = [];
+      const proxy = {
+        addStaticCuboid: (h: Vec3, p: Vec3): RAPIER.Collider => {
+          const c = this.physics!.addStaticCuboid(h, p);
+          urbanColliders.push(c);
+          return c;
+        },
+      } as PhysicsWorld;
+      this.buildFinishedUrbanTown(
+        urbanGroup as unknown as THREE.Scene,
+        proxy,
+        bounds,
+        this.urbanStreetLayout,
+        this.modelRegistry,
+      );
+      this.scene.add(urbanGroup);
+      this.activeMapGroup = urbanGroup;
+      this.activeMapColliders = urbanColliders;
+      this.villagerSpawns = this.urbanStreetLayout.sprint3VillagerSpawns;
+    } else if (targetMap.id === 'countryside') {
+      const built = buildCountrysideMap(this.physics, bounds);
+      this.scene.add(built.group);
+      this.activeMapHandle = built;
+      this.activeMapGroup = built.group;
+      this.activeMapColliders = built.staticColliders;
+      this.villagerSpawns = built.spawnPoints;
+    } else {
+      const built = buildSnowMap(this.physics, bounds);
+      this.scene.add(built.group);
+      this.activeMapHandle = built;
+      this.activeMapGroup = built.group;
+      this.activeMapColliders = built.staticColliders;
+      this.villagerSpawns = built.spawnPoints;
+    }
+
+    this.currentMapId = targetMap.id;
+    this.arenaBounds = bounds;
+    this.playerController?.setArenaBounds(bounds);
+    this.pickupManager?.setArenaBounds(bounds);
+    this.chestManager?.setArenaBounds(bounds);
+    this.waveManager?.setSpawnPoints(this.villagerSpawns);
+    this.playerController?.reset({ x: 0, z: 0 });
+    this.physics.syncQueries();
+    this.hud?.showBanner(`Entering ${targetMap.name}`, 'stage');
+  }
+
   private startStage(stage: number): void {
+    this.switchMapIfNeeded(stage);
     this.clearVillagers();
     this.clearBoss();
     this.pickupManager?.clear();
     this.projectileManager?.clear();
+    this.hazardManager?.clear();
     this.chestManager?.removeTimedChests();
     this.bossSpawnedThisStage = false;
     this.bossDefeatedThisStage = false;
@@ -599,6 +791,7 @@ export class GameScene {
     wave: 1 | 2,
     archetypeId: UrbanEnemyArchetypeId,
     tier: 'basic' | 'elite',
+    isMinion = false,
   ): void {
     if (!this.physics || !this.scene || !this.arenaBounds || !this.villagerAssets) {
       return;
@@ -638,7 +831,7 @@ export class GameScene {
     this.scene.add(visual.root);
     const id = this.nextEnemyId;
     this.nextEnemyId += 1;
-    this.villagers.push({ id, controller, visual, wave });
+    this.villagers.push({ id, controller, visual, wave, isMinion });
   }
 
   private spawnStageBoss(stage: number): void {
@@ -667,6 +860,37 @@ export class GameScene {
       this.bossSpawnedThisStage = true;
       this.hud?.showBanner(`Boss Approaching: ${this.butcherName}!`, 'boss');
       return;
+    }
+
+    const dynamicMap: Record<number, DynamicBossId> = {
+      15: 'harvest_golem',
+      20: 'bandit_chief',
+      25: 'yeti',
+      30: 'frost_golem',
+      35: 'warlord',
+    };
+    const dynId = dynamicMap[stage];
+    if (dynId) {
+      const cfg = this.bossConfigs.get(dynId);
+      if (cfg) {
+        const controller = new DynamicBossController(
+          this.physics,
+          dynId,
+          cfg,
+          this.arenaBounds,
+          { x: spawnPt[0], z: spawnPt[1] },
+        );
+        const visual = new DynamicBossVisual(
+          dynId,
+          cfg.slamRadius ?? 6.2,
+          cfg.spinRadius ?? 4.6,
+        );
+        this.scene.add(visual.root);
+        this.activeBoss = { kind: 'dynamic', controller, visual, name: cfg.name };
+        this.bossSpawnedThisStage = true;
+        this.hud?.showBanner(`Boss Approaching: ${cfg.name}!`, 'boss');
+        return;
+      }
     }
 
     if (this.ironGolemBaseStats) {
@@ -811,6 +1035,11 @@ export class GameScene {
       return;
     }
 
+    if (stage >= this.gameData.stages.totalStages) {
+      this.triggerVictory();
+      return;
+    }
+
     const cleared = this.xpTracker.commitStageClear(
       (nextStage) => this.getStageRequiredXp(nextStage),
       this.isBossStage(stage),
@@ -820,6 +1049,21 @@ export class GameScene {
     if (cleared.clearedStage !== null) {
       this.hud?.showStageBanner(cleared.clearedStage, cleared.playerLevel);
     }
+  }
+
+  private triggerVictory(): void {
+    if (this.victoryShown) {
+      return;
+    }
+    this.victoryShown = true;
+    this.stagesCleared = this.gameData.stages.totalStages;
+    this.input?.releasePointerLock();
+    this.victoryOverlay?.show({
+      kills: this.villagersKilled,
+      gold: this.gold,
+      itemsCollected: this.itemInventory.getTotalItemsCollected(),
+      elapsedSeconds: this.elapsedSeconds,
+    });
   }
 
   private getStageGateHint(): string | null {
@@ -881,16 +1125,26 @@ export class GameScene {
             name: this.activeBoss.name,
             hp: this.activeBoss.controller.getHp(),
             maxHp: this.activeBoss.controller.getMaxHp(),
+            phase:
+              this.activeBoss.kind === 'dynamic' && this.activeBoss.controller.bossId === 'warlord'
+                ? this.activeBoss.controller.getPhase()
+                : undefined,
           }
         : null;
+    const mapRange = getMapForStage(
+      this.xpTracker.getSnapshot().stage,
+      this.gameData.stages,
+    );
 
     this.hud.update({
       hp: this.playerController.getHp(),
       maxHp: this.playerController.getMaxHp(),
       gold: this.gold,
+      mapName: mapRange.name,
       weaponName: activeWeapon.name,
       ammoLabel,
       ammoLow,
+      slowed: this.playerController.getSlowMultiplier() < 0.99,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),
       timedChestCountdownSeconds: this.timedChestTimer?.getRemainingSeconds() ?? 0,
@@ -912,8 +1166,11 @@ export class GameScene {
     this.villagerSpawnIndex = 0;
     this.gold = 0;
     this.stagesCleared = 0;
+    this.victoryShown = false;
     this.godMode = false;
+    this.elapsedSeconds = 0;
     this.deathOverlay?.hide();
+    this.victoryOverlay?.hide();
     this.hud?.clearBanner();
     this.hitParticles?.clear();
     this.punchArc?.clear();
@@ -921,6 +1178,7 @@ export class GameScene {
     this.damageNumbers?.clear();
     this.pickupManager?.clear();
     this.projectileManager?.clear();
+    this.hazardManager?.clear();
     this.chestManager?.clear();
     this.clearBoss();
     this.clearVillagers();
@@ -1746,8 +2004,17 @@ export class GameScene {
     const weaponSlotPending = this.input.consumeWeaponSlotRequest();
     const restartPending = this.input.consumeRestartRequest();
 
-    if (restartPending && !this.playerController.isAlive()) {
+    if (restartPending && (!this.playerController.isAlive() || this.victoryShown)) {
       this.restart();
+    }
+
+    if (this.victoryShown) {
+      this.syncTelemetry();
+      this.effects.render();
+      this.rafId = requestAnimationFrame((nextTimestamp: number) => {
+        this.renderFrame(nextTimestamp);
+      });
+      return;
     }
 
     const itemMods = this.itemInventory.getModifiers(this.gameData.items);
@@ -1797,13 +2064,17 @@ export class GameScene {
             this.hud?.showBanner(`Weapon Unlocked: ${unlocked.weaponName}!`, 'weapon');
           }
         }
-        const skipped = this.xpTracker.commitStageClear(
-          (nextStage) => this.getStageRequiredXp(nextStage),
-          true,
-        );
-        this.stagesCleared += 1;
-        this.startStage(skipped.stage);
-        this.hud?.showBanner(`Skipped to Stage ${skipped.stage}`, 'debug');
+        if (curStage >= this.gameData.stages.totalStages) {
+          this.triggerVictory();
+        } else {
+          const skipped = this.xpTracker.commitStageClear(
+            (nextStage) => this.getStageRequiredXp(nextStage),
+            true,
+          );
+          this.stagesCleared += 1;
+          this.startStage(skipped.stage);
+          this.hud?.showBanner(`Skipped to Stage ${skipped.stage}`, 'debug');
+        }
       }
       if (interactPending) {
         this.tryOpenNearestChest();
@@ -1846,7 +2117,9 @@ export class GameScene {
       if (hit.died) {
         this.villagersKilled += 1;
         this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
-        this.waveManager?.notifyEnemyKilled(v.wave);
+        if (!v.isMinion) {
+          this.waveManager?.notifyEnemyKilled(v.wave);
+        }
         const curW = this.getActiveWeaponEntry();
         const drops = rollEnemyDrops({
           tier: v.controller.getTier(),
@@ -2148,13 +2421,31 @@ export class GameScene {
           continue;
         }
         if (strike && this.playerController.isAlive()) {
-          if (strike.projectile && this.projectileManager) {
+          if (strike.spawnTrap && this.hazardManager) {
+            this.hazardManager.spawnSlowTrap(
+              strike.spawnTrap.position,
+              strike.spawnTrap.radius,
+              strike.spawnTrap.damage,
+              strike.spawnTrap.slowMultiplier,
+              strike.spawnTrap.slowDuration,
+            );
+          } else if (strike.spawnBomb && this.hazardManager) {
+            this.hazardManager.spawnBombTelegraph(
+              strike.spawnBomb.position,
+              strike.spawnBomb.radius,
+              strike.spawnBomb.fuseSeconds,
+              strike.spawnBomb.damage,
+            );
+          } else if (strike.projectile && this.projectileManager) {
             this.projectileManager.spawnEnemyRock({
               origin: strike.projectile.origin,
               velocity: strike.projectile.velocity,
               gravity: strike.projectile.gravity,
               damage: strike.damage,
               knockback: Math.hypot(strike.knockbackX, strike.knockbackZ),
+              colorHex: strike.projectile.colorHex,
+              chillSlowMultiplier: strike.projectile.chillSlowMultiplier,
+              chillDurationSeconds: strike.projectile.chillDurationSeconds,
             });
           } else {
             applyPlayerHit(strike.damage, strike.knockbackX, strike.knockbackZ, pPos);
@@ -2207,11 +2498,28 @@ export class GameScene {
           applyBossDamage(bHit.damage, bHit.knockbackX, bHit.knockbackZ);
         }
         for (const pHit of projRes.playerHits) {
+          if (pHit.chillSlowMultiplier && pHit.chillDurationSeconds) {
+            this.playerController.applySlow(pHit.chillSlowMultiplier, pHit.chillDurationSeconds);
+          }
           applyPlayerHit(pHit.damage, pHit.knockbackX, pHit.knockbackZ, pPos);
         }
       }
 
-      // Boss update (Iron Golem slam shockwave / Butcher charge & cleaver spin)
+      // Ground hazards (Hunter slow traps, Frost zones, Avalanche bomb blasts)
+      if (this.hazardManager) {
+        const hRes = this.hazardManager.update(fixedDt, pPos, pAlive);
+        for (const det of hRes.detonations) {
+          this.hitParticles?.burst(det.position, 0xff924a, 14);
+        }
+        for (const ev of hRes.playerDamageEvents) {
+          if (ev.slowMultiplier && ev.slowDuration) {
+            this.playerController.applySlow(ev.slowMultiplier, ev.slowDuration);
+          }
+          applyPlayerHit(ev.damage, ev.knockbackX, ev.knockbackZ, pPos);
+        }
+      }
+
+      // Boss update (all 7 bosses: Iron Golem, Butcher, Harvest Golem, Bandit Chief, Yeti, Frost Golem, Warlord)
       if (this.activeBoss) {
         if (this.activeBoss.kind === 'iron_golem') {
           const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
@@ -2228,10 +2536,67 @@ export class GameScene {
               applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
             }
           }
-        } else {
+        } else if (this.activeBoss.kind === 'butcher') {
           const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
           if (bossEvent && bossEvent.hitPlayer) {
             applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
+          }
+        } else {
+          const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+          if (bossEvent) {
+            if (bossEvent.phaseChanged) {
+              this.hud?.showBanner(
+                `${this.activeBoss.name} Enters Phase ${bossEvent.phaseChanged}!`,
+                'boss',
+              );
+            }
+            if (bossEvent.type === 'slam' || bossEvent.type === 'freeze') {
+              this.activeBoss.visual.triggerShockwave();
+              this.hitParticles?.burst(
+                { x: bossEvent.origin.x, y: 0.4, z: bossEvent.origin.z },
+                bossEvent.type === 'freeze' ? 0x80d8ff : 0xff9c4a,
+                14,
+              );
+            }
+            if (bossEvent.freezeZone && this.hazardManager) {
+              this.hazardManager.spawnFrostZone(
+                bossEvent.freezeZone.position,
+                bossEvent.freezeZone.radius,
+                bossEvent.freezeZone.durationSeconds,
+                8,
+                0.58,
+              );
+            }
+            if (bossEvent.summon) {
+              for (let s = 0; s < bossEvent.summon.count; s += 1) {
+                const ang = (s / bossEvent.summon.count) * Math.PI * 2;
+                this.spawnEnemy(
+                  bossEvent.origin.x + Math.cos(ang) * 3.2,
+                  bossEvent.origin.z + Math.sin(ang) * 3.2,
+                  2,
+                  bossEvent.summon.archetypeId,
+                  'basic',
+                  true,
+                );
+              }
+            }
+            if (bossEvent.projectiles && this.projectileManager) {
+              for (const pr of bossEvent.projectiles) {
+                this.projectileManager.spawnEnemyRock({
+                  origin: pr.origin,
+                  velocity: pr.velocity,
+                  gravity: pr.gravity,
+                  damage: bossEvent.damage,
+                  knockback: 4.5,
+                  colorHex: pr.colorHex,
+                  chillSlowMultiplier: pr.chillSlowMultiplier,
+                  chillDurationSeconds: pr.chillDurationSeconds,
+                });
+              }
+            }
+            if (bossEvent.hitPlayer) {
+              applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
+            }
           }
         }
         if (
@@ -2374,10 +2739,13 @@ export class GameScene {
     if (this.activeBoss) {
       if (this.activeBoss.kind === 'iron_golem') {
         this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
+      } else if (this.activeBoss.kind === 'butcher') {
+        this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
       } else {
         this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
       }
     }
+    this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, playerPos, this.reducedMotion);
     this.chestManager?.update(deltaSeconds);
 
     this.hitParticles?.update(deltaSeconds);
@@ -2480,9 +2848,11 @@ export class GameScene {
     );
     this.container.dataset.itemsCollected = String(this.itemInventory.getTotalItemsCollected());
     this.container.dataset.activeWeapon = this.weaponProgression.getActiveWeaponId();
+    this.container.dataset.mapId = this.currentMapId;
     this.container.dataset.bossAlive = String(this.activeBoss?.controller.isAlive() ?? false);
     this.container.dataset.godMode = String(this.godMode);
     this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
+    this.container.dataset.victoryScreen = String(this.victoryOverlay?.isVisible() ?? false);
     this.container.dataset.restartCount = String(this.restartCount);
   }
 

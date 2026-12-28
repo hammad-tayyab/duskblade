@@ -60,13 +60,15 @@ function wrapAngleDelta(delta: number): number {
 export class PlayerController {
   private readonly physics: PhysicsWorld;
   private readonly rules: PlayerRules;
-  private readonly arenaBounds: ArenaBounds;
+  private arenaBounds: ArenaBounds;
   private readonly body: RAPIER.RigidBody;
   private readonly collider: RAPIER.Collider;
   private readonly controller: RAPIER.KinematicCharacterController;
   private readonly centerY: number;
-  private readonly maxBoundX: number;
-  private readonly maxBoundZ: number;
+  private maxBoundX: number;
+  private maxBoundZ: number;
+  private slowMultiplier = 1;
+  private slowRemaining = 0;
 
   private posX: number;
   private posY = 0;
@@ -127,6 +129,12 @@ export class PlayerController {
     this.hitFlashRemaining = Math.max(0, this.hitFlashRemaining - fixedDt);
     this.attackCooldownRemaining = Math.max(0, this.attackCooldownRemaining - fixedDt);
     this.attackAnimRemaining = Math.max(0, this.attackAnimRemaining - fixedDt);
+    if (this.slowRemaining > 0) {
+      this.slowRemaining = Math.max(0, this.slowRemaining - fixedDt);
+      if (this.slowRemaining <= 0) {
+        this.slowMultiplier = 1;
+      }
+    }
 
     const kbDecay = Math.exp(-KNOCKBACK_DAMPING * fixedDt);
     this.knockbackVx *= kbDecay;
@@ -196,7 +204,8 @@ export class PlayerController {
     }
 
     const isDashingNow = this.dashTimeRemaining > 0;
-    const effectiveMoveSpeed = this.rules.moveSpeed * (input.speedMultiplier ?? 1);
+    const effectiveMoveSpeed =
+      this.rules.moveSpeed * (input.speedMultiplier ?? 1) * this.slowMultiplier;
     const baseDx = isDashingNow
       ? this.dashDirX * this.rules.dashSpeed * fixedDt
       : moveX * effectiveMoveSpeed * fixedDt;
@@ -406,6 +415,24 @@ export class PlayerController {
     return healHealth(this.health, amount);
   }
 
+  public setArenaBounds(bounds: ArenaBounds): void {
+    this.arenaBounds = bounds;
+    this.maxBoundX = bounds.halfWidth - this.rules.colliderRadius;
+    this.maxBoundZ = bounds.halfDepth - this.rules.colliderRadius;
+  }
+
+  public applySlow(multiplier: number, durationSeconds: number): void {
+    const safeMult = clamp(multiplier, 0.25, 1.0);
+    if (safeMult <= this.slowMultiplier || this.slowRemaining <= 0) {
+      this.slowMultiplier = safeMult;
+    }
+    this.slowRemaining = Math.max(this.slowRemaining, Math.max(0, durationSeconds));
+  }
+
+  public getSlowMultiplier(): number {
+    return this.slowMultiplier;
+  }
+
   public reset(spawn: { x: number; z: number } = { x: 0, z: 0 }): void {
     const spawnX = clamp(spawn.x, -this.maxBoundX, this.maxBoundX);
     const spawnZ = clamp(spawn.z, -this.maxBoundZ, this.maxBoundZ);
@@ -430,6 +457,8 @@ export class PlayerController {
     this.attackCooldownRemaining = 0;
     this.attackAnimRemaining = 0;
     this.punchHand = 'right';
+    this.slowMultiplier = 1;
+    this.slowRemaining = 0;
     this.body.setTranslation({ x: spawnX, y: this.centerY + CHARACTER_OFFSET, z: spawnZ }, true);
     this.body.setNextKinematicTranslation({
       x: spawnX,

@@ -73,8 +73,8 @@
       "stageStart": 13,
       "stageEnd": 24,
       "arenaBounds": {
-        "halfWidth": 26,
-        "halfDepth": 26
+        "halfWidth": 48,
+        "halfDepth": 48
       }
     },
     {
@@ -83,8 +83,8 @@
       "stageStart": 25,
       "stageEnd": 35,
       "arenaBounds": {
-        "halfWidth": 24,
-        "halfDepth": 24
+        "halfWidth": 46,
+        "halfDepth": 46
       }
     }
   ]

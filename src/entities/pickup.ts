@@ -49,9 +49,8 @@ export class PickupManager {
   public readonly group = new THREE.Group();
 
   private readonly rules: PickupRules;
-  private readonly arenaBounds: ArenaBounds;
-  private readonly maxBoundX: number;
-  private readonly maxBoundZ: number;
+  private maxBoundX: number;
+  private maxBoundZ: number;
 
   private readonly goldGeo: THREE.BufferGeometry;
   private readonly xpGeo: THREE.BufferGeometry;
@@ -70,9 +69,8 @@ export class PickupManager {
   public constructor(rules: PickupRules, arenaBounds: ArenaBounds) {
     this.group.name = 'pickups-group';
     this.rules = rules;
-    this.arenaBounds = arenaBounds;
-    this.maxBoundX = Math.max(1, this.arenaBounds.halfWidth - 0.8);
-    this.maxBoundZ = Math.max(1, this.arenaBounds.halfDepth - 0.8);
+    this.maxBoundX = Math.max(1, arenaBounds.halfWidth - 0.8);
+    this.maxBoundZ = Math.max(1, arenaBounds.halfDepth - 0.8);
 
     this.goldGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8);
     this.goldGeo.rotateZ(Math.PI / 2);
@@ -269,6 +267,11 @@ export class PickupManager {
 
   public getActiveCount(): number {
     return this.pickups.length;
+  }
+
+  public setArenaBounds(bounds: ArenaBounds): void {
+    this.maxBoundX = Math.max(1, bounds.halfWidth - 0.8);
+    this.maxBoundZ = Math.max(1, bounds.halfDepth - 0.8);
   }
 
   public clear(): void {

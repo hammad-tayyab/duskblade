@@ -12,12 +12,26 @@ import {
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 
-export type UrbanEnemyArchetypeId =
+export type EnemyArchetypeId =
   | 'villager'
   | 'stray_dog'
   | 'thrower'
   | 'weaponized_villager'
-  | 'watchman';
+  | 'watchman'
+  | 'farmhand'
+  | 'wild_boar'
+  | 'poacher'
+  | 'hunter'
+  | 'scarecrow'
+  | 'mountaineer'
+  | 'snow_wolf'
+  | 'ice_scout'
+  | 'frost_knight'
+  | 'avalanche_bomber'
+  | 'crow'
+  | 'bandit_rider';
+
+export type UrbanEnemyArchetypeId = EnemyArchetypeId;
 
 export interface VillagerStats {
   maxHp: number;
@@ -34,6 +48,19 @@ export interface VillagerStats {
   projectileGravity?: number;
   frontBlockArcDeg?: number;
   frontBlockDamageMultiplier?: number;
+  chargeSpeed?: number;
+  chargeWindupSeconds?: number;
+  chargeDurationSeconds?: number;
+  chargeCooldownSeconds?: number;
+  trapCooldownSeconds?: number;
+  trapRadius?: number;
+  trapSlowMultiplier?: number;
+  trapSlowDurationSeconds?: number;
+  ambushTriggerRadius?: number;
+  chillSlowMultiplier?: number;
+  chillDurationSeconds?: number;
+  bombRadius?: number;
+  bombFuseSeconds?: number;
 }
 
 export type VillagerAiState = 'chase' | 'windup' | 'recover' | 'dead';
@@ -46,6 +73,22 @@ export interface VillagerStrikeEvent {
     origin: Vec3;
     velocity: Vec3;
     gravity: number;
+    colorHex?: number;
+    chillSlowMultiplier?: number;
+    chillDurationSeconds?: number;
+  };
+  spawnTrap?: {
+    position: Vec3;
+    radius: number;
+    damage: number;
+    slowMultiplier: number;
+    slowDuration: number;
+  };
+  spawnBomb?: {
+    position: Vec3;
+    radius: number;
+    fuseSeconds: number;
+    damage: number;
   };
 }
 
@@ -96,6 +139,12 @@ export class VillagerController {
   private moving = false;
   private deathTimer = 0;
   private disposed = false;
+  private trapCooldownRemaining = 3.5;
+  private chargeCooldownRemaining = 2.0;
+  private chargeRemaining = 0;
+  private chargeDirX = 0;
+  private chargeDirZ = 1;
+  private ambushIdle = false;
 
   public constructor(
     physics: PhysicsWorld,
@@ -109,6 +158,7 @@ export class VillagerController {
     this.stats = stats;
     this.archetypeId = archetypeId;
     this.tier = tier;
+    this.ambushIdle = Boolean(stats.ambushTriggerRadius && stats.ambushTriggerRadius > 0);
     this.centerY = stats.colliderHalfHeight + stats.colliderRadius;
     this.maxBoundX = arenaBounds.halfWidth - stats.colliderRadius;
     this.maxBoundZ = arenaBounds.halfDepth - stats.colliderRadius;
@@ -140,6 +190,8 @@ export class VillagerController {
     tickHealthTimers(this.health, fixedDt);
     this.hitFlashRemaining = Math.max(0, this.hitFlashRemaining - fixedDt);
     this.attackCooldownRemaining = Math.max(0, this.attackCooldownRemaining - fixedDt);
+    this.trapCooldownRemaining = Math.max(0, this.trapCooldownRemaining - fixedDt);
+    this.chargeCooldownRemaining = Math.max(0, this.chargeCooldownRemaining - fixedDt);
 
     if (!this.health.alive) {
       this.deathTimer += fixedDt;
@@ -161,17 +213,57 @@ export class VillagerController {
     const dirX = distToPlayer > 1e-4 ? dxToPlayer / distToPlayer : 0;
     const dirZ = distToPlayer > 1e-4 ? dzToPlayer / distToPlayer : -1;
 
+    // Scarecrow plays dead until player approaches within ambushTriggerRadius or hits it
+    if (this.ambushIdle) {
+      if (playerAlive && distToPlayer <= (this.stats.ambushTriggerRadius ?? 9.5)) {
+        this.ambushIdle = false;
+      } else {
+        this.moving = false;
+        return null;
+      }
+    }
+
     let moveX = 0;
     let moveZ = 0;
+    let effectiveSpeed = this.stats.moveSpeed;
     let strikeEvent: VillagerStrikeEvent | null = null;
 
-    if (this.state === 'windup') {
+    if (this.chargeRemaining > 0) {
+      this.chargeRemaining -= fixedDt;
+      moveX = this.chargeDirX;
+      moveZ = this.chargeDirZ;
+      effectiveSpeed = this.stats.chargeSpeed ?? this.stats.moveSpeed * 2.5;
+      this.moving = true;
+      if (playerAlive && distToPlayer <= this.stats.attackRange + 0.45) {
+        this.chargeRemaining = 0;
+        const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback * 1.2);
+        strikeEvent = {
+          damage: this.stats.damage,
+          knockbackX: kb.x,
+          knockbackZ: kb.z,
+        };
+      }
+    } else if (this.state === 'windup') {
       this.windupRemaining -= fixedDt;
       this.moving = false;
       if (this.windupRemaining <= 0) {
         this.state = 'recover';
         this.attackCooldownRemaining = this.stats.attackCooldownSeconds;
-        if (this.stats.projectileSpeed && this.stats.projectileGravity) {
+        if (this.stats.bombRadius && this.stats.bombFuseSeconds) {
+          if (playerAlive && distToPlayer <= this.stats.attackRange + 3.0) {
+            strikeEvent = {
+              damage: this.stats.damage,
+              knockbackX: 0,
+              knockbackZ: 0,
+              spawnBomb: {
+                position: { x: playerPos.x, y: 0, z: playerPos.z },
+                radius: this.stats.bombRadius,
+                fuseSeconds: this.stats.bombFuseSeconds,
+                damage: this.stats.damage,
+              },
+            };
+          }
+        } else if (this.stats.projectileSpeed && this.stats.projectileGravity) {
           if (playerAlive && distToPlayer <= this.stats.attackRange + 3.0) {
             const origin: Vec3 = { x: this.posX, y: 1.35, z: this.posZ };
             const targetY = playerPos.y + 0.9;
@@ -179,7 +271,9 @@ export class VillagerController {
             const flightTime = Math.max(0.25, Math.min(1.6, horizDist / this.stats.projectileSpeed));
             const vx = dxToPlayer / flightTime;
             const vz = dzToPlayer / flightTime;
-            const vy = (targetY - origin.y + 0.5 * this.stats.projectileGravity * flightTime * flightTime) / flightTime;
+            const vy =
+              (targetY - origin.y + 0.5 * this.stats.projectileGravity * flightTime * flightTime) /
+              flightTime;
             const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback);
             strikeEvent = {
               damage: this.stats.damage,
@@ -189,6 +283,9 @@ export class VillagerController {
                 origin,
                 velocity: { x: vx, y: vy, z: vz },
                 gravity: this.stats.projectileGravity,
+                colorHex: this.archetypeId === 'ice_scout' ? 0x80d8ff : undefined,
+                chillSlowMultiplier: this.stats.chillSlowMultiplier,
+                chillDurationSeconds: this.stats.chillDurationSeconds,
               },
             };
           }
@@ -207,47 +304,88 @@ export class VillagerController {
         this.state = 'chase';
       }
     } else if (playerAlive) {
-      const isRanged = Boolean(this.stats.projectileSpeed && this.stats.projectileGravity);
-      const preferredRange = this.stats.preferredRange ?? this.stats.attackRange * 0.8;
-      if (distToPlayer <= this.stats.attackRange && this.attackCooldownRemaining <= 0) {
-        this.state = 'windup';
-        this.windupRemaining = this.stats.attackWindupSeconds;
-        this.moving = false;
-      } else if (isRanged && distToPlayer < preferredRange * 0.65) {
-        // Thrower backs up slightly to keep midrange spacing
-        moveX = -dirX;
-        moveZ = -dirZ;
-        this.moving = true;
-      } else if (distToPlayer > (isRanged ? preferredRange : this.stats.attackRange * 0.8)) {
-        let sepX = 0;
-        let sepZ = 0;
-        for (const n of neighbors) {
-          const nx = this.posX - n.x;
-          const nz = this.posZ - n.z;
-          const nd = Math.hypot(nx, nz);
-          if (nd > 1e-3 && nd < SEPARATION_RADIUS) {
-            const weight = (SEPARATION_RADIUS - nd) / SEPARATION_RADIUS;
-            sepX += (nx / nd) * weight;
-            sepZ += (nz / nd) * weight;
-          }
-        }
-        const rawX = dirX + sepX * SEPARATION_WEIGHT;
-        const rawZ = dirZ + sepZ * SEPARATION_WEIGHT;
-        const rawLen = Math.hypot(rawX, rawZ);
-        if (rawLen > 1e-4) {
-          moveX = rawX / rawLen;
-          moveZ = rawZ / rawLen;
-        }
+      // Hunter lays slow traps periodically while skirmishing
+      if (
+        this.stats.trapCooldownSeconds &&
+        this.stats.trapRadius &&
+        this.trapCooldownRemaining <= 0 &&
+        distToPlayer <= 15
+      ) {
+        this.trapCooldownRemaining = this.stats.trapCooldownSeconds;
+        strikeEvent = {
+          damage: Math.round(this.stats.damage * 0.65),
+          knockbackX: 0,
+          knockbackZ: 0,
+          spawnTrap: {
+            position: { x: this.posX, y: 0, z: this.posZ },
+            radius: this.stats.trapRadius,
+            damage: Math.round(this.stats.damage * 0.65),
+            slowMultiplier: this.stats.trapSlowMultiplier ?? 0.55,
+            slowDuration: this.stats.trapSlowDurationSeconds ?? 2.5,
+          },
+        };
+      }
+      // Wild boar straight charge
+      if (
+        this.stats.chargeSpeed &&
+        this.stats.chargeDurationSeconds &&
+        this.chargeCooldownRemaining <= 0 &&
+        distToPlayer >= 4.0 &&
+        distToPlayer <= 13.0
+      ) {
+        this.chargeCooldownRemaining = this.stats.chargeCooldownSeconds ?? 4.5;
+        this.chargeRemaining = this.stats.chargeDurationSeconds;
+        this.chargeDirX = dirX;
+        this.chargeDirZ = dirZ;
+        moveX = dirX;
+        moveZ = dirZ;
+        effectiveSpeed = this.stats.chargeSpeed;
         this.moving = true;
       } else {
-        this.moving = false;
+        const isRanged = Boolean(
+          (this.stats.projectileSpeed && this.stats.projectileGravity) ||
+            (this.stats.bombRadius && this.stats.bombFuseSeconds),
+        );
+        const preferredRange = this.stats.preferredRange ?? this.stats.attackRange * 0.8;
+        if (distToPlayer <= this.stats.attackRange && this.attackCooldownRemaining <= 0) {
+          this.state = 'windup';
+          this.windupRemaining = this.stats.attackWindupSeconds;
+          this.moving = false;
+        } else if (isRanged && distToPlayer < preferredRange * 0.65) {
+          moveX = -dirX;
+          moveZ = -dirZ;
+          this.moving = true;
+        } else if (distToPlayer > (isRanged ? preferredRange : this.stats.attackRange * 0.8)) {
+          let sepX = 0;
+          let sepZ = 0;
+          for (const n of neighbors) {
+            const nx = this.posX - n.x;
+            const nz = this.posZ - n.z;
+            const nd = Math.hypot(nx, nz);
+            if (nd > 1e-3 && nd < SEPARATION_RADIUS) {
+              const weight = (SEPARATION_RADIUS - nd) / SEPARATION_RADIUS;
+              sepX += (nx / nd) * weight;
+              sepZ += (nz / nd) * weight;
+            }
+          }
+          const rawX = dirX + sepX * SEPARATION_WEIGHT;
+          const rawZ = dirZ + sepZ * SEPARATION_WEIGHT;
+          const rawLen = Math.hypot(rawX, rawZ);
+          if (rawLen > 1e-4) {
+            moveX = rawX / rawLen;
+            moveZ = rawZ / rawLen;
+          }
+          this.moving = true;
+        } else {
+          this.moving = false;
+        }
       }
     } else {
       this.moving = false;
     }
 
-    const desiredDx = moveX * this.stats.moveSpeed * fixedDt + this.knockbackVx * fixedDt;
-    const desiredDz = moveZ * this.stats.moveSpeed * fixedDt + this.knockbackVz * fixedDt;
+    const desiredDx = moveX * effectiveSpeed * fixedDt + this.knockbackVx * fixedDt;
+    const desiredDz = moveZ * effectiveSpeed * fixedDt + this.knockbackVz * fixedDt;
 
     if (this.controller && this.collider && this.body) {
       this.controller.computeColliderMovement(this.collider, {
@@ -283,6 +421,7 @@ export class VillagerController {
   ): DamageResult {
     const result = applyDamage(this.health, amount);
     if (result.applied > 0) {
+      this.ambushIdle = false;
       this.hitFlashRemaining = hitFlashSeconds;
       this.knockbackVx = knockbackX;
       this.knockbackVz = knockbackZ;
@@ -330,6 +469,10 @@ export class VillagerController {
 
   public getTier(): Extract<EnemyTier, 'basic' | 'elite'> {
     return this.tier;
+  }
+
+  public isAmbushIdle(): boolean {
+    return this.ambushIdle;
   }
 
   public getPosition(): Vec3 {
@@ -582,54 +725,78 @@ export class VillagerVisual {
     this.root.name = `enemy-${archetypeId}`;
     this.root.add(this.bodyGroup);
 
-    const isElite = archetypeId === 'weaponized_villager' || archetypeId === 'watchman';
+    const isElite =
+      archetypeId === 'weaponized_villager' ||
+      archetypeId === 'watchman' ||
+      archetypeId === 'hunter' ||
+      archetypeId === 'scarecrow' ||
+      archetypeId === 'frost_knight' ||
+      archetypeId === 'avalanche_bomber';
     this.baseScale =
-      archetypeId === 'watchman' ? 1.15 : archetypeId === 'weaponized_villager' ? 1.12 : 1.0;
+      archetypeId === 'watchman' || archetypeId === 'frost_knight' || archetypeId === 'mountaineer'
+        ? 1.15
+        : isElite
+          ? 1.12
+          : archetypeId === 'crow'
+            ? 0.85
+            : 1.0;
+
+    const colorByArchetype: Partial<Record<EnemyArchetypeId, number>> = {
+      watchman: 0x33475c,
+      weaponized_villager: 0x8f342c,
+      stray_dog: 0x705239,
+      thrower: 0x5c694a,
+      farmhand: 0x8c6d42,
+      wild_boar: 0x523929,
+      poacher: 0x455c3c,
+      hunter: 0x6b472b,
+      scarecrow: 0xc29e4a,
+      mountaineer: 0x4d3c34,
+      snow_wolf: 0xdce6f0,
+      ice_scout: 0x4d82a8,
+      frost_knight: 0x5b95bf,
+      avalanche_bomber: 0x7a424a,
+      crow: 0x26242a,
+      bandit_rider: 0x782f2c,
+    };
 
     this.tunicMaterial = new THREE.MeshStandardMaterial({
-      color:
-        archetypeId === 'watchman'
-          ? 0x33475c
-          : archetypeId === 'weaponized_villager'
-            ? 0x8f342c
-            : archetypeId === 'stray_dog'
-              ? 0x705239
-              : archetypeId === 'thrower'
-                ? 0x5c694a
-                : tunicHex,
-      roughness: archetypeId === 'watchman' ? 0.58 : 0.84,
-      metalness: archetypeId === 'watchman' ? 0.35 : 0.04,
+      color: colorByArchetype[archetypeId] ?? tunicHex,
+      roughness: archetypeId === 'watchman' || archetypeId === 'frost_knight' ? 0.45 : 0.84,
+      metalness: archetypeId === 'watchman' || archetypeId === 'frost_knight' ? 0.4 : 0.04,
       emissive: 0x000000,
       emissiveIntensity: 0,
       flatShading: true,
     });
 
-    if (archetypeId === 'stray_dog') {
+    if (archetypeId === 'stray_dog' || archetypeId === 'wild_boar' || archetypeId === 'snow_wolf') {
+      const quadScale = archetypeId === 'wild_boar' ? 1.25 : 1.0;
       const body = new THREE.Mesh(shared.dogBodyGeo, this.tunicMaterial);
-      body.position.set(0, 0.44, 0);
+      body.position.set(0, 0.44 * quadScale, 0);
+      body.scale.setScalar(quadScale);
       body.castShadow = true;
       const head = new THREE.Mesh(shared.dogHeadGeo, this.tunicMaterial);
-      head.position.set(0, 0.62, 0.42);
+      head.position.set(0, 0.62 * quadScale, 0.42 * quadScale);
       head.castShadow = true;
       const snout = new THREE.Mesh(shared.dogSnoutGeo, shared.pantsMat);
-      snout.position.set(0, 0.56, 0.64);
+      snout.position.set(0, 0.56 * quadScale, 0.64 * quadScale);
       const tail = new THREE.Mesh(shared.dogTailGeo, this.tunicMaterial);
-      tail.position.set(0, 0.54, -0.46);
+      tail.position.set(0, 0.54 * quadScale, -0.46 * quadScale);
       tail.rotation.x = 0.4;
 
-      this.leftLegPivot.position.set(-0.14, 0.32, 0.24);
+      this.leftLegPivot.position.set(-0.14 * quadScale, 0.32 * quadScale, 0.24 * quadScale);
       const fl = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
       fl.position.y = -0.17;
       this.leftLegPivot.add(fl);
-      this.rightLegPivot.position.set(0.14, 0.32, 0.24);
+      this.rightLegPivot.position.set(0.14 * quadScale, 0.32 * quadScale, 0.24 * quadScale);
       const fr = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
       fr.position.y = -0.17;
       this.rightLegPivot.add(fr);
-      this.leftArmPivot.position.set(-0.14, 0.32, -0.24);
+      this.leftArmPivot.position.set(-0.14 * quadScale, 0.32 * quadScale, -0.24 * quadScale);
       const bl = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
       bl.position.y = -0.17;
       this.leftArmPivot.add(bl);
-      this.rightArmPivot.position.set(0.14, 0.32, -0.24);
+      this.rightArmPivot.position.set(0.14 * quadScale, 0.32 * quadScale, -0.24 * quadScale);
       const br = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
       br.position.y = -0.17;
       this.rightArmPivot.add(br);
@@ -644,7 +811,29 @@ export class VillagerVisual {
         this.leftArmPivot,
         this.rightArmPivot,
       );
-      this.hpBarGroup.position.set(0, 1.25, 0);
+      this.hpBarGroup.position.set(0, 1.35 * quadScale, 0);
+      this.hpBarGroup.visible = false;
+      const hpBg = new THREE.Mesh(shared.hpBgGeo, shared.hpBgMat);
+      this.hpFillMesh = new THREE.Mesh(shared.hpFillGeo, shared.hpFillMat);
+      this.hpFillMesh.position.z = 0.005;
+      this.hpBarGroup.add(hpBg, this.hpFillMesh);
+      this.root.add(this.hpBarGroup);
+      return;
+    }
+
+    if (archetypeId === 'crow') {
+      const body = new THREE.Mesh(shared.dogHeadGeo, this.tunicMaterial);
+      body.position.set(0, 1.6, 0);
+      const wingL = new THREE.Mesh(shared.shieldGeo, this.tunicMaterial);
+      wingL.scale.set(0.95, 0.14, 0.55);
+      wingL.position.set(-0.45, 1.65, 0);
+      const wingR = new THREE.Mesh(shared.shieldGeo, this.tunicMaterial);
+      wingR.scale.set(0.95, 0.14, 0.55);
+      wingR.position.set(0.45, 1.65, 0);
+      this.leftArmPivot.add(wingL);
+      this.rightArmPivot.add(wingR);
+      this.bodyGroup.add(body, this.leftArmPivot, this.rightArmPivot);
+      this.hpBarGroup.position.set(0, 2.2, 0);
       this.hpBarGroup.visible = false;
       const hpBg = new THREE.Mesh(shared.hpBgGeo, shared.hpBgMat);
       this.hpFillMesh = new THREE.Mesh(shared.hpFillGeo, shared.hpFillMat);
@@ -704,16 +893,32 @@ export class VillagerVisual {
       weaponMesh.position.set(0, -0.38, 0.42);
       weaponMesh.castShadow = true;
       this.rightArmPivot.add(weaponMesh);
-    } else if (archetypeId === 'watchman') {
+    } else if (archetypeId === 'watchman' || archetypeId === 'frost_knight') {
       const shield = new THREE.Mesh(shared.shieldGeo, shared.shieldMat);
       shield.position.set(0.24, -0.18, 0.36);
       shield.castShadow = true;
       this.leftArmPivot.add(shield);
-    } else if (archetypeId === 'thrower') {
+    } else if (
+      archetypeId === 'thrower' ||
+      archetypeId === 'avalanche_bomber'
+    ) {
       const heldRock = new THREE.Mesh(shared.rockGeo, shared.rockMat);
       heldRock.position.set(0, -0.4, 0.16);
       heldRock.castShadow = true;
       this.rightArmPivot.add(heldRock);
+    } else if (
+      archetypeId === 'farmhand' ||
+      archetypeId === 'scarecrow' ||
+      archetypeId === 'mountaineer' ||
+      archetypeId === 'bandit_rider'
+    ) {
+      const weaponMesh = new THREE.Mesh(
+        archetypeId === 'mountaineer' ? shared.bladeGeo : shared.stickGeo,
+        archetypeId === 'mountaineer' ? shared.metalMat : shared.woodMat,
+      );
+      weaponMesh.position.set(0, -0.38, 0.48);
+      weaponMesh.castShadow = true;
+      this.rightArmPivot.add(weaponMesh);
     }
 
     this.bodyGroup.scale.setScalar(this.baseScale);

@@ -21,6 +21,9 @@ export interface EnemyRockSpawnOptions {
   gravity: number;
   damage: number;
   knockback: number;
+  colorHex?: number;
+  chillSlowMultiplier?: number;
+  chillDurationSeconds?: number;
 }
 
 export interface ProjectileEnemyTarget {
@@ -45,6 +48,8 @@ export interface ProjectilePlayerHitEvent {
   knockbackX: number;
   knockbackZ: number;
   position: Vec3;
+  chillSlowMultiplier?: number;
+  chillDurationSeconds?: number;
 }
 
 export interface ProjectileExplosionEvent {
@@ -80,6 +85,8 @@ interface ActiveProjectile {
   originX: number;
   originZ: number;
   age: number;
+  chillSlowMultiplier?: number;
+  chillDurationSeconds?: number;
 }
 
 interface BlastRingFx {
@@ -189,7 +196,10 @@ export class ProjectileManager {
     if (this.disposed) {
       return;
     }
-    const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
+    const mat = opts.colorHex
+      ? new THREE.MeshStandardMaterial({ color: opts.colorHex, roughness: 0.45, flatShading: true })
+      : this.rockMat;
+    const mesh = new THREE.Mesh(this.rockGeo, mat);
     mesh.castShadow = true;
     mesh.position.set(opts.origin.x, opts.origin.y, opts.origin.z);
     this.group.add(mesh);
@@ -215,6 +225,8 @@ export class ProjectileManager {
       originX: opts.origin.x,
       originZ: opts.origin.z,
       age: 0,
+      chillSlowMultiplier: opts.chillSlowMultiplier,
+      chillDurationSeconds: opts.chillDurationSeconds,
     });
   }
 
@@ -385,6 +397,8 @@ export class ProjectileManager {
             knockbackX: nx * p.knockback,
             knockbackZ: nz * p.knockback,
             position: { x: p.x, y: p.y, z: p.z },
+            chillSlowMultiplier: p.chillSlowMultiplier,
+            chillDurationSeconds: p.chillDurationSeconds,
           });
           expired = true;
         }

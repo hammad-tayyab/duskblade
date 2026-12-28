@@ -114,7 +114,15 @@ body,
 #app[data-death-screen='true'] .hud-interact-prompt,
 #app[data-death-screen='true'] .hud-items-strip,
 #app[data-death-screen='true'] .hud-vitals-panel,
-#app[data-death-screen='true'] .hud-stage-banner {
+#app[data-death-screen='true'] .hud-stage-banner,
+#app[data-victory-screen='true'] .crosshair,
+#app[data-victory-screen='true'] .lock-hint,
+#app[data-victory-screen='true'] .hud-stage-panel,
+#app[data-victory-screen='true'] .hud-boss-bar,
+#app[data-victory-screen='true'] .hud-interact-prompt,
+#app[data-victory-screen='true'] .hud-items-strip,
+#app[data-victory-screen='true'] .hud-vitals-panel,
+#app[data-victory-screen='true'] .hud-stage-banner {
   opacity: 0;
   pointer-events: none;
 }
@@ -383,6 +391,95 @@ body,
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
+}
+
+.hud-slow-tag {
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(24, 52, 76, 0.88);
+  border: 1px solid rgba(110, 194, 255, 0.55);
+  color: #b5e4ff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* Victory Screen (Stage 35) */
+.victory-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(14, 24, 34, 0.78);
+  backdrop-filter: blur(6px);
+  z-index: 32;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.victory-screen[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.victory-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 36px 46px;
+  border-radius: 14px;
+  background: rgba(20, 26, 36, 0.95);
+  border: 1px solid rgba(248, 205, 92, 0.45);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  text-align: center;
+}
+
+.victory-title {
+  margin: 0;
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #ffd970;
+}
+
+.victory-subtitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #9edcff;
+}
+
+.victory-stat {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(246, 235, 224, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.victory-restart-btn {
+  min-height: 44px;
+  padding: 0 30px;
+  border: none;
+  border-radius: 8px;
+  background: #f2be4b;
+  color: #161820;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.victory-restart-btn:hover {
+  background: #ffd16b;
+  transform: translateY(-1px);
+}
+
+.victory-restart-btn:focus-visible {
+  outline: 3px solid #cbe5ff;
+  outline-offset: 2px;
 }
 
 /* Bottom-left vitals panel (HP bar + gold + active weapon) */
