@@ -1,6 +1,13 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { ArenaBounds, PlayerRules } from '../data';
+import {
+  applyDamage,
+  createHealth,
+  tickHealthTimers,
+  type DamageResult,
+  type HealthState,
+} from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 
 export interface PlayerInputFrame {
@@ -23,6 +30,15 @@ const CHARACTER_OFFSET = 0.02;
 const TURN_SMOOTH_RATE = 18;
 const GROUND_EPSILON = 0.005;
 const GROUND_PROBE_EXTRA = 0.1;
+const KNOCKBACK_DAMPING = 10;
+const ATTACK_ANIM_DURATION = 0.22;
+
+export interface FistsAttackResult {
+  triggered: boolean;
+  hand: 'left' | 'right';
+  dirX: number;
+  dirZ: number;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -65,6 +81,14 @@ export class PlayerController {
   private invulnerabilityRemaining = 0;
   private dashCooldownRemaining = 0;
   private moving = false;
+
+  private health: HealthState;
+  private knockbackVx = 0;
+  private knockbackVz = 0;
+  private hitFlashRemaining = 0;
+  private attackCooldownRemaining = 0;
+  private attackAnimRemaining = 0;
+  private punchHand: 'left' | 'right' = 'right';
   private disposed = false;
 
   public constructor(options: PlayerControllerOptions) {
@@ -89,10 +113,31 @@ export class PlayerController {
     this.body = handle.body;
     this.collider = handle.collider;
     this.controller = this.physics.createCharacterController(CHARACTER_OFFSET);
+    this.health = createHealth(options.rules.maxHp);
   }
 
   public updateFixed(fixedDt: number, input: PlayerInputFrame): void {
     if (this.disposed) {
+      return;
+    }
+
+    tickHealthTimers(this.health, fixedDt);
+    this.hitFlashRemaining = Math.max(0, this.hitFlashRemaining - fixedDt);
+    this.attackCooldownRemaining = Math.max(0, this.attackCooldownRemaining - fixedDt);
+    this.attackAnimRemaining = Math.max(0, this.attackAnimRemaining - fixedDt);
+
+    const kbDecay = Math.exp(-KNOCKBACK_DAMPING * fixedDt);
+    this.knockbackVx *= kbDecay;
+    this.knockbackVz *= kbDecay;
+    if (Math.hypot(this.knockbackVx, this.knockbackVz) < 0.05) {
+      this.knockbackVx = 0;
+      this.knockbackVz = 0;
+    }
+
+    if (!this.health.alive) {
+      this.moving = false;
+      this.dashTimeRemaining = 0;
+      this.invulnerabilityRemaining = 0;
       return;
     }
 
@@ -149,12 +194,14 @@ export class PlayerController {
     }
 
     const isDashingNow = this.dashTimeRemaining > 0;
-    const desiredDx = isDashingNow
+    const baseDx = isDashingNow
       ? this.dashDirX * this.rules.dashSpeed * fixedDt
       : moveX * this.rules.moveSpeed * fixedDt;
-    const desiredDz = isDashingNow
+    const baseDz = isDashingNow
       ? this.dashDirZ * this.rules.dashSpeed * fixedDt
       : moveZ * this.rules.moveSpeed * fixedDt;
+    const desiredDx = baseDx + this.knockbackVx * fixedDt;
+    const desiredDz = baseDz + this.knockbackVz * fixedDt;
 
     if (this.grounded) {
       // Horizontal pass only while grounded so floor normals never steal movement speed
@@ -284,6 +331,100 @@ export class PlayerController {
     return this.collider;
   }
 
+  public tryTriggerFistsAttack(
+    cameraYaw: number,
+    fists: { cooldownSeconds: number },
+  ): FistsAttackResult {
+    const dirX = -Math.sin(cameraYaw);
+    const dirZ = -Math.cos(cameraYaw);
+    if (!this.health.alive || this.attackCooldownRemaining > 0) {
+      return { triggered: false, hand: this.punchHand, dirX, dirZ };
+    }
+    this.punchHand = this.punchHand === 'right' ? 'left' : 'right';
+    this.attackCooldownRemaining = fists.cooldownSeconds;
+    this.attackAnimRemaining = ATTACK_ANIM_DURATION;
+    this.facingYaw = Math.atan2(dirX, dirZ);
+    return { triggered: true, hand: this.punchHand, dirX, dirZ };
+  }
+
+  public takeDamage(
+    amount: number,
+    knockbackX: number,
+    knockbackZ: number,
+    postHitIframesSeconds: number,
+    hitFlashSeconds: number,
+  ): DamageResult {
+    const result = applyDamage(this.health, amount, {
+      invulnerable: this.invulnerabilityRemaining > 0,
+      grantPostHitIframesSeconds: postHitIframesSeconds,
+    });
+    if (result.applied > 0) {
+      this.hitFlashRemaining = hitFlashSeconds;
+      this.knockbackVx = knockbackX;
+      this.knockbackVz = knockbackZ;
+    }
+    return result;
+  }
+
+  public reset(spawn: { x: number; z: number } = { x: 0, z: 0 }): void {
+    const spawnX = clamp(spawn.x, -this.maxBoundX, this.maxBoundX);
+    const spawnZ = clamp(spawn.z, -this.maxBoundZ, this.maxBoundZ);
+    this.posX = spawnX;
+    this.posY = CHARACTER_OFFSET;
+    this.posZ = spawnZ;
+    this.verticalVelocity = 0;
+    this.grounded = true;
+    this.coyoteTimeRemaining = 0;
+    this.jumpBufferRemaining = 0;
+    this.facingYaw = Math.PI;
+    this.dashDirX = 0;
+    this.dashDirZ = -1;
+    this.dashTimeRemaining = 0;
+    this.invulnerabilityRemaining = 0;
+    this.dashCooldownRemaining = 0;
+    this.moving = false;
+    this.health = createHealth(this.rules.maxHp);
+    this.knockbackVx = 0;
+    this.knockbackVz = 0;
+    this.hitFlashRemaining = 0;
+    this.attackCooldownRemaining = 0;
+    this.attackAnimRemaining = 0;
+    this.punchHand = 'right';
+    this.body.setTranslation({ x: spawnX, y: this.centerY + CHARACTER_OFFSET, z: spawnZ }, true);
+    this.body.setNextKinematicTranslation({
+      x: spawnX,
+      y: this.centerY + CHARACTER_OFFSET,
+      z: spawnZ,
+    });
+  }
+
+  public getHp(): number {
+    return this.health.current;
+  }
+
+  public getMaxHp(): number {
+    return this.health.max;
+  }
+
+  public isAlive(): boolean {
+    return this.health.alive;
+  }
+
+  public isHitFlashing(): boolean {
+    return this.hitFlashRemaining > 0;
+  }
+
+  public getAttackAnimProgress(): number {
+    if (this.attackAnimRemaining <= 0) {
+      return 0;
+    }
+    return 1 - this.attackAnimRemaining / ATTACK_ANIM_DURATION;
+  }
+
+  public getPunchHand(): 'left' | 'right' {
+    return this.punchHand;
+  }
+
   public getPosition(): Vec3 {
     return {
       x: this.posX,
@@ -370,6 +511,7 @@ export class PlayerVisual {
 
   private stridePhase = 0;
   private dashLean = 0;
+  private deathFall = 0;
 
   public constructor() {
     this.root = new THREE.Group();
@@ -526,38 +668,77 @@ export class PlayerVisual {
     const isDashing = controller.isDashing();
     const isGrounded = controller.isGrounded();
     const isInvulnerable = controller.isInvulnerable();
+    const isAlive = controller.isAlive();
+    const isHitFlashing = controller.isHitFlashing();
+    const attackProgress = controller.getAttackAnimProgress();
+    const punchHand = controller.getPunchHand();
 
     const swingBlend = 1 - Math.exp(-14 * deltaSeconds);
-    if (isDashing) {
-      this.leftLegPivot.rotation.x += (-0.45 - this.leftLegPivot.rotation.x) * swingBlend;
-      this.rightLegPivot.rotation.x += (0.5 - this.rightLegPivot.rotation.x) * swingBlend;
-      this.leftArmPivot.rotation.x += (0.6 - this.leftArmPivot.rotation.x) * swingBlend;
-      this.rightArmPivot.rotation.x += (0.6 - this.rightArmPivot.rotation.x) * swingBlend;
-    } else if (!isGrounded) {
-      this.leftLegPivot.rotation.x += (0.35 - this.leftLegPivot.rotation.x) * swingBlend;
-      this.rightLegPivot.rotation.x += (-0.3 - this.rightLegPivot.rotation.x) * swingBlend;
-      this.leftArmPivot.rotation.x += (-0.45 - this.leftArmPivot.rotation.x) * swingBlend;
-      this.rightArmPivot.rotation.x += (-0.45 - this.rightArmPivot.rotation.x) * swingBlend;
-    } else if (isMoving) {
-      this.stridePhase += deltaSeconds * 13;
-      const swing = Math.sin(this.stridePhase) * 0.6;
-      this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * swingBlend;
-      this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * swingBlend;
-      this.leftArmPivot.rotation.x += (-swing * 0.85 - this.leftArmPivot.rotation.x) * swingBlend;
-      this.rightArmPivot.rotation.x += (swing * 0.85 - this.rightArmPivot.rotation.x) * swingBlend;
+    if (!isAlive) {
+      this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-9 * deltaSeconds));
+      this.visualRoot.rotation.z = this.deathFall;
+      this.visualRoot.position.y = -Math.sin(this.deathFall) * 0.28;
+      this.leftArmPivot.rotation.x += (0.2 - this.leftArmPivot.rotation.x) * swingBlend;
+      this.rightArmPivot.rotation.x += (0.2 - this.rightArmPivot.rotation.x) * swingBlend;
     } else {
-      this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * swingBlend;
-      this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * swingBlend;
-      this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * swingBlend;
-      this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * swingBlend;
+      this.deathFall = 0;
+      this.visualRoot.rotation.z = 0;
+      this.visualRoot.position.y = 0;
+
+      if (isDashing) {
+        this.leftLegPivot.rotation.x += (-0.45 - this.leftLegPivot.rotation.x) * swingBlend;
+        this.rightLegPivot.rotation.x += (0.5 - this.rightLegPivot.rotation.x) * swingBlend;
+        this.leftArmPivot.rotation.x += (0.6 - this.leftArmPivot.rotation.x) * swingBlend;
+        this.rightArmPivot.rotation.x += (0.6 - this.rightArmPivot.rotation.x) * swingBlend;
+      } else if (!isGrounded) {
+        this.leftLegPivot.rotation.x += (0.35 - this.leftLegPivot.rotation.x) * swingBlend;
+        this.rightLegPivot.rotation.x += (-0.3 - this.rightLegPivot.rotation.x) * swingBlend;
+        this.leftArmPivot.rotation.x += (-0.45 - this.leftArmPivot.rotation.x) * swingBlend;
+        this.rightArmPivot.rotation.x += (-0.45 - this.rightArmPivot.rotation.x) * swingBlend;
+      } else if (isMoving) {
+        this.stridePhase += deltaSeconds * 13;
+        const swing = Math.sin(this.stridePhase) * 0.6;
+        this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * swingBlend;
+        this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * swingBlend;
+        this.leftArmPivot.rotation.x += (-swing * 0.85 - this.leftArmPivot.rotation.x) * swingBlend;
+        this.rightArmPivot.rotation.x += (swing * 0.85 - this.rightArmPivot.rotation.x) * swingBlend;
+      } else {
+        this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * swingBlend;
+        this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * swingBlend;
+        this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * swingBlend;
+        this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * swingBlend;
+      }
+
+      // Crisp alternating fists punch animation
+      if (attackProgress > 0) {
+        const punchArc = Math.sin(attackProgress * Math.PI);
+        const punchAngle = -1.65 * punchArc;
+        if (punchHand === 'right') {
+          this.rightArmPivot.rotation.x = punchAngle;
+          this.rightArmPivot.position.z = punchArc * 0.34;
+          this.leftArmPivot.position.z = 0;
+        } else {
+          this.leftArmPivot.rotation.x = punchAngle;
+          this.leftArmPivot.position.z = punchArc * 0.34;
+          this.rightArmPivot.position.z = 0;
+        }
+      } else {
+        this.leftArmPivot.position.z = 0;
+        this.rightArmPivot.position.z = 0;
+      }
     }
 
-    const targetLean = isDashing ? 0.34 : isMoving ? 0.08 : 0;
+    const targetLean = !isAlive ? 0 : isDashing ? 0.34 : isMoving ? 0.08 : 0;
     this.dashLean += (targetLean - this.dashLean) * (1 - Math.exp(-16 * deltaSeconds));
     this.visualRoot.rotation.x = this.dashLean;
 
     // Keep emissive below bloom threshold (1.25) so only street lamps bloom
-    if (isInvulnerable) {
+    if (isHitFlashing) {
+      this.torsoMaterial.emissive.setHex(0xff5245);
+      this.torsoMaterial.emissiveIntensity = 0.95;
+      this.visorMaterial.emissive.setHex(0xff5245);
+      this.visorMaterial.emissiveIntensity = 0.95;
+    } else if (isInvulnerable && isAlive) {
       this.torsoMaterial.emissive.setHex(0xffd27d);
       this.torsoMaterial.emissiveIntensity = 0.72;
       this.visorMaterial.emissive.setHex(0xffd27d);
@@ -570,11 +751,15 @@ export class PlayerVisual {
     }
 
     const progress = controller.getDashCooldownProgress();
-    if (progress >= 1) {
+    if (!isAlive) {
+      this.dashRingMesh.visible = false;
+    } else if (progress >= 1) {
+      this.dashRingMesh.visible = true;
       this.dashRingMaterial.color.setHex(0xe6b85c);
       this.dashRingMaterial.opacity = 0.68;
       this.dashRingMesh.scale.setScalar(1);
     } else {
+      this.dashRingMesh.visible = true;
       this.dashRingMaterial.color.setHex(0x9a8c7c);
       this.dashRingMaterial.opacity = 0.22 + progress * 0.28;
       this.dashRingMesh.scale.setScalar(0.75 + progress * 0.25);

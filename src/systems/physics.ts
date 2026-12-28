@@ -118,6 +118,13 @@ export class PhysicsWorld {
     }
   }
 
+  public removeRigidBody(body: RAPIER.RigidBody): void {
+    if (this.disposed) {
+      return;
+    }
+    this.world.removeRigidBody(body);
+  }
+
   public castRay(
     origin: Vec3,
     dir: Vec3,

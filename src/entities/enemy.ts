@@ -1,0 +1,547 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import type { ArenaBounds } from '../data';
+import {
+  applyDamage,
+  computeKnockback,
+  createHealth,
+  tickHealthTimers,
+  type DamageResult,
+  type HealthState,
+} from '../systems/combat';
+import type { PhysicsWorld, Vec3 } from '../systems/physics';
+
+export interface VillagerStats {
+  maxHp: number;
+  moveSpeed: number;
+  damage: number;
+  attackRange: number;
+  attackWindupSeconds: number;
+  attackCooldownSeconds: number;
+  knockback: number;
+  colliderRadius: number;
+  colliderHalfHeight: number;
+}
+
+export type VillagerAiState = 'chase' | 'windup' | 'recover' | 'dead';
+
+export interface VillagerStrikeEvent {
+  damage: number;
+  knockbackX: number;
+  knockbackZ: number;
+}
+
+const CHARACTER_OFFSET = 0.02;
+const KNOCKBACK_DAMPING = 9;
+const SEPARATION_RADIUS = 1.15;
+const SEPARATION_WEIGHT = 1.6;
+const TURN_RATE = 10;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function wrapAngleDelta(delta: number): number {
+  let result = delta;
+  while (result > Math.PI) {
+    result -= Math.PI * 2;
+  }
+  while (result < -Math.PI) {
+    result += Math.PI * 2;
+  }
+  return result;
+}
+
+export class VillagerController {
+  private readonly physics: PhysicsWorld;
+  private readonly stats: VillagerStats;
+  private readonly centerY: number;
+  private readonly maxBoundX: number;
+  private readonly maxBoundZ: number;
+
+  private body: RAPIER.RigidBody | null;
+  private collider: RAPIER.Collider | null;
+  private controller: RAPIER.KinematicCharacterController | null;
+
+  private posX: number;
+  private posZ: number;
+  private facingYaw = 0;
+  private health: HealthState;
+  private state: VillagerAiState = 'chase';
+  private windupRemaining = 0;
+  private attackCooldownRemaining = 0;
+  private knockbackVx = 0;
+  private knockbackVz = 0;
+  private hitFlashRemaining = 0;
+  private moving = false;
+  private deathTimer = 0;
+  private disposed = false;
+
+  public constructor(
+    physics: PhysicsWorld,
+    stats: VillagerStats,
+    arenaBounds: ArenaBounds,
+    spawn: { x: number; z: number },
+  ) {
+    this.physics = physics;
+    this.stats = stats;
+    this.centerY = stats.colliderHalfHeight + stats.colliderRadius;
+    this.maxBoundX = arenaBounds.halfWidth - stats.colliderRadius;
+    this.maxBoundZ = arenaBounds.halfDepth - stats.colliderRadius;
+
+    this.posX = clamp(spawn.x, -this.maxBoundX, this.maxBoundX);
+    this.posZ = clamp(spawn.z, -this.maxBoundZ, this.maxBoundZ);
+    this.health = createHealth(stats.maxHp);
+
+    const handle = this.physics.addKinematicCapsule(
+      stats.colliderHalfHeight,
+      stats.colliderRadius,
+      { x: this.posX, y: this.centerY + CHARACTER_OFFSET, z: this.posZ },
+    );
+    this.body = handle.body;
+    this.collider = handle.collider;
+    this.controller = this.physics.createCharacterController(CHARACTER_OFFSET);
+  }
+
+  public updateFixed(
+    fixedDt: number,
+    playerPos: Vec3,
+    playerAlive: boolean,
+    neighbors: readonly Vec3[],
+  ): VillagerStrikeEvent | null {
+    if (this.disposed) {
+      return null;
+    }
+
+    tickHealthTimers(this.health, fixedDt);
+    this.hitFlashRemaining = Math.max(0, this.hitFlashRemaining - fixedDt);
+    this.attackCooldownRemaining = Math.max(0, this.attackCooldownRemaining - fixedDt);
+
+    if (!this.health.alive) {
+      this.deathTimer += fixedDt;
+      this.moving = false;
+      return null;
+    }
+
+    const kbDecay = Math.exp(-KNOCKBACK_DAMPING * fixedDt);
+    this.knockbackVx *= kbDecay;
+    this.knockbackVz *= kbDecay;
+    if (Math.hypot(this.knockbackVx, this.knockbackVz) < 0.05) {
+      this.knockbackVx = 0;
+      this.knockbackVz = 0;
+    }
+
+    const dxToPlayer = playerPos.x - this.posX;
+    const dzToPlayer = playerPos.z - this.posZ;
+    const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer);
+    const dirX = distToPlayer > 1e-4 ? dxToPlayer / distToPlayer : 0;
+    const dirZ = distToPlayer > 1e-4 ? dzToPlayer / distToPlayer : -1;
+
+    let moveX = 0;
+    let moveZ = 0;
+    let strikeEvent: VillagerStrikeEvent | null = null;
+
+    if (this.state === 'windup') {
+      this.windupRemaining -= fixedDt;
+      this.moving = false;
+      if (this.windupRemaining <= 0) {
+        this.state = 'recover';
+        this.attackCooldownRemaining = this.stats.attackCooldownSeconds;
+        if (playerAlive && distToPlayer <= this.stats.attackRange + 0.45) {
+          const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback);
+          strikeEvent = {
+            damage: this.stats.damage,
+            knockbackX: kb.x,
+            knockbackZ: kb.z,
+          };
+        }
+      }
+    } else if (this.state === 'recover') {
+      this.moving = false;
+      if (this.attackCooldownRemaining <= this.stats.attackCooldownSeconds * 0.65) {
+        this.state = 'chase';
+      }
+    } else if (playerAlive) {
+      if (distToPlayer <= this.stats.attackRange && this.attackCooldownRemaining <= 0) {
+        this.state = 'windup';
+        this.windupRemaining = this.stats.attackWindupSeconds;
+        this.moving = false;
+      } else if (distToPlayer > this.stats.attackRange * 0.8) {
+        let sepX = 0;
+        let sepZ = 0;
+        for (const n of neighbors) {
+          const nx = this.posX - n.x;
+          const nz = this.posZ - n.z;
+          const nd = Math.hypot(nx, nz);
+          if (nd > 1e-3 && nd < SEPARATION_RADIUS) {
+            const weight = (SEPARATION_RADIUS - nd) / SEPARATION_RADIUS;
+            sepX += (nx / nd) * weight;
+            sepZ += (nz / nd) * weight;
+          }
+        }
+        const rawX = dirX + sepX * SEPARATION_WEIGHT;
+        const rawZ = dirZ + sepZ * SEPARATION_WEIGHT;
+        const rawLen = Math.hypot(rawX, rawZ);
+        if (rawLen > 1e-4) {
+          moveX = rawX / rawLen;
+          moveZ = rawZ / rawLen;
+        }
+        this.moving = true;
+      } else {
+        this.moving = false;
+      }
+    } else {
+      this.moving = false;
+    }
+
+    const desiredDx = moveX * this.stats.moveSpeed * fixedDt + this.knockbackVx * fixedDt;
+    const desiredDz = moveZ * this.stats.moveSpeed * fixedDt + this.knockbackVz * fixedDt;
+
+    if (this.controller && this.collider && this.body) {
+      this.controller.computeColliderMovement(this.collider, {
+        x: desiredDx,
+        y: 0,
+        z: desiredDz,
+      });
+      const corrected = this.controller.computedMovement();
+      const current = this.body.translation();
+      this.posX = clamp(current.x + corrected.x, -this.maxBoundX, this.maxBoundX);
+      this.posZ = clamp(current.z + corrected.z, -this.maxBoundZ, this.maxBoundZ);
+      this.body.setNextKinematicTranslation({
+        x: this.posX,
+        y: this.centerY + CHARACTER_OFFSET,
+        z: this.posZ,
+      });
+    }
+
+    if (playerAlive && distToPlayer > 0.05) {
+      const targetYaw = Math.atan2(dirX, dirZ);
+      const blend = 1 - Math.exp(-TURN_RATE * fixedDt);
+      this.facingYaw += wrapAngleDelta(targetYaw - this.facingYaw) * blend;
+    }
+
+    return strikeEvent;
+  }
+
+  public takeDamage(
+    amount: number,
+    knockbackX: number,
+    knockbackZ: number,
+    hitFlashSeconds: number,
+  ): DamageResult {
+    const result = applyDamage(this.health, amount);
+    if (result.applied > 0) {
+      this.hitFlashRemaining = hitFlashSeconds;
+      this.knockbackVx = knockbackX;
+      this.knockbackVz = knockbackZ;
+    }
+    if (result.died) {
+      this.state = 'dead';
+      this.moving = false;
+      this.releasePhysics();
+    }
+    return result;
+  }
+
+  public getPosition(): Vec3 {
+    return { x: this.posX, y: 0, z: this.posZ };
+  }
+
+  public getFacingYaw(): number {
+    return this.facingYaw;
+  }
+
+  public getHp(): number {
+    return this.health.current;
+  }
+
+  public getMaxHp(): number {
+    return this.health.max;
+  }
+
+  public isAlive(): boolean {
+    return this.health.alive;
+  }
+
+  public getState(): VillagerAiState {
+    return this.state;
+  }
+
+  public getRadius(): number {
+    return this.stats.colliderRadius;
+  }
+
+  public isHitFlashing(): boolean {
+    return this.hitFlashRemaining > 0;
+  }
+
+  public isMoving(): boolean {
+    return this.moving;
+  }
+
+  public getDeathTimer(): number {
+    return this.deathTimer;
+  }
+
+  public getCollider(): RAPIER.Collider | null {
+    return this.collider;
+  }
+
+  public dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.releasePhysics();
+  }
+
+  private releasePhysics(): void {
+    if (this.controller) {
+      this.physics.removeCharacterController(this.controller);
+      this.controller = null;
+    }
+    if (this.body) {
+      this.physics.removeRigidBody(this.body);
+      this.body = null;
+      this.collider = null;
+    }
+  }
+}
+
+export interface VillagerSharedAssets {
+  legGeo: THREE.BufferGeometry;
+  torsoGeo: THREE.BufferGeometry;
+  armGeo: THREE.BufferGeometry;
+  headGeo: THREE.BufferGeometry;
+  hairGeo: THREE.BufferGeometry;
+  hpBgGeo: THREE.BufferGeometry;
+  hpFillGeo: THREE.BufferGeometry;
+  skinMat: THREE.MeshStandardMaterial;
+  pantsMat: THREE.MeshStandardMaterial;
+  hairMat: THREE.MeshStandardMaterial;
+  hpBgMat: THREE.MeshBasicMaterial;
+  hpFillMat: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+export function createVillagerSharedAssets(): VillagerSharedAssets {
+  const legGeo = new THREE.BoxGeometry(0.2, 0.62, 0.2);
+  const torsoGeo = new THREE.BoxGeometry(0.56, 0.64, 0.34);
+  const armGeo = new THREE.BoxGeometry(0.16, 0.5, 0.16);
+  const headGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+  const hairGeo = new THREE.BoxGeometry(0.45, 0.14, 0.45);
+  const hpBgGeo = new THREE.PlaneGeometry(0.95, 0.12);
+  const hpFillGeo = new THREE.PlaneGeometry(0.89, 0.08);
+
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xdfb190,
+    roughness: 0.82,
+    flatShading: true,
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3632,
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x4d3423,
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const hpBgMat = new THREE.MeshBasicMaterial({
+    color: 0x1a1412,
+    side: THREE.DoubleSide,
+  });
+  const hpFillMat = new THREE.MeshBasicMaterial({
+    color: 0xd94f43,
+    side: THREE.DoubleSide,
+  });
+
+  return {
+    legGeo,
+    torsoGeo,
+    armGeo,
+    headGeo,
+    hairGeo,
+    hpBgGeo,
+    hpFillGeo,
+    skinMat,
+    pantsMat,
+    hairMat,
+    hpBgMat,
+    hpFillMat,
+    dispose: (): void => {
+      legGeo.dispose();
+      torsoGeo.dispose();
+      armGeo.dispose();
+      headGeo.dispose();
+      hairGeo.dispose();
+      hpBgGeo.dispose();
+      hpFillGeo.dispose();
+      skinMat.dispose();
+      pantsMat.dispose();
+      hairMat.dispose();
+      hpBgMat.dispose();
+      hpFillMat.dispose();
+    },
+  };
+}
+
+export class VillagerVisual {
+  public readonly root = new THREE.Group();
+  private readonly bodyGroup = new THREE.Group();
+  private readonly leftLegPivot = new THREE.Group();
+  private readonly rightLegPivot = new THREE.Group();
+  private readonly leftArmPivot = new THREE.Group();
+  private readonly rightArmPivot = new THREE.Group();
+  private readonly hpBarGroup = new THREE.Group();
+  private readonly hpFillMesh: THREE.Mesh;
+  private readonly tunicMaterial: THREE.MeshStandardMaterial;
+
+  private stridePhase = Math.random() * Math.PI * 2;
+  private deathFall = 0;
+
+  public constructor(shared: VillagerSharedAssets, tunicHex: number) {
+    this.root.name = 'villager-root';
+    this.root.add(this.bodyGroup);
+
+    this.tunicMaterial = new THREE.MeshStandardMaterial({
+      color: tunicHex,
+      roughness: 0.84,
+      metalness: 0.04,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      flatShading: true,
+    });
+
+    this.leftLegPivot.position.set(-0.15, 0.62, 0);
+    const leftLeg = new THREE.Mesh(shared.legGeo, shared.pantsMat);
+    leftLeg.position.y = -0.31;
+    leftLeg.castShadow = true;
+    this.leftLegPivot.add(leftLeg);
+
+    this.rightLegPivot.position.set(0.15, 0.62, 0);
+    const rightLeg = new THREE.Mesh(shared.legGeo, shared.pantsMat);
+    rightLeg.position.y = -0.31;
+    rightLeg.castShadow = true;
+    this.rightLegPivot.add(rightLeg);
+
+    const torso = new THREE.Mesh(shared.torsoGeo, this.tunicMaterial);
+    torso.position.set(0, 0.94, 0);
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+
+    this.leftArmPivot.position.set(-0.38, 1.18, 0);
+    const leftArm = new THREE.Mesh(shared.armGeo, this.tunicMaterial);
+    leftArm.position.y = -0.22;
+    leftArm.castShadow = true;
+    this.leftArmPivot.add(leftArm);
+
+    this.rightArmPivot.position.set(0.38, 1.18, 0);
+    const rightArm = new THREE.Mesh(shared.armGeo, this.tunicMaterial);
+    rightArm.position.y = -0.22;
+    rightArm.castShadow = true;
+    this.rightArmPivot.add(rightArm);
+
+    const head = new THREE.Mesh(shared.headGeo, shared.skinMat);
+    head.position.set(0, 1.48, 0);
+    head.castShadow = true;
+    head.receiveShadow = true;
+
+    const hair = new THREE.Mesh(shared.hairGeo, shared.hairMat);
+    hair.position.set(0, 1.69, 0);
+    hair.castShadow = true;
+
+    this.bodyGroup.add(
+      this.leftLegPivot,
+      this.rightLegPivot,
+      torso,
+      this.leftArmPivot,
+      this.rightArmPivot,
+      head,
+      hair,
+    );
+
+    // Compact world-space HP bar (hidden while full HP or dead)
+    this.hpBarGroup.position.set(0, 2.08, 0);
+    this.hpBarGroup.visible = false;
+    const hpBg = new THREE.Mesh(shared.hpBgGeo, shared.hpBgMat);
+    this.hpFillMesh = new THREE.Mesh(shared.hpFillGeo, shared.hpFillMat);
+    this.hpFillMesh.position.z = 0.005;
+    this.hpBarGroup.add(hpBg, this.hpFillMesh);
+    this.root.add(this.hpBarGroup);
+  }
+
+  public sync(
+    controller: VillagerController,
+    deltaSeconds: number,
+    camera: THREE.Camera,
+  ): void {
+    const pos = controller.getPosition();
+    this.root.position.set(pos.x, pos.y, pos.z);
+    this.bodyGroup.rotation.y = controller.getFacingYaw();
+
+    const state = controller.getState();
+    const blend = 1 - Math.exp(-12 * deltaSeconds);
+
+    if (state === 'dead') {
+      this.hpBarGroup.visible = false;
+      this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-10 * deltaSeconds));
+      this.bodyGroup.rotation.x = this.deathFall;
+      this.bodyGroup.position.y = Math.max(0.18, 0.28 * (1 - this.deathFall / (Math.PI / 2)));
+      const fadeScale = Math.max(0, 1 - Math.max(0, controller.getDeathTimer() - 0.8) / 0.5);
+      this.root.scale.setScalar(Math.max(0.01, fadeScale));
+      this.root.visible = controller.getDeathTimer() < 1.3;
+    } else {
+      this.root.visible = true;
+      this.root.scale.setScalar(1);
+      this.bodyGroup.rotation.x = 0;
+      this.bodyGroup.position.y = 0;
+
+      if (state === 'windup') {
+        this.leftArmPivot.rotation.x += (-2.2 - this.leftArmPivot.rotation.x) * blend;
+        this.rightArmPivot.rotation.x += (-2.2 - this.rightArmPivot.rotation.x) * blend;
+      } else if (state === 'recover') {
+        this.leftArmPivot.rotation.x += (-0.8 - this.leftArmPivot.rotation.x) * blend;
+        this.rightArmPivot.rotation.x += (-0.8 - this.rightArmPivot.rotation.x) * blend;
+      } else if (controller.isMoving()) {
+        this.stridePhase += deltaSeconds * 9.5;
+        const swing = Math.sin(this.stridePhase) * 0.55;
+        this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * blend;
+        this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * blend;
+        this.leftArmPivot.rotation.x += (-swing * 0.7 - this.leftArmPivot.rotation.x) * blend;
+        this.rightArmPivot.rotation.x += (swing * 0.7 - this.rightArmPivot.rotation.x) * blend;
+      } else {
+        this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * blend;
+        this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * blend;
+        this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * blend;
+        this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * blend;
+      }
+
+      const ratio = controller.getHp() / controller.getMaxHp();
+      if (ratio < 1) {
+        this.hpBarGroup.visible = true;
+        this.hpBarGroup.quaternion.copy(camera.quaternion);
+        this.hpFillMesh.scale.x = Math.max(0.01, ratio);
+        this.hpFillMesh.position.x = -(1 - ratio) * 0.445;
+      } else {
+        this.hpBarGroup.visible = false;
+      }
+    }
+
+    if (controller.isHitFlashing()) {
+      this.tunicMaterial.emissive.setHex(0xffffff);
+      this.tunicMaterial.emissiveIntensity = 0.9;
+    } else if (state === 'windup') {
+      this.tunicMaterial.emissive.setHex(0xff5a3d);
+      this.tunicMaterial.emissiveIntensity = 0.55;
+    } else {
+      this.tunicMaterial.emissive.setHex(0x000000);
+      this.tunicMaterial.emissiveIntensity = 0;
+    }
+  }
+
+  public dispose(): void {
+    this.tunicMaterial.dispose();
+  }
+}

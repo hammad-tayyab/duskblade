@@ -9,7 +9,12 @@
       "ammoDrop": null,
       "enemyTopWeapon": "fists",
       "enemyTopWeaponNote": "Stage 1 elites carry sticks as the one exception",
-      "healDropMultiplier": 2
+      "healDropMultiplier": 2,
+      "damage": 20,
+      "range": 2.4,
+      "arcDeg": 110,
+      "cooldownSeconds": 0.38,
+      "knockback": 7.5
     },
     {
       "id": "melee",

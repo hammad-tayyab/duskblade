@@ -18,6 +18,11 @@ export interface WeaponEntry {
   enemyTopWeapon: string;
   enemyTopWeaponNote?: string;
   healDropMultiplier: number;
+  damage?: number;
+  range?: number;
+  arcDeg?: number;
+  cooldownSeconds?: number;
+  knockback?: number;
 }
 
 export interface WeaponData {
@@ -36,6 +41,15 @@ export interface EnemyArchetype {
   id: string;
   name: string;
   behaviour: string;
+  maxHp?: number;
+  moveSpeed?: number;
+  damage?: number;
+  attackRange?: number;
+  attackWindupSeconds?: number;
+  attackCooldownSeconds?: number;
+  knockback?: number;
+  colliderRadius?: number;
+  colliderHalfHeight?: number;
 }
 
 export interface BossArchetype extends EnemyArchetype {
@@ -131,6 +145,12 @@ export interface CameraRules {
   minDistance: number;
 }
 
+export interface CombatRules {
+  playerHitInvulnerabilitySeconds: number;
+  hitFlashSeconds: number;
+  villagerRespawnDelaySeconds: number;
+}
+
 export interface DifficultyRules {
   enemyHpMultiplierPerStage: number;
   enemyDamageMultiplierPerStage: number;
@@ -155,6 +175,7 @@ export interface StagesData {
   bossStages: number[];
   player: PlayerRules;
   camera: CameraRules;
+  combat: CombatRules;
   difficulty: DifficultyRules;
   maps: MapStageRange[];
 }
@@ -204,6 +225,7 @@ export interface UrbanStreetLayout {
   placements: StreetModelPlacement[];
   streetLamps: StreetLampSpec[];
   streetFurniture: StreetFurnitureSpec[];
+  sprint3VillagerSpawns: Array<[number, number]>;
 }
 
 export class DataValidationError extends Error {
@@ -232,6 +254,29 @@ function validateWeapons(weapons: WeaponData): void {
       `emptyAmmoFallback "${weapons.emptyAmmoFallback}" does not match any weapon id.`,
     );
   }
+  const fists = weapons.weapons.find((w) => w.id === 'fists');
+  if (
+    !fists ||
+    fists.damage === undefined ||
+    fists.range === undefined ||
+    fists.arcDeg === undefined ||
+    fists.cooldownSeconds === undefined ||
+    fists.knockback === undefined
+  ) {
+    throw new DataValidationError(
+      'INVALID_FISTS_STATS',
+      'Fists weapon entry in weapons.json must define damage, range, arcDeg, cooldownSeconds, and knockback.',
+    );
+  }
+  assertPositiveFinite(fists.damage, 'INVALID_FISTS_STATS', 'weapons.fists.damage');
+  assertPositiveFinite(fists.range, 'INVALID_FISTS_STATS', 'weapons.fists.range');
+  assertPositiveFinite(fists.arcDeg, 'INVALID_FISTS_STATS', 'weapons.fists.arcDeg');
+  assertPositiveFinite(
+    fists.cooldownSeconds,
+    'INVALID_FISTS_STATS',
+    'weapons.fists.cooldownSeconds',
+  );
+  assertPositiveFinite(fists.knockback, 'INVALID_FISTS_STATS', 'weapons.fists.knockback');
 }
 
 function validateItems(items: ItemsData): void {
@@ -351,6 +396,64 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
       'camera.minPitchDeg must be less than camera.maxPitchDeg.',
     );
   }
+  assertPositiveFinite(
+    stages.combat.playerHitInvulnerabilitySeconds,
+    'INVALID_COMBAT_RULE',
+    'combat.playerHitInvulnerabilitySeconds',
+  );
+  assertPositiveFinite(
+    stages.combat.hitFlashSeconds,
+    'INVALID_COMBAT_RULE',
+    'combat.hitFlashSeconds',
+  );
+  assertPositiveFinite(
+    stages.combat.villagerRespawnDelaySeconds,
+    'INVALID_COMBAT_RULE',
+    'combat.villagerRespawnDelaySeconds',
+  );
+  const villager = enemies.maps.urban.basic.find((e) => e.id === 'villager');
+  if (
+    !villager ||
+    villager.maxHp === undefined ||
+    villager.moveSpeed === undefined ||
+    villager.damage === undefined ||
+    villager.attackRange === undefined ||
+    villager.attackWindupSeconds === undefined ||
+    villager.attackCooldownSeconds === undefined ||
+    villager.knockback === undefined ||
+    villager.colliderRadius === undefined ||
+    villager.colliderHalfHeight === undefined
+  ) {
+    throw new DataValidationError(
+      'INVALID_VILLAGER_STATS',
+      'Urban villager in enemies.json must define all Sprint 3 combat stats.',
+    );
+  }
+  assertPositiveFinite(villager.maxHp, 'INVALID_VILLAGER_STATS', 'villager.maxHp');
+  assertPositiveFinite(villager.moveSpeed, 'INVALID_VILLAGER_STATS', 'villager.moveSpeed');
+  assertPositiveFinite(villager.damage, 'INVALID_VILLAGER_STATS', 'villager.damage');
+  assertPositiveFinite(villager.attackRange, 'INVALID_VILLAGER_STATS', 'villager.attackRange');
+  assertPositiveFinite(
+    villager.attackWindupSeconds,
+    'INVALID_VILLAGER_STATS',
+    'villager.attackWindupSeconds',
+  );
+  assertPositiveFinite(
+    villager.attackCooldownSeconds,
+    'INVALID_VILLAGER_STATS',
+    'villager.attackCooldownSeconds',
+  );
+  assertPositiveFinite(villager.knockback, 'INVALID_VILLAGER_STATS', 'villager.knockback');
+  assertPositiveFinite(
+    villager.colliderRadius,
+    'INVALID_VILLAGER_STATS',
+    'villager.colliderRadius',
+  );
+  assertPositiveFinite(
+    villager.colliderHalfHeight,
+    'INVALID_VILLAGER_STATS',
+    'villager.colliderHalfHeight',
+  );
   const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];
   if (
     stages.bossStages.length !== expectedBossStages.length ||

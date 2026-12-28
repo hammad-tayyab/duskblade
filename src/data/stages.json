@@ -32,6 +32,11 @@
     "collisionPadding": 0.35,
     "minDistance": 0.8
   },
+  "combat": {
+    "playerHitInvulnerabilitySeconds": 0.35,
+    "hitFlashSeconds": 0.12,
+    "villagerRespawnDelaySeconds": 2.0
+  },
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,
     "enemyDamageMultiplierPerStage": 1.05,

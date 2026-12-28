@@ -20,6 +20,8 @@ const PREVENT_DEFAULT_CODES = new Set([
 
 const JUMP_CODES = new Set(['Space']);
 const DASH_CODES = new Set(['ShiftLeft', 'ShiftRight']);
+const ATTACK_CODES = new Set(['KeyF', 'KeyJ']);
+const RESTART_CODES = new Set(['KeyR']);
 
 function clampMouseDelta(value: number): number {
   if (!Number.isFinite(value)) {
@@ -33,6 +35,9 @@ export class DesktopInput {
   private readonly pressedKeys = new Set<string>();
   private jumpQueued = false;
   private dashQueued = false;
+  private attackQueued = false;
+  private attackHeld = false;
+  private restartQueued = false;
   private pendingMouseX = 0;
   private pendingMouseY = 0;
   private pointerLocked = false;
@@ -41,6 +46,8 @@ export class DesktopInput {
   private readonly onKeyDownBound: (event: KeyboardEvent) => void;
   private readonly onKeyUpBound: (event: KeyboardEvent) => void;
   private readonly onMouseMoveBound: (event: MouseEvent) => void;
+  private readonly onMouseDownBound: (event: MouseEvent) => void;
+  private readonly onMouseUpBound: (event: MouseEvent) => void;
   private readonly onClickBound: () => void;
   private readonly onPointerLockChangeBound: () => void;
   private readonly onBlurBound: () => void;
@@ -59,11 +66,23 @@ export class DesktopInput {
         if (DASH_CODES.has(event.code)) {
           this.dashQueued = true;
         }
+        if (ATTACK_CODES.has(event.code)) {
+          this.attackQueued = true;
+        }
+        if (RESTART_CODES.has(event.code)) {
+          this.restartQueued = true;
+        }
+      }
+      if (ATTACK_CODES.has(event.code)) {
+        this.attackHeld = true;
       }
       this.pressedKeys.add(event.code);
     };
 
     this.onKeyUpBound = (event: KeyboardEvent): void => {
+      if (ATTACK_CODES.has(event.code)) {
+        this.attackHeld = false;
+      }
       this.pressedKeys.delete(event.code);
     };
 
@@ -73,6 +92,19 @@ export class DesktopInput {
       }
       this.pendingMouseX += clampMouseDelta(event.movementX);
       this.pendingMouseY += clampMouseDelta(event.movementY);
+    };
+
+    this.onMouseDownBound = (event: MouseEvent): void => {
+      if (this.pointerLocked && event.button === 0) {
+        this.attackQueued = true;
+        this.attackHeld = true;
+      }
+    };
+
+    this.onMouseUpBound = (event: MouseEvent): void => {
+      if (event.button === 0) {
+        this.attackHeld = false;
+      }
     };
 
     this.onClickBound = (): void => {
@@ -97,6 +129,9 @@ export class DesktopInput {
         this.pressedKeys.clear();
         this.jumpQueued = false;
         this.dashQueued = false;
+        this.attackQueued = false;
+        this.attackHeld = false;
+        this.restartQueued = false;
         this.pendingMouseX = 0;
         this.pendingMouseY = 0;
       }
@@ -107,6 +142,9 @@ export class DesktopInput {
       this.pressedKeys.clear();
       this.jumpQueued = false;
       this.dashQueued = false;
+      this.attackQueued = false;
+      this.attackHeld = false;
+      this.restartQueued = false;
       this.pendingMouseX = 0;
       this.pendingMouseY = 0;
     };
@@ -114,6 +152,8 @@ export class DesktopInput {
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     window.addEventListener('mousemove', this.onMouseMoveBound);
+    window.addEventListener('mousedown', this.onMouseDownBound);
+    window.addEventListener('mouseup', this.onMouseUpBound);
     window.addEventListener('blur', this.onBlurBound);
     this.targetElement.addEventListener('click', this.onClickBound);
     document.addEventListener('pointerlockchange', this.onPointerLockChangeBound);
@@ -151,6 +191,32 @@ export class DesktopInput {
     return requested;
   }
 
+  public consumeAttackRequest(): boolean {
+    const requested = this.attackQueued;
+    this.attackQueued = false;
+    return requested;
+  }
+
+  public isAttackHeld(): boolean {
+    return this.attackHeld;
+  }
+
+  public consumeRestartRequest(): boolean {
+    const requested = this.restartQueued;
+    this.restartQueued = false;
+    return requested;
+  }
+
+  public releasePointerLock(): void {
+    if (document.pointerLockElement === this.targetElement && typeof document.exitPointerLock === 'function') {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // Ignore browser exit errors
+      }
+    }
+  }
+
   public consumeMouseDelta(): MouseDelta {
     const delta = { x: this.pendingMouseX, y: this.pendingMouseY };
     this.pendingMouseX = 0;
@@ -170,11 +236,16 @@ export class DesktopInput {
     this.pressedKeys.clear();
     this.jumpQueued = false;
     this.dashQueued = false;
+    this.attackQueued = false;
+    this.attackHeld = false;
+    this.restartQueued = false;
     this.pendingMouseX = 0;
     this.pendingMouseY = 0;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('mousemove', this.onMouseMoveBound);
+    window.removeEventListener('mousedown', this.onMouseDownBound);
+    window.removeEventListener('mouseup', this.onMouseUpBound);
     window.removeEventListener('blur', this.onBlurBound);
     this.targetElement.removeEventListener('click', this.onClickBound);
     document.removeEventListener('pointerlockchange', this.onPointerLockChangeBound);

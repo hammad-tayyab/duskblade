@@ -24,7 +24,20 @@
       "stageStart": 1,
       "stageEnd": 12,
       "basic": [
-        { "id": "villager", "name": "Villager", "behaviour": "Walks at you" },
+        {
+          "id": "villager",
+          "name": "Villager",
+          "behaviour": "Walks at you",
+          "maxHp": 60,
+          "moveSpeed": 4.2,
+          "damage": 12,
+          "attackRange": 1.65,
+          "attackWindupSeconds": 0.25,
+          "attackCooldownSeconds": 1.1,
+          "knockback": 5.5,
+          "colliderRadius": 0.42,
+          "colliderHalfHeight": 0.42
+        },
         { "id": "stray_dog", "name": "Stray dog", "behaviour": "Fast, weak" },
         { "id": "thrower", "name": "Thrower", "behaviour": "Lobs rocks" }
       ],

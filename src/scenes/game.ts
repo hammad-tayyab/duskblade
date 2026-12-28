@@ -6,14 +6,24 @@ import {
   type StreetModelPlacement,
   type UrbanStreetLayout,
 } from '../data';
+import {
+  createVillagerSharedAssets,
+  VillagerController,
+  VillagerVisual,
+  type VillagerSharedAssets,
+  type VillagerStats,
+} from '../entities/enemy';
 import { PlayerController, PlayerVisual } from '../entities/player';
 import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
+import { DamageNumberOverlay, HitParticlePool } from '../render/combat-fx';
 import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
+import { DeathOverlay } from './death';
+import { computeKnockback, isTargetInMeleeArc } from '../systems/combat';
 import { OrbitCameraRig } from '../systems/camera';
 import { DesktopInput } from '../systems/input';
-import { initPhysics, PhysicsWorld } from '../systems/physics';
+import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
 
 export interface GameSceneOptions {
   container: HTMLElement;
@@ -22,6 +32,13 @@ export interface GameSceneOptions {
   bloomEnabled?: boolean;
 }
 
+interface ActiveVillager {
+  controller: VillagerController;
+  visual: VillagerVisual;
+}
+
+const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
+
 export class GameScene {
   private readonly container: HTMLElement;
   private readonly gameData: GameData;
@@ -29,6 +46,7 @@ export class GameScene {
   private readonly bloomEnabled: boolean;
   private readonly abortController = new AbortController();
 
+  private scene: THREE.Scene | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private sky: SkyAndFogHandle | null = null;
@@ -43,6 +61,30 @@ export class GameScene {
   private finialOrbMesh: THREE.Mesh | null = null;
   private crosshairEl: HTMLDivElement | null = null;
   private lockHintEl: HTMLDivElement | null = null;
+  private hpBarEl: HTMLDivElement | null = null;
+  private hpFillEl: HTMLDivElement | null = null;
+  private hpTextEl: HTMLSpanElement | null = null;
+  private deathOverlay: DeathOverlay | null = null;
+  private hitParticles: HitParticlePool | null = null;
+  private damageNumbers: DamageNumberOverlay | null = null;
+  private villagerAssets: VillagerSharedAssets | null = null;
+  private villagers: ActiveVillager[] = [];
+  private arenaBounds: ArenaBounds | null = null;
+  private villagerSpawns: Array<[number, number]> = [];
+  private villagerStats: VillagerStats | null = null;
+  private fistsStats: {
+    damage: number;
+    range: number;
+    arcDeg: number;
+    cooldownSeconds: number;
+    knockback: number;
+  } | null = null;
+
+  private villagersKilled = 0;
+  private restartCount = 0;
+  private respawnTimer = 0;
+  private lastViewportWidth = 1;
+  private lastViewportHeight = 1;
 
   private readonly sunOffset = new THREE.Vector3(...MAP_PALETTES.urban.sunPosition);
 
@@ -92,11 +134,57 @@ export class GameScene {
     }
     const arenaBounds = urbanMap.arenaBounds;
     const cameraRules = this.gameData.stages.camera;
+    const fistsEntry = this.gameData.weapons.weapons.find((w) => w.id === 'fists');
+    const villagerEntry = this.gameData.enemies.maps.urban.basic.find((e) => e.id === 'villager');
+    if (
+      !fistsEntry?.damage ||
+      !fistsEntry.range ||
+      !fistsEntry.arcDeg ||
+      !fistsEntry.cooldownSeconds ||
+      !fistsEntry.knockback
+    ) {
+      throw new Error('Missing fists combat stats in weapons.json.');
+    }
+    if (
+      !villagerEntry?.maxHp ||
+      !villagerEntry.moveSpeed ||
+      !villagerEntry.damage ||
+      !villagerEntry.attackRange ||
+      !villagerEntry.attackWindupSeconds ||
+      !villagerEntry.attackCooldownSeconds ||
+      !villagerEntry.knockback ||
+      !villagerEntry.colliderRadius ||
+      !villagerEntry.colliderHalfHeight
+    ) {
+      throw new Error('Missing villager stats in enemies.json.');
+    }
+    this.arenaBounds = arenaBounds;
+    this.villagerSpawns = urbanStreetLayout.sprint3VillagerSpawns;
+    this.fistsStats = {
+      damage: fistsEntry.damage,
+      range: fistsEntry.range,
+      arcDeg: fistsEntry.arcDeg,
+      cooldownSeconds: fistsEntry.cooldownSeconds,
+      knockback: fistsEntry.knockback,
+    };
+    this.villagerStats = {
+      maxHp: villagerEntry.maxHp,
+      moveSpeed: villagerEntry.moveSpeed,
+      damage: villagerEntry.damage,
+      attackRange: villagerEntry.attackRange,
+      attackWindupSeconds: villagerEntry.attackWindupSeconds,
+      attackCooldownSeconds: villagerEntry.attackCooldownSeconds,
+      knockback: villagerEntry.knockback,
+      colliderRadius: villagerEntry.colliderRadius,
+      colliderHalfHeight: villagerEntry.colliderHalfHeight,
+    };
 
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.lastViewportWidth = width;
+    this.lastViewportHeight = height;
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -105,12 +193,21 @@ export class GameScene {
     this.container.replaceChildren(renderer.domElement);
     this.renderer = renderer;
 
-    const { crosshair, lockHint } = this.createOverlayElements();
+    const { crosshair, lockHint, hpBar, hpFill, hpText } = this.createOverlayElements();
     this.crosshairEl = crosshair;
     this.lockHintEl = lockHint;
-    this.container.append(crosshair, lockHint);
+    this.hpBarEl = hpBar;
+    this.hpFillEl = hpFill;
+    this.hpTextEl = hpText;
+    this.container.append(crosshair, lockHint, hpBar);
+
+    this.damageNumbers = new DamageNumberOverlay(this.container);
+    this.deathOverlay = new DeathOverlay(this.container, () => {
+      this.restart();
+    });
 
     const scene = new THREE.Scene();
+    this.scene = scene;
 
     const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 280);
     this.camera = camera;
@@ -162,6 +259,12 @@ export class GameScene {
     });
     this.playerVisual = new PlayerVisual();
     scene.add(this.playerVisual.root);
+
+    this.hitParticles = new HitParticlePool();
+    scene.add(this.hitParticles.group);
+
+    this.villagerAssets = createVillagerSharedAssets();
+    this.spawnVillagers();
 
     this.cameraRig = new OrbitCameraRig({
       rules: cameraRules,
@@ -222,6 +325,24 @@ export class GameScene {
     this.lockHintEl?.remove();
     this.lockHintEl = null;
 
+    this.hpBarEl?.remove();
+    this.hpBarEl = null;
+    this.hpFillEl = null;
+    this.hpTextEl = null;
+
+    this.deathOverlay?.dispose();
+    this.deathOverlay = null;
+
+    this.damageNumbers?.dispose();
+    this.damageNumbers = null;
+
+    this.clearVillagers();
+    this.villagerAssets?.dispose();
+    this.villagerAssets = null;
+
+    this.hitParticles?.dispose();
+    this.hitParticles = null;
+
     for (const geometry of this.disposableGeometries) {
       geometry.dispose();
     }
@@ -256,9 +377,16 @@ export class GameScene {
     this.camera = null;
     this.cameraRig = null;
     this.finialOrbMesh = null;
+    this.scene = null;
   }
 
-  private createOverlayElements(): { crosshair: HTMLDivElement; lockHint: HTMLDivElement } {
+  private createOverlayElements(): {
+    crosshair: HTMLDivElement;
+    lockHint: HTMLDivElement;
+    hpBar: HTMLDivElement;
+    hpFill: HTMLDivElement;
+    hpText: HTMLSpanElement;
+  } {
     const crosshair = document.createElement('div');
     crosshair.className = 'crosshair';
     crosshair.setAttribute('aria-hidden', 'true');
@@ -271,9 +399,93 @@ export class GameScene {
 
     const lockHint = document.createElement('div');
     lockHint.className = 'lock-hint';
-    lockHint.textContent = 'Click to look around · WASD move · Space jump · Shift dash · Esc unlock';
+    lockHint.textContent =
+      'Click to look · WASD move · Space jump · Shift dash · LMB/F punch · Esc unlock';
 
-    return { crosshair, lockHint };
+    const hpBar = document.createElement('div');
+    hpBar.id = 'player-hp-bar';
+    hpBar.className = 'player-hp-bar';
+    hpBar.setAttribute('aria-label', 'Player health');
+
+    const label = document.createElement('div');
+    label.className = 'player-hp-label';
+    const title = document.createElement('span');
+    title.textContent = 'HP';
+    const hpText = document.createElement('span');
+    hpText.textContent = `${this.gameData.stages.player.maxHp} / ${this.gameData.stages.player.maxHp}`;
+    label.append(title, hpText);
+
+    const track = document.createElement('div');
+    track.className = 'player-hp-track';
+    const hpFill = document.createElement('div');
+    hpFill.className = 'player-hp-fill';
+    track.append(hpFill);
+
+    hpBar.append(label, track);
+
+    return { crosshair, lockHint, hpBar, hpFill, hpText };
+  }
+
+  private spawnVillagers(): void {
+    if (!this.physics || !this.scene || !this.arenaBounds || !this.villagerStats || !this.villagerAssets) {
+      return;
+    }
+    this.clearVillagers();
+    for (let i = 0; i < this.villagerSpawns.length; i += 1) {
+      const [sx, sz] = this.villagerSpawns[i];
+      const controller = new VillagerController(this.physics, this.villagerStats, this.arenaBounds, {
+        x: sx,
+        z: sz,
+      });
+      const visual = new VillagerVisual(
+        this.villagerAssets,
+        VILLAGER_TUNICS[i % VILLAGER_TUNICS.length],
+      );
+      this.scene.add(visual.root);
+      this.villagers.push({ controller, visual });
+    }
+  }
+
+  private clearVillagers(): void {
+    for (const v of this.villagers) {
+      this.scene?.remove(v.visual.root);
+      v.visual.dispose();
+      v.controller.dispose();
+    }
+    this.villagers = [];
+  }
+
+  private updateHpBar(): void {
+    if (!this.playerController || !this.hpFillEl || !this.hpTextEl) {
+      return;
+    }
+    const hp = Math.ceil(this.playerController.getHp());
+    const maxHp = this.playerController.getMaxHp();
+    const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+    this.hpFillEl.style.width = `${pct}%`;
+    this.hpTextEl.textContent = `${hp} / ${maxHp}`;
+  }
+
+  private restart(): void {
+    if (!this.playerController || !this.cameraRig || !this.physics) {
+      return;
+    }
+    this.restartCount += 1;
+    this.villagersKilled = 0;
+    this.respawnTimer = 0;
+    this.deathOverlay?.hide();
+    this.hitParticles?.clear();
+    this.damageNumbers?.clear();
+    this.playerController.reset({ x: 0, z: 0 });
+    this.cameraRig = new OrbitCameraRig({
+      rules: this.gameData.stages.camera,
+      initialYaw: 0,
+      initialFocus: { x: 0, y: this.gameData.stages.camera.pivotHeight, z: 0 },
+    });
+    this.spawnVillagers();
+    this.physics.syncQueries();
+    this.updateHpBar();
+    this.syncTelemetry();
   }
 
   private buildFinishedUrbanTown(
@@ -403,39 +615,55 @@ export class GameScene {
     addFlatSlab(-40, 0.018, 0, 6.0, 0.02, 86.0, roadMat);
     addFlatSlab(40, 0.018, 0, 6.0, 0.02, 86.0, roadMat);
 
-    // Center lane dashes along all boulevards & ring roads
-    const nsDashGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.008, 1.8));
-    const ewDashGeo = this.trackGeometry(new THREE.BoxGeometry(1.8, 0.008, 0.18));
+    // Center lane dashes & zebra crosswalks batched via InstancedMesh (4 draw calls total)
+    const addInstancedBoxes = (
+      geo: THREE.BufferGeometry,
+      positions: ReadonlyArray<[number, number, number]>,
+      name: string,
+    ): void => {
+      if (positions.length === 0) {
+        return;
+      }
+      const instanced = new THREE.InstancedMesh(geo, paintMat, positions.length);
+      instanced.name = name;
+      instanced.receiveShadow = true;
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < positions.length; i += 1) {
+        dummy.position.set(positions[i][0], positions[i][1], positions[i][2]);
+        dummy.updateMatrix();
+        instanced.setMatrixAt(i, dummy.matrix);
+      }
+      instanced.instanceMatrix.needsUpdate = true;
+      scene.add(instanced);
+    };
+
+    const nsDashPositions: Array<[number, number, number]> = [];
+    const ewDashPositions: Array<[number, number, number]> = [];
     for (let d = -54; d <= 54; d += 4.5) {
       if (Math.abs(d) > 6 && Math.abs(Math.abs(d) - 40) > 6) {
-        const dashNS = new THREE.Mesh(nsDashGeo, paintMat);
-        dashNS.position.set(0, 0.032, d);
-        dashNS.receiveShadow = true;
-        scene.add(dashNS);
-
-        const dashEW = new THREE.Mesh(ewDashGeo, paintMat);
-        dashEW.position.set(d, 0.032, 0);
-        dashEW.receiveShadow = true;
-        scene.add(dashEW);
+        nsDashPositions.push([0, 0.032, d]);
+        ewDashPositions.push([d, 0.032, 0]);
       }
       if (Math.abs(d) > 6 && Math.abs(d) < 35) {
         for (const r of [-40, 40]) {
-          const rDashEW = new THREE.Mesh(ewDashGeo, paintMat);
-          rDashEW.position.set(d, 0.03, r);
-          rDashEW.receiveShadow = true;
-          scene.add(rDashEW);
-
-          const rDashNS = new THREE.Mesh(nsDashGeo, paintMat);
-          rDashNS.position.set(r, 0.03, d);
-          rDashNS.receiveShadow = true;
-          scene.add(rDashNS);
+          ewDashPositions.push([d, 0.03, r]);
+          nsDashPositions.push([r, 0.03, d]);
         }
       }
     }
+    addInstancedBoxes(
+      this.trackGeometry(new THREE.BoxGeometry(0.18, 0.008, 1.8)),
+      nsDashPositions,
+      'road-dashes-ns',
+    );
+    addInstancedBoxes(
+      this.trackGeometry(new THREE.BoxGeometry(1.8, 0.008, 0.18)),
+      ewDashPositions,
+      'road-dashes-ew',
+    );
 
-    // Zebra crosswalks at the central intersection and all 4 ring junctions
-    const cwGeoNS = this.trackGeometry(new THREE.BoxGeometry(0.45, 0.008, 1.35));
-    const cwGeoEW = this.trackGeometry(new THREE.BoxGeometry(1.35, 0.008, 0.45));
+    const cwPositionsNS: Array<[number, number, number]> = [];
+    const cwPositionsEW: Array<[number, number, number]> = [];
     const junctions: Array<[number, number]> = [
       [0, 0],
       [0, -40],
@@ -446,18 +674,21 @@ export class GameScene {
     for (const [jx, jz] of junctions) {
       for (const s of [-1, 1]) {
         for (let lane = -2.4; lane <= 2.45; lane += 0.96) {
-          const sNS = new THREE.Mesh(cwGeoNS, paintMat);
-          sNS.position.set(jx + lane, 0.033, jz + s * 4.5);
-          sNS.receiveShadow = true;
-          scene.add(sNS);
-
-          const sEW = new THREE.Mesh(cwGeoEW, paintMat);
-          sEW.position.set(jx + s * 4.5, 0.033, jz + lane);
-          sEW.receiveShadow = true;
-          scene.add(sEW);
+          cwPositionsNS.push([jx + lane, 0.033, jz + s * 4.5]);
+          cwPositionsEW.push([jx + s * 4.5, 0.033, jz + lane]);
         }
       }
     }
+    addInstancedBoxes(
+      this.trackGeometry(new THREE.BoxGeometry(0.45, 0.008, 1.35)),
+      cwPositionsNS,
+      'crosswalks-ns',
+    );
+    addInstancedBoxes(
+      this.trackGeometry(new THREE.BoxGeometry(1.35, 0.008, 0.45)),
+      cwPositionsEW,
+      'crosswalks-ew',
+    );
 
     // Outer boundary curb visuals + tall Rapier wall colliders (prevents escape & camera clip)
     const wallThickness = 2;
@@ -1054,9 +1285,21 @@ export class GameScene {
     const cameraYaw = this.cameraRig.getYaw();
     let jumpPending = this.input.consumeJumpRequest();
     let dashPending = this.input.consumeDashRequest();
+    let attackPending = this.input.consumeAttackRequest() || this.input.isAttackHeld();
+    const restartPending = this.input.consumeRestartRequest();
+
+    if (restartPending && !this.playerController.isAlive()) {
+      this.restart();
+    }
+
+    const combatRules = this.gameData.stages.combat;
+    const fistsStats = this.fistsStats;
 
     this.physics.step(deltaSeconds, (fixedDt: number) => {
-      this.playerController?.updateFixed(fixedDt, {
+      if (!this.playerController) {
+        return;
+      }
+      this.playerController.updateFixed(fixedDt, {
         forwardInput: moveInput.forward,
         strafeInput: moveInput.strafe,
         cameraYaw,
@@ -1065,6 +1308,106 @@ export class GameScene {
       });
       jumpPending = false;
       dashPending = false;
+
+      // Player fists attack (keep checking held state across every fixed substep)
+      const shouldAttack = attackPending || Boolean(this.input?.isAttackHeld());
+      if (shouldAttack && fistsStats && this.playerController.isAlive()) {
+        const attack = this.playerController.tryTriggerFistsAttack(cameraYaw, fistsStats);
+        if (attack.triggered) {
+          const pPos = this.playerController.getPosition();
+          for (const v of this.villagers) {
+            if (!v.controller.isAlive()) {
+              continue;
+            }
+            const vPos = v.controller.getPosition();
+            if (
+              isTargetInMeleeArc(
+                pPos,
+                { x: attack.dirX, z: attack.dirZ },
+                vPos,
+                v.controller.getRadius(),
+                fistsStats.range,
+                fistsStats.arcDeg,
+              )
+            ) {
+              const kb = computeKnockback(pPos, vPos, fistsStats.knockback);
+              const hit = v.controller.takeDamage(
+                fistsStats.damage,
+                kb.x,
+                kb.z,
+                combatRules.hitFlashSeconds,
+              );
+              const fxOrigin: Vec3 = { x: vPos.x, y: 1.15, z: vPos.z };
+              this.hitParticles?.burst(fxOrigin, 0xffd27d, 8);
+              this.damageNumbers?.spawn(
+                { x: vPos.x, y: 1.9, z: vPos.z },
+                `${hit.applied}`,
+                'enemy',
+              );
+              if (hit.died) {
+                this.villagersKilled += 1;
+              }
+            }
+          }
+        }
+      }
+      attackPending = false;
+
+      // Villager AI update & strikes
+      const pPos = this.playerController.getPosition();
+      const pAlive = this.playerController.isAlive();
+      const livingPositions: Vec3[] = [];
+      for (const v of this.villagers) {
+        if (v.controller.isAlive()) {
+          livingPositions.push(v.controller.getPosition());
+        }
+      }
+
+      let aliveCount = 0;
+      for (const v of this.villagers) {
+        const strike = v.controller.updateFixed(fixedDt, pPos, pAlive, livingPositions);
+        if (v.controller.isAlive()) {
+          aliveCount += 1;
+        }
+        if (strike && this.playerController.isAlive()) {
+          const dmg = this.playerController.takeDamage(
+            strike.damage,
+            strike.knockbackX,
+            strike.knockbackZ,
+            combatRules.playerHitInvulnerabilitySeconds,
+            combatRules.hitFlashSeconds,
+          );
+          if (dmg.blockedByInvulnerability) {
+            this.damageNumbers?.spawn(
+              { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
+              'DODGE',
+              'dodge',
+            );
+          } else if (dmg.applied > 0) {
+            this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0xff5a4e, 8);
+            this.damageNumbers?.spawn(
+              { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
+              `-${dmg.applied}`,
+              'player',
+            );
+            this.updateHpBar();
+            if (dmg.died) {
+              this.input?.releasePointerLock();
+              this.deathOverlay?.show(this.villagersKilled);
+            }
+          }
+        }
+      }
+
+      if (aliveCount === 0 && this.playerController.isAlive()) {
+        this.respawnTimer += fixedDt;
+        if (this.respawnTimer >= combatRules.villagerRespawnDelaySeconds) {
+          this.respawnTimer = 0;
+          this.spawnVillagers();
+        }
+      } else {
+        this.respawnTimer = 0;
+      }
     });
 
     const steps = this.physics.getStepCount();
@@ -1085,6 +1428,18 @@ export class GameScene {
       groundShadowY = hit ? Math.max(0, playerPos.y + 0.5 - hit.timeOfImpact) : 0;
     }
     this.playerVisual.sync(this.playerController, deltaSeconds, groundShadowY);
+
+    for (const v of this.villagers) {
+      v.visual.sync(v.controller, deltaSeconds, this.camera);
+    }
+
+    this.hitParticles?.update(deltaSeconds);
+    this.damageNumbers?.update(
+      deltaSeconds,
+      this.camera,
+      this.lastViewportWidth,
+      this.lastViewportHeight,
+    );
 
     if (this.finialOrbMesh && !this.reducedMotion) {
       this.finialOrbMesh.rotation.y = this.elapsedSeconds * 0.6;
@@ -1137,6 +1492,18 @@ export class GameScene {
     this.container.dataset.cameraDistance = this.lastCameraDistance.toFixed(3);
     this.container.dataset.cameraY = this.lastCameraY.toFixed(3);
     this.container.dataset.pointerLocked = String(this.input?.isPointerLocked() ?? false);
+    this.container.dataset.playerHp = String(Math.ceil(this.playerController.getHp()));
+    this.container.dataset.playerAlive = String(this.playerController.isAlive());
+    let aliveEnemies = 0;
+    for (const v of this.villagers) {
+      if (v.controller.isAlive()) {
+        aliveEnemies += 1;
+      }
+    }
+    this.container.dataset.enemiesAlive = String(aliveEnemies);
+    this.container.dataset.enemiesKilled = String(this.villagersKilled);
+    this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
+    this.container.dataset.restartCount = String(this.restartCount);
   }
 
   private handleResize(): void {
@@ -1145,6 +1512,8 @@ export class GameScene {
     }
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.lastViewportWidth = width;
+    this.lastViewportHeight = height;
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
     this.camera.aspect = width / height;

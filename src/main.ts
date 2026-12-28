@@ -29,11 +29,14 @@ let activeScene: GameScene | null = null;
 
 async function boot(): Promise<void> {
   const gameData = loadGameData();
+  const params = new URLSearchParams(window.location.search);
+  const shadowsEnabled = params.get('shadows') !== '0';
+  const bloomEnabled = params.get('bloom') !== '0';
   const scene = new GameScene({
     container: container as HTMLElement,
     gameData,
-    shadowsEnabled: true,
-    bloomEnabled: true,
+    shadowsEnabled,
+    bloomEnabled,
   });
   activeScene = scene;
   await scene.start();

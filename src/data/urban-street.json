@@ -132,5 +132,15 @@
     { "id": "barricade-s", "position": [0, 58.8], "size": [6.8, 0.75, 0.6], "color": "#c27a3e", "collider": true },
     { "id": "barricade-w", "position": [-58.8, 0], "size": [0.6, 0.75, 6.8], "color": "#c27a3e", "collider": true },
     { "id": "barricade-e", "position": [58.8, 0], "size": [0.6, 0.75, 6.8], "color": "#c27a3e", "collider": true }
+  ],
+  "sprint3VillagerSpawns": [
+    [0, -7],
+    [2.5, -9],
+    [-2.5, -9],
+    [0, 8],
+    [-8, 0],
+    [8, 0],
+    [-10, -10],
+    [10, 10]
   ]
 }

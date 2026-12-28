@@ -1,0 +1,184 @@
+import * as THREE from 'three';
+import type { Vec3 } from '../systems/physics';
+
+interface ParticleSlot {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  life: number;
+  active: boolean;
+}
+
+const MAX_PARTICLES = 48;
+
+export class HitParticlePool {
+  public readonly group = new THREE.Group();
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly slots: ParticleSlot[] = [];
+  private cursor = 0;
+
+  public constructor() {
+    this.group.name = 'hit-particles';
+    this.geometry = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+
+    for (let i = 0; i < MAX_PARTICLES; i += 1) {
+      const material = new THREE.MeshBasicMaterial({ color: 0xffd27d });
+      const mesh = new THREE.Mesh(this.geometry, material);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.slots.push({
+        mesh,
+        material,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        age: 0,
+        life: 0.35,
+        active: false,
+      });
+    }
+  }
+
+  public burst(origin: Vec3, colorHex: number, count = 8): void {
+    for (let i = 0; i < count; i += 1) {
+      const slot = this.slots[this.cursor];
+      this.cursor = (this.cursor + 1) % this.slots.length;
+
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+      const speed = 2.6 + Math.random() * 3.8;
+      slot.vx = Math.cos(angle) * speed;
+      slot.vy = 2.2 + Math.random() * 3.2;
+      slot.vz = Math.sin(angle) * speed;
+      slot.age = 0;
+      slot.life = 0.28 + Math.random() * 0.16;
+      slot.active = true;
+
+      slot.material.color.setHex(colorHex);
+      slot.mesh.position.set(origin.x, origin.y, origin.z);
+      slot.mesh.scale.setScalar(1);
+      slot.mesh.rotation.set(
+        Math.random() * Math.PI,
+        Math.random() * Math.PI,
+        Math.random() * Math.PI,
+      );
+      slot.mesh.visible = true;
+    }
+  }
+
+  public update(deltaSeconds: number): void {
+    for (const slot of this.slots) {
+      if (!slot.active) {
+        continue;
+      }
+      slot.age += deltaSeconds;
+      if (slot.age >= slot.life) {
+        slot.active = false;
+        slot.mesh.visible = false;
+        continue;
+      }
+      slot.vy -= 14 * deltaSeconds;
+      slot.mesh.position.x += slot.vx * deltaSeconds;
+      slot.mesh.position.y = Math.max(0.08, slot.mesh.position.y + slot.vy * deltaSeconds);
+      slot.mesh.position.z += slot.vz * deltaSeconds;
+      slot.mesh.rotation.x += deltaSeconds * 8;
+      slot.mesh.rotation.y += deltaSeconds * 6;
+      const remaining = 1 - slot.age / slot.life;
+      slot.mesh.scale.setScalar(Math.max(0.05, remaining));
+    }
+  }
+
+  public clear(): void {
+    for (const slot of this.slots) {
+      slot.active = false;
+      slot.mesh.visible = false;
+    }
+  }
+
+  public dispose(): void {
+    this.clear();
+    for (const slot of this.slots) {
+      slot.material.dispose();
+    }
+    this.geometry.dispose();
+  }
+}
+
+export type DamageNumberKind = 'enemy' | 'player' | 'dodge';
+
+interface FloatingNumberEntry {
+  el: HTMLDivElement;
+  worldPos: THREE.Vector3;
+  age: number;
+  life: number;
+}
+
+export class DamageNumberOverlay {
+  private readonly layer: HTMLDivElement;
+  private readonly entries: FloatingNumberEntry[] = [];
+  private readonly projected = new THREE.Vector3();
+
+  public constructor(container: HTMLElement) {
+    this.layer = document.createElement('div');
+    this.layer.className = 'damage-layer';
+    this.layer.setAttribute('aria-hidden', 'true');
+    container.append(this.layer);
+  }
+
+  public spawn(worldPos: Vec3, label: string, kind: DamageNumberKind): void {
+    const el = document.createElement('div');
+    el.className = `damage-number dmg-${kind}`;
+    el.textContent = label;
+    this.layer.append(el);
+
+    const jitterX = (Math.random() - 0.5) * 0.45;
+    this.entries.push({
+      el,
+      worldPos: new THREE.Vector3(worldPos.x + jitterX, worldPos.y, worldPos.z),
+      age: 0,
+      life: 0.68,
+    });
+  }
+
+  public update(deltaSeconds: number, camera: THREE.Camera, width: number, height: number): void {
+    for (let i = this.entries.length - 1; i >= 0; i -= 1) {
+      const entry = this.entries[i];
+      entry.age += deltaSeconds;
+      if (entry.age >= entry.life) {
+        entry.el.remove();
+        this.entries.splice(i, 1);
+        continue;
+      }
+
+      const t = entry.age / entry.life;
+      this.projected.copy(entry.worldPos);
+      this.projected.y += t * 1.15;
+      this.projected.project(camera);
+
+      if (this.projected.z > 1) {
+        entry.el.style.opacity = '0';
+        continue;
+      }
+
+      const screenX = (this.projected.x * 0.5 + 0.5) * width;
+      const screenY = (-this.projected.y * 0.5 + 0.5) * height;
+      const scale = t < 0.15 ? 1 + (1 - t / 0.15) * 0.25 : 1;
+      entry.el.style.transform = `translate(-50%, -50%) translate(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px) scale(${scale.toFixed(2)})`;
+      entry.el.style.opacity = String(Math.max(0, 1 - t * t).toFixed(2));
+    }
+  }
+
+  public clear(): void {
+    for (const entry of this.entries) {
+      entry.el.remove();
+    }
+    this.entries.length = 0;
+  }
+
+  public dispose(): void {
+    this.clear();
+    this.layer.remove();
+  }
+}
