@@ -577,7 +577,7 @@ export class GameScene {
       wave2DelayAfterClearSeconds: this.gameData.stages.wave2DelayAfterClearSeconds,
       wave2ForcedStartSeconds: this.gameData.stages.wave2ForcedStartSeconds,
       difficulty: this.gameData.stages.difficulty,
-      burstWaveSpawn: true,
+      burstWaveSpawn: false,
     });
     this.xpTracker = new XpTracker(
       this.getStageRequiredXp(1),

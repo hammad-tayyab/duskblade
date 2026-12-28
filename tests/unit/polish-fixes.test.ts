@@ -136,6 +136,26 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     manager.startStage(15);
     const tick15 = manager.update(1 / 60, { x: 0, y: 0, z: 0 });
     expect(tick15.spawned).toHaveLength(17);
+
+    // With burstWaveSpawn disabled (live game default), enemies stagger by spawnIntervalSeconds (1.15 s)
+    const staggered = new WaveManager({
+      spawnPoints: [
+        [0, -24],
+        [24, 0],
+        [0, 24],
+        [-24, 0],
+      ],
+      spawnIntervalSeconds: data.stages.combat.spawnIntervalSeconds,
+      minSpawnDistance: 16,
+      wave2DelayAfterClearSeconds: data.stages.wave2DelayAfterClearSeconds,
+      wave2ForcedStartSeconds: data.stages.wave2ForcedStartSeconds,
+      difficulty: data.stages.difficulty,
+      burstWaveSpawn: false,
+    });
+    staggered.startStage(5);
+    expect(staggered.update(1 / 60, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(1);
+    expect(staggered.update(0.8, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(0);
+    expect(staggered.update(0.4, { x: 0, y: 0, z: 0 }).spawned).toHaveLength(1);
   });
 
   it('supports playing any map roster at any stage via mapIdOverride', () => {
