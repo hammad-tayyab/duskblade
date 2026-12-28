@@ -26,3 +26,4 @@ This project uses **only free-licence assets** (CC0, MIT, Apache-2.0, or equival
 | `road-straight-lightposts.glb` | Starter Kit City Builder (Kenney) | https://github.com/KenneyNL/Starter-Kit-City-Builder | CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/) | Sprint 2 — Finished Urban street (`public/models/urban/`) |
 | `Textures/colormap.png` | Starter Kit City Builder (Kenney) | https://github.com/KenneyNL/Starter-Kit-City-Builder | CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/) | Sprint 2 — Shared palette texture (`public/models/urban/Textures/`) |
 | Procedural low-poly villager & hit spark FX | In-repo (Three.js primitives) | N/A | Project | Sprint 3 (`src/entities/enemy.ts`, `src/render/combat-fx.ts`) |
+| Procedural low-poly gold coin, XP gem & heal cross pickups | In-repo (Three.js primitives) | N/A | Project | Sprint 4 (`src/entities/pickup.ts`) |

@@ -42,9 +42,9 @@ export class DeathOverlay {
     container.append(this.root);
   }
 
-  public show(kills: number): void {
+  public show(kills: number, stage = 1, gold = 0): void {
     this.visible = true;
-    this.killsEl.textContent = `Villagers defeated: ${kills}`;
+    this.killsEl.textContent = `Stage ${stage} · Villagers defeated: ${kills} · Gold: ${gold}`;
     this.root.dataset.visible = 'true';
     this.restartButton.focus();
   }

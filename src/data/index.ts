@@ -153,6 +153,14 @@ export interface CombatRules {
   minSpawnDistance: number;
 }
 
+export interface PickupRules {
+  healRestoreHp: number;
+  pickupRadius: number;
+  magnetRadius: number;
+  magnetSpeed: number;
+  scatterRadius: number;
+}
+
 export interface DifficultyRules {
   enemyHpMultiplierPerStage: number;
   enemyDamageMultiplierPerStage: number;
@@ -178,6 +186,7 @@ export interface StagesData {
   player: PlayerRules;
   camera: CameraRules;
   combat: CombatRules;
+  pickups: PickupRules;
   difficulty: DifficultyRules;
   maps: MapStageRange[];
 }
@@ -423,6 +432,37 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     'INVALID_COMBAT_RULE',
     'combat.minSpawnDistance',
   );
+  assertPositiveFinite(
+    stages.pickups.healRestoreHp,
+    'INVALID_PICKUP_RULE',
+    'pickups.healRestoreHp',
+  );
+  assertPositiveFinite(
+    stages.pickups.pickupRadius,
+    'INVALID_PICKUP_RULE',
+    'pickups.pickupRadius',
+  );
+  assertPositiveFinite(
+    stages.pickups.magnetRadius,
+    'INVALID_PICKUP_RULE',
+    'pickups.magnetRadius',
+  );
+  assertPositiveFinite(
+    stages.pickups.magnetSpeed,
+    'INVALID_PICKUP_RULE',
+    'pickups.magnetSpeed',
+  );
+  assertPositiveFinite(
+    stages.pickups.scatterRadius,
+    'INVALID_PICKUP_RULE',
+    'pickups.scatterRadius',
+  );
+  if (stages.pickups.magnetRadius < stages.pickups.pickupRadius) {
+    throw new DataValidationError(
+      'INVALID_PICKUP_RULE',
+      'pickups.magnetRadius must be >= pickups.pickupRadius.',
+    );
+  }
   const villager = enemies.maps.urban.basic.find((e) => e.id === 'villager');
   if (
     !villager ||

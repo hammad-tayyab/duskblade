@@ -106,7 +106,7 @@ export class HitParticlePool {
   }
 }
 
-export type DamageNumberKind = 'enemy' | 'player' | 'dodge';
+export type DamageNumberKind = 'enemy' | 'player' | 'dodge' | 'heal' | 'gold' | 'xp';
 
 interface FloatingNumberEntry {
   el: HTMLDivElement;

@@ -39,6 +39,13 @@
     "spawnIntervalSeconds": 2.8,
     "minSpawnDistance": 14.0
   },
+  "pickups": {
+    "healRestoreHp": 20,
+    "pickupRadius": 1.6,
+    "magnetRadius": 4.2,
+    "magnetSpeed": 11.5,
+    "scatterRadius": 1.15
+  },
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,
     "enemyDamageMultiplierPerStage": 1.05,

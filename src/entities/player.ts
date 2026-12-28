@@ -4,6 +4,7 @@ import type { ArenaBounds, PlayerRules } from '../data';
 import {
   applyDamage,
   createHealth,
+  healHealth,
   tickHealthTimers,
   type DamageResult,
   type HealthState,
@@ -364,6 +365,10 @@ export class PlayerController {
       this.knockbackVz = knockbackZ;
     }
     return result;
+  }
+
+  public heal(amount: number): number {
+    return healHealth(this.health, amount);
   }
 
   public reset(spawn: { x: number; z: number } = { x: 0, z: 0 }): void {

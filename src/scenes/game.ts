@@ -13,6 +13,7 @@ import {
   type VillagerSharedAssets,
   type VillagerStats,
 } from '../entities/enemy';
+import { PickupManager } from '../entities/pickup';
 import { PlayerController, PlayerVisual } from '../entities/player';
 import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
 import { DamageNumberOverlay, HitParticlePool, PunchArcEffect } from '../render/combat-fx';
@@ -20,10 +21,14 @@ import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
-import { computeKnockback, isTargetInMeleeArc, StaggeredSpawner } from '../systems/combat';
+import { computeKnockback, isTargetInMeleeArc } from '../systems/combat';
 import { OrbitCameraRig } from '../systems/camera';
 import { DesktopInput } from '../systems/input';
+import { createSeededRng, rollEnemyDrops, type Rng } from '../systems/loot';
 import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
+import { computeStageEnemyCounts, WaveManager } from '../systems/waves';
+import { XpTracker } from '../systems/xp';
+import { HudOverlay } from '../ui/hud';
 
 export interface GameSceneOptions {
   container: HTMLElement;
@@ -35,6 +40,7 @@ export interface GameSceneOptions {
 interface ActiveVillager {
   controller: VillagerController;
   visual: VillagerVisual;
+  wave: 1 | 2;
 }
 
 const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
@@ -61,16 +67,17 @@ export class GameScene {
   private finialOrbMesh: THREE.Mesh | null = null;
   private crosshairEl: HTMLDivElement | null = null;
   private lockHintEl: HTMLDivElement | null = null;
-  private hpBarEl: HTMLDivElement | null = null;
-  private hpFillEl: HTMLDivElement | null = null;
-  private hpTextEl: HTMLSpanElement | null = null;
+  private hud: HudOverlay | null = null;
   private deathOverlay: DeathOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
   private punchArc: PunchArcEffect | null = null;
   private damageNumbers: DamageNumberOverlay | null = null;
   private villagerAssets: VillagerSharedAssets | null = null;
   private villagers: ActiveVillager[] = [];
-  private spawner: StaggeredSpawner | null = null;
+  private pickupManager: PickupManager | null = null;
+  private waveManager: WaveManager | null = null;
+  private xpTracker: XpTracker | null = null;
+  private rng: Rng = createSeededRng(1);
   private arenaBounds: ArenaBounds | null = null;
   private villagerSpawns: Array<[number, number]> = [];
   private villagerStats: VillagerStats | null = null;
@@ -81,10 +88,14 @@ export class GameScene {
     cooldownSeconds: number;
     knockback: number;
   } | null = null;
+  private fistsHealDropMultiplier = 2;
+  private fistsName = 'Fists';
 
   private villagersKilled = 0;
+  private villagerSpawnIndex = 0;
+  private gold = 0;
+  private stagesCleared = 0;
   private restartCount = 0;
-  private respawnTimer = 0;
   private lastViewportWidth = 1;
   private lastViewportHeight = 1;
 
@@ -169,6 +180,12 @@ export class GameScene {
       cooldownSeconds: fistsEntry.cooldownSeconds,
       knockback: fistsEntry.knockback,
     };
+    this.fistsHealDropMultiplier = fistsEntry.healDropMultiplier;
+    this.fistsName = fistsEntry.name;
+
+    const seedParam = new URLSearchParams(window.location.search).get('seed');
+    const parsedSeed = seedParam !== null ? Number.parseInt(seedParam, 10) : Number.NaN;
+    this.rng = createSeededRng(Number.isFinite(parsedSeed) ? parsedSeed : Date.now() >>> 0);
     this.villagerStats = {
       maxHp: villagerEntry.maxHp,
       moveSpeed: villagerEntry.moveSpeed,
@@ -195,14 +212,12 @@ export class GameScene {
     this.container.replaceChildren(renderer.domElement);
     this.renderer = renderer;
 
-    const { crosshair, lockHint, hpBar, hpFill, hpText } = this.createOverlayElements();
+    const { crosshair, lockHint } = this.createOverlayElements();
     this.crosshairEl = crosshair;
     this.lockHintEl = lockHint;
-    this.hpBarEl = hpBar;
-    this.hpFillEl = hpFill;
-    this.hpTextEl = hpText;
-    this.container.append(crosshair, lockHint, hpBar);
+    this.container.append(crosshair, lockHint);
 
+    this.hud = new HudOverlay(this.container);
     this.damageNumbers = new DamageNumberOverlay(this.container);
     this.deathOverlay = new DeathOverlay(this.container, () => {
       this.restart();
@@ -269,12 +284,23 @@ export class GameScene {
     scene.add(this.punchArc.mesh);
 
     this.villagerAssets = createVillagerSharedAssets();
-    this.spawner = new StaggeredSpawner({
+    this.pickupManager = new PickupManager(this.gameData.stages.pickups, arenaBounds);
+    scene.add(this.pickupManager.group);
+
+    this.waveManager = new WaveManager({
       spawnPoints: this.villagerSpawns,
-      intervalSeconds: this.gameData.stages.combat.spawnIntervalSeconds,
-      minDistanceFromPlayer: this.gameData.stages.combat.minSpawnDistance,
+      spawnIntervalSeconds: this.gameData.stages.combat.spawnIntervalSeconds,
+      minSpawnDistance: this.gameData.stages.combat.minSpawnDistance,
+      wave2DelayAfterClearSeconds: this.gameData.stages.wave2DelayAfterClearSeconds,
+      wave2ForcedStartSeconds: this.gameData.stages.wave2ForcedStartSeconds,
+      difficulty: this.gameData.stages.difficulty,
     });
-    this.startVillagerWave();
+    this.xpTracker = new XpTracker(
+      this.getStageRequiredXp(1),
+      this.gameData.stages.totalStages,
+    );
+    this.waveManager.startStage(1);
+    this.syncHud();
 
     this.cameraRig = new OrbitCameraRig({
       rules: cameraRules,
@@ -335,10 +361,8 @@ export class GameScene {
     this.lockHintEl?.remove();
     this.lockHintEl = null;
 
-    this.hpBarEl?.remove();
-    this.hpBarEl = null;
-    this.hpFillEl = null;
-    this.hpTextEl = null;
+    this.hud?.dispose();
+    this.hud = null;
 
     this.deathOverlay?.dispose();
     this.deathOverlay = null;
@@ -346,8 +370,12 @@ export class GameScene {
     this.damageNumbers?.dispose();
     this.damageNumbers = null;
 
+    this.pickupManager?.dispose();
+    this.pickupManager = null;
+
     this.clearVillagers();
-    this.spawner = null;
+    this.waveManager = null;
+    this.xpTracker = null;
     this.villagerAssets?.dispose();
     this.villagerAssets = null;
 
@@ -397,9 +425,6 @@ export class GameScene {
   private createOverlayElements(): {
     crosshair: HTMLDivElement;
     lockHint: HTMLDivElement;
-    hpBar: HTMLDivElement;
-    hpFill: HTMLDivElement;
-    hpText: HTMLSpanElement;
   } {
     const crosshair = document.createElement('div');
     crosshair.className = 'crosshair';
@@ -416,54 +441,27 @@ export class GameScene {
     lockHint.textContent =
       'Click to look · WASD move · Space jump · Shift dash · LMB/F punch · Esc unlock';
 
-    const hpBar = document.createElement('div');
-    hpBar.id = 'player-hp-bar';
-    hpBar.className = 'player-hp-bar';
-    hpBar.setAttribute('aria-label', 'Player health');
-
-    const label = document.createElement('div');
-    label.className = 'player-hp-label';
-    const title = document.createElement('span');
-    title.textContent = 'HP';
-    const hpText = document.createElement('span');
-    hpText.textContent = `${this.gameData.stages.player.maxHp} / ${this.gameData.stages.player.maxHp}`;
-    label.append(title, hpText);
-
-    const track = document.createElement('div');
-    track.className = 'player-hp-track';
-    const hpFill = document.createElement('div');
-    hpFill.className = 'player-hp-fill';
-    track.append(hpFill);
-
-    hpBar.append(label, track);
-
-    return { crosshair, lockHint, hpBar, hpFill, hpText };
+    return { crosshair, lockHint };
   }
 
-  private startVillagerWave(): void {
-    this.clearVillagers();
-    if (!this.spawner || !this.playerController) {
-      return;
-    }
-    this.spawner.reset();
-    const initial = this.spawner.popInitialSpawn(this.playerController.getPosition());
-    if (initial) {
-      this.spawnSingleVillager(initial[0], initial[1]);
-    }
+  private getStageRequiredXp(stage: number): number {
+    const counts = computeStageEnemyCounts(stage, this.gameData.stages.difficulty);
+    return counts.total * this.gameData.enemies.drops.basic.xp;
   }
 
-  private spawnSingleVillager(sx: number, sz: number): void {
+  private spawnSingleVillager(sx: number, sz: number, wave: 1 | 2): void {
     if (!this.physics || !this.scene || !this.arenaBounds || !this.villagerStats || !this.villagerAssets) {
       return;
     }
-    const colorIdx = (this.spawner?.getSpawnedCount() ?? this.villagers.length) % VILLAGER_TUNICS.length;
+    const colorIdx = this.villagerSpawnIndex % VILLAGER_TUNICS.length;
+    this.villagerSpawnIndex += 1;
     const controller = new VillagerController(this.physics, this.villagerStats, this.arenaBounds, {
       x: sx,
       z: sz,
     });
     const visual = new VillagerVisual(this.villagerAssets, VILLAGER_TUNICS[colorIdx]);
     this.scene.add(visual.root);
-    this.villagers.push({ controller, visual });
+    this.villagers.push({ controller, visual, wave });
   }
 
   private clearVillagers(): void {
@@ -475,15 +473,18 @@ export class GameScene {
     this.villagers = [];
   }
 
-  private updateHpBar(): void {
-    if (!this.playerController || !this.hpFillEl || !this.hpTextEl) {
+  private syncHud(): void {
+    if (!this.hud || !this.playerController || !this.waveManager || !this.xpTracker) {
       return;
     }
-    const hp = Math.ceil(this.playerController.getHp());
-    const maxHp = this.playerController.getMaxHp();
-    const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
-    this.hpFillEl.style.width = `${pct}%`;
-    this.hpTextEl.textContent = `${hp} / ${maxHp}`;
+    this.hud.update({
+      hp: this.playerController.getHp(),
+      maxHp: this.playerController.getMaxHp(),
+      gold: this.gold,
+      weaponName: this.fistsName,
+      wave: this.waveManager.getStatus(),
+      xp: this.xpTracker.getSnapshot(),
+    });
   }
 
   private restart(): void {
@@ -492,20 +493,26 @@ export class GameScene {
     }
     this.restartCount += 1;
     this.villagersKilled = 0;
-    this.respawnTimer = 0;
+    this.villagerSpawnIndex = 0;
+    this.gold = 0;
+    this.stagesCleared = 0;
     this.deathOverlay?.hide();
+    this.hud?.clearBanner();
     this.hitParticles?.clear();
     this.punchArc?.clear();
     this.damageNumbers?.clear();
+    this.pickupManager?.clear();
+    this.clearVillagers();
     this.playerController.reset({ x: 0, z: 0 });
     this.cameraRig = new OrbitCameraRig({
       rules: this.gameData.stages.camera,
       initialYaw: 0,
       initialFocus: { x: 0, y: this.gameData.stages.camera.pivotHeight, z: 0 },
     });
-    this.startVillagerWave();
+    this.xpTracker?.reset(this.getStageRequiredXp(1));
+    this.waveManager?.startStage(1);
     this.physics.syncQueries();
-    this.updateHpBar();
+    this.syncHud();
     this.syncTelemetry();
   }
 
@@ -1368,6 +1375,20 @@ export class GameScene {
               );
               if (hit.died) {
                 this.villagersKilled += 1;
+                this.waveManager?.notifyEnemyKilled(v.wave);
+                const drops = rollEnemyDrops({
+                  tier: 'basic',
+                  dropsTable: this.gameData.enemies.drops,
+                  baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
+                  weaponHealDropMultiplier: this.fistsHealDropMultiplier,
+                  rng: this.rng,
+                });
+                this.pickupManager?.spawnDrops(
+                  vPos,
+                  drops,
+                  this.gameData.stages.pickups.healRestoreHp,
+                  this.rng,
+                );
               }
             }
           }
@@ -1385,11 +1406,15 @@ export class GameScene {
         }
       }
 
-      let aliveCount = 0;
-      for (const v of this.villagers) {
+      for (let i = this.villagers.length - 1; i >= 0; i -= 1) {
+        const v = this.villagers[i];
         const strike = v.controller.updateFixed(fixedDt, pPos, pAlive, livingPositions);
-        if (v.controller.isAlive()) {
-          aliveCount += 1;
+        if (!v.controller.isAlive() && v.controller.getDeathTimer() >= 1.4) {
+          this.scene?.remove(v.visual.root);
+          v.visual.dispose();
+          v.controller.dispose();
+          this.villagers.splice(i, 1);
+          continue;
         }
         if (strike && this.playerController.isAlive()) {
           const dmg = this.playerController.takeDamage(
@@ -1412,32 +1437,78 @@ export class GameScene {
               `-${dmg.applied}`,
               'player',
             );
-            this.updateHpBar();
             if (dmg.died) {
               this.input?.releasePointerLock();
-              this.deathOverlay?.show(this.villagersKilled);
+              this.deathOverlay?.show(
+                this.villagersKilled,
+                this.xpTracker?.getSnapshot().stage ?? 1,
+                this.gold,
+              );
             }
           }
         }
       }
 
-      // Spawn remaining villagers one by one at a distance
-      if (this.spawner && pAlive) {
-        const nextSpawn = this.spawner.update(fixedDt, pPos);
-        if (nextSpawn) {
-          this.spawnSingleVillager(nextSpawn[0], nextSpawn[1]);
-          aliveCount += 1;
+      // Advance wave manager (2 waves with 5 s clear delay or 60 s overlap)
+      if (this.waveManager && pAlive) {
+        const waveTick = this.waveManager.update(fixedDt, pPos);
+        for (const spawn of waveTick.spawned) {
+          this.spawnSingleVillager(spawn.spawnPoint[0], spawn.spawnPoint[1], spawn.wave);
         }
       }
 
-      if (aliveCount === 0 && (this.spawner?.isComplete() ?? true) && this.playerController.isAlive()) {
-        this.respawnTimer += fixedDt;
-        if (this.respawnTimer >= combatRules.villagerRespawnDelaySeconds) {
-          this.respawnTimer = 0;
-          this.startVillagerWave();
+      // Update & collect 3D pickups (gold, XP, small heals)
+      if (this.pickupManager && pAlive && this.waveManager) {
+        const waveStatus = this.waveManager.getStatus();
+        const needsHeal = this.playerController.getHp() < this.playerController.getMaxHp();
+        const pickupResult = this.pickupManager.update(
+          fixedDt,
+          pPos,
+          true,
+          needsHeal,
+          waveStatus.phase === 'stage_waves_cleared',
+        );
+
+        if (pickupResult.goldCollected > 0) {
+          this.gold += pickupResult.goldCollected;
+          this.damageNumbers?.spawn(
+            { x: pPos.x, y: pPos.y + 2.15, z: pPos.z },
+            `+${pickupResult.goldCollected}g`,
+            'gold',
+          );
         }
-      } else {
-        this.respawnTimer = 0;
+
+        if (pickupResult.healCollected > 0) {
+          const restored = this.playerController.heal(pickupResult.healCollected);
+          if (restored > 0) {
+            this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.1, z: pPos.z }, 0x57de72, 6);
+            this.damageNumbers?.spawn(
+              { x: pPos.x, y: pPos.y + 2.35, z: pPos.z },
+              `+${Math.round(restored)} HP`,
+              'heal',
+            );
+          }
+        }
+
+        if (pickupResult.xpCollected > 0 && this.xpTracker) {
+          this.damageNumbers?.spawn(
+            { x: pPos.x, y: pPos.y + 2.0, z: pPos.z },
+            `+${pickupResult.xpCollected} XP`,
+            'xp',
+          );
+          const xpRes = this.xpTracker.addXp(pickupResult.xpCollected, (nextStage) =>
+            this.getStageRequiredXp(nextStage),
+          );
+          if (xpRes.stageCleared) {
+            this.stagesCleared += 1;
+            this.clearVillagers();
+            this.pickupManager.clear();
+            this.waveManager.startStage(xpRes.stage);
+            if (xpRes.clearedStage !== null) {
+              this.hud?.showStageBanner(xpRes.clearedStage, xpRes.playerLevel);
+            }
+          }
+        }
       }
     });
 
@@ -1472,6 +1543,8 @@ export class GameScene {
       this.lastViewportWidth,
       this.lastViewportHeight,
     );
+    this.hud?.tick(deltaSeconds);
+    this.syncHud();
 
     if (this.finialOrbMesh && !this.reducedMotion) {
       this.finialOrbMesh.rotation.y = this.elapsedSeconds * 0.6;
@@ -1533,8 +1606,23 @@ export class GameScene {
       }
     }
     this.container.dataset.enemiesAlive = String(aliveEnemies);
-    this.container.dataset.enemiesSpawned = String(this.spawner?.getSpawnedCount() ?? 0);
+    const waveStatus = this.waveManager?.getStatus();
+    const xpSnapshot = this.xpTracker?.getSnapshot();
+    this.container.dataset.enemiesSpawned = String(
+      waveStatus
+        ? waveStatus.totalEnemiesInStage - waveStatus.totalQueued
+        : 0,
+    );
     this.container.dataset.enemiesKilled = String(this.villagersKilled);
+    this.container.dataset.stage = String(xpSnapshot?.stage ?? 1);
+    this.container.dataset.playerLevel = String(xpSnapshot?.playerLevel ?? 1);
+    this.container.dataset.wave = String(waveStatus?.currentWave ?? 1);
+    this.container.dataset.wavePhase = waveStatus?.phase ?? 'wave1';
+    this.container.dataset.stageXp = String(Math.floor(xpSnapshot?.currentXp ?? 0));
+    this.container.dataset.stageXpTarget = String(Math.floor(xpSnapshot?.requiredXp ?? 0));
+    this.container.dataset.gold = String(this.gold);
+    this.container.dataset.stagesCleared = String(this.stagesCleared);
+    this.container.dataset.pickupsActive = String(this.pickupManager?.getActiveCount() ?? 0);
     this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
     this.container.dataset.restartCount = String(this.restartCount);
   }

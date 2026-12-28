@@ -16,6 +16,10 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.weapons.weapons[0]?.cooldownSeconds).toBeGreaterThan(0);
     expect(data.stages.combat.spawnIntervalSeconds).toBeGreaterThan(0);
     expect(data.stages.combat.minSpawnDistance).toBeGreaterThanOrEqual(14);
+    expect(data.stages.pickups.healRestoreHp).toBeGreaterThan(0);
+    expect(data.stages.pickups.magnetRadius).toBeGreaterThanOrEqual(
+      data.stages.pickups.pickupRadius,
+    );
     expect(data.weapons.weapons[1]?.id).toBe('melee');
     expect(data.weapons.weapons[1]?.ammoDrop).toBeNull();
     expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(2);

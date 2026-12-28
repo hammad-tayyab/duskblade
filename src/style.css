@@ -108,22 +108,129 @@ body,
 }
 
 #app[data-pointer-locked='true'] .lock-hint,
-#app[data-death-screen='true'] .lock-hint {
+#app[data-death-screen='true'] .lock-hint,
+#app[data-death-screen='true'] .hud-stage-panel,
+#app[data-death-screen='true'] .hud-vitals-panel,
+#app[data-death-screen='true'] .hud-stage-banner {
   opacity: 0;
+  pointer-events: none;
 }
 
-/* Minimal Sprint 3 player health bar */
-.player-hp-bar {
+/* Sprint 4 top-center stage, wave & XP bar HUD */
+.hud-stage-panel {
   position: fixed;
-  left: 20px;
-  bottom: 20px;
-  width: 220px;
-  padding: 8px 12px;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 32px));
+  padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(20, 18, 16, 0.72);
+  background: rgba(22, 18, 15, 0.78);
+  border: 1px solid rgba(246, 235, 224, 0.14);
   backdrop-filter: blur(6px);
   pointer-events: none;
   z-index: 12;
+  transition: opacity 180ms ease;
+}
+
+.hud-stage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-stage-label {
+  font-weight: 700;
+  color: #f6ebe0;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.hud-wave-label {
+  font-weight: 500;
+  color: rgba(246, 235, 224, 0.84);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hud-xp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-xp-track {
+  flex: 1;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.hud-xp-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: #3fd1b0;
+  transition: width 140ms ease-out;
+}
+
+.hud-xp-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8ee8d4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 82px;
+  text-align: right;
+}
+
+.hud-stage-banner {
+  position: fixed;
+  top: 86px;
+  left: 50%;
+  transform: translate(-50%, -6px);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(22, 18, 15, 0.9);
+  border: 1px solid rgba(110, 231, 198, 0.45);
+  color: #9bf2dc;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.hud-stage-banner[data-visible='true'] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Bottom-left vitals panel (HP bar + gold + active weapon) */
+.hud-vitals-panel {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  width: 236px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(22, 18, 15, 0.78);
+  border: 1px solid rgba(246, 235, 224, 0.14);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 180ms ease;
+}
+
+.player-hp-bar {
+  width: 100%;
 }
 
 .player-hp-label {
@@ -133,6 +240,7 @@ body,
   font-weight: 600;
   letter-spacing: 0.03em;
   margin-bottom: 6px;
+  color: #f6ebe0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -150,6 +258,41 @@ body,
   border-radius: 999px;
   background: #d94f43;
   transition: width 120ms ease-out;
+}
+
+.hud-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(246, 235, 224, 0.12);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-gold-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud-meta-label {
+  color: rgba(246, 235, 224, 0.7);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.hud-gold-value {
+  color: #f8cd5c;
+  font-weight: 700;
+}
+
+.hud-weapon-label {
+  color: rgba(246, 235, 224, 0.88);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 /* Floating combat damage numbers */
@@ -185,6 +328,31 @@ body,
   color: #9edcff;
   font-size: 14px;
   letter-spacing: 0.08em;
+}
+
+.dmg-heal {
+  color: #6ef087;
+  font-size: 16px;
+}
+
+.dmg-gold {
+  color: #ffd45e;
+  font-size: 15px;
+}
+
+.dmg-xp {
+  color: #5ef2cf;
+  font-size: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-stage-panel,
+  .hud-xp-fill,
+  .hud-stage-banner,
+  .hud-vitals-panel,
+  .player-hp-fill {
+    transition: none;
+  }
 }
 
 /* Death & restart screen */

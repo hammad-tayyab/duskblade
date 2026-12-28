@@ -108,6 +108,21 @@ export function applyDamage(
   };
 }
 
+export function healHealth(health: HealthState, amount: number): number {
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new CombatRuleError(
+      'INVALID_HEAL_AMOUNT',
+      `Heal amount must be a finite number >= 0, got ${amount}.`,
+    );
+  }
+  if (!health.alive || amount === 0) {
+    return 0;
+  }
+  const restored = Math.min(health.max - health.current, amount);
+  health.current += restored;
+  return restored;
+}
+
 export function isTargetInMeleeArc(
   attackerPos: Vec3,
   aimDirXZ: { x: number; z: number },
