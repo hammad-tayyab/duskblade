@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('loads lit 3D test scene with live Rapier simulation and zero console errors', async ({
+test('loads urban game scene with live Rapier simulation and zero console errors', async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -17,7 +17,9 @@ test('loads lit 3D test scene with live Rapier simulation and zero console error
 
   await page.goto('/');
 
-  const app = page.locator('#app[data-scene="boot"][data-renderer-ready="true"][data-physics-ready="true"]');
+  const app = page.locator(
+    '#app[data-scene="game"][data-renderer-ready="true"][data-physics-ready="true"]',
+  );
   await expect(app).toBeVisible({ timeout: 15000 });
 
   const canvas = app.locator('canvas');

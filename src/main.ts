@@ -1,6 +1,6 @@
 import './style.css';
 import { loadGameData } from './data';
-import { BootScene } from './scenes/boot';
+import { GameScene } from './scenes/game';
 
 function showFatalError(container: HTMLElement, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
@@ -11,7 +11,7 @@ function showFatalError(container: HTMLElement, error: unknown): void {
 
   const inner = document.createElement('div');
   const title = document.createElement('h1');
-  title.textContent = 'Failed to start 3D test scene';
+  title.textContent = 'Failed to start game scene';
   const body = document.createElement('p');
   body.textContent = message;
 
@@ -25,12 +25,13 @@ if (!container) {
   throw new Error('Missing root #app container element.');
 }
 
-let activeScene: BootScene | null = null;
+let activeScene: GameScene | null = null;
 
 async function boot(): Promise<void> {
-  loadGameData();
-  const scene = new BootScene({
+  const gameData = loadGameData();
+  const scene = new GameScene({
     container: container as HTMLElement,
+    gameData,
     shadowsEnabled: true,
     bloomEnabled: true,
   });

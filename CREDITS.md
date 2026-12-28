@@ -23,3 +23,4 @@ No external 3D models, textures, or audio files are used in Sprint 0. All geomet
 | Asset | Pack / Author | Source URL | Licence | Used in |
 | --- | --- | --- | --- | --- |
 | Procedural low-poly test props & plaza | In-repo (Three.js primitives) | N/A | Project | Sprint 0 (`src/scenes/boot.ts`) |
+| Procedural low-poly player model & bounded urban map | In-repo (Three.js primitives) | N/A | Project | Sprint 1 (`src/entities/player.ts`, `src/scenes/game.ts`) |

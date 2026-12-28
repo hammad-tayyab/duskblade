@@ -7,7 +7,13 @@
   "player": {
     "maxHp": 100,
     "baseHealDropChance": 0.08,
-    "dashCooldownSeconds": 1.5
+    "dashCooldownSeconds": 1.5,
+    "moveSpeed": 7.5,
+    "dashSpeed": 20.0,
+    "dashDurationSeconds": 0.18,
+    "dashInvulnerabilitySeconds": 0.22,
+    "colliderRadius": 0.45,
+    "colliderHalfHeight": 0.45
   },
   "difficulty": {
     "enemyHpMultiplierPerStage": 1.08,
@@ -21,19 +27,31 @@
       "id": "urban",
       "name": "Urban town",
       "stageStart": 1,
-      "stageEnd": 12
+      "stageEnd": 12,
+      "arenaBounds": {
+        "halfWidth": 20,
+        "halfDepth": 20
+      }
     },
     {
       "id": "countryside",
       "name": "Countryside",
       "stageStart": 13,
-      "stageEnd": 24
+      "stageEnd": 24,
+      "arenaBounds": {
+        "halfWidth": 26,
+        "halfDepth": 26
+      }
     },
     {
       "id": "snow",
       "name": "Snowy mountains",
       "stageStart": 25,
-      "stageEnd": 35
+      "stageEnd": 35,
+      "arenaBounds": {
+        "halfWidth": 24,
+        "halfDepth": 24
+      }
     }
   ]
 }

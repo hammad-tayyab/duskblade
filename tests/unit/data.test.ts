@@ -24,6 +24,19 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.stages.player.maxHp).toBe(100);
     expect(data.stages.player.baseHealDropChance).toBe(0.08);
     expect(data.stages.player.dashCooldownSeconds).toBe(1.5);
+    expect(data.stages.player.moveSpeed).toBeGreaterThan(0);
+    expect(data.stages.player.dashSpeed).toBeGreaterThan(data.stages.player.moveSpeed);
+    expect(data.stages.player.dashDurationSeconds).toBeGreaterThan(0);
+    expect(data.stages.player.dashInvulnerabilitySeconds).toBeGreaterThanOrEqual(
+      data.stages.player.dashDurationSeconds,
+    );
+    expect(data.stages.player.colliderRadius).toBeGreaterThan(0);
+    expect(data.stages.player.colliderHalfHeight).toBeGreaterThan(0);
+    expect(data.stages.maps).toHaveLength(3);
+    for (const map of data.stages.maps) {
+      expect(map.arenaBounds.halfWidth).toBeGreaterThan(data.stages.player.colliderRadius * 2);
+      expect(map.arenaBounds.halfDepth).toBeGreaterThan(data.stages.player.colliderRadius * 2);
+    }
     expect(data.stages.difficulty.enemyHpMultiplierPerStage).toBe(1.08);
     expect(data.stages.difficulty.enemyDamageMultiplierPerStage).toBe(1.05);
     expect(data.stages.difficulty.enemyCountBase).toBe(8);

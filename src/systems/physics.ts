@@ -27,11 +27,12 @@ export function initPhysics(): Promise<typeof RAPIER> {
   return rapierInitPromise;
 }
 
-const FIXED_TIMESTEP_SECONDS = 1 / 60;
+export const FIXED_TIMESTEP_SECONDS = 1 / 60;
 const MAX_DELTA_SECONDS = 0.1;
 
 export class PhysicsWorld {
   private readonly world: RAPIER.World;
+  private readonly characterControllers = new Set<RAPIER.KinematicCharacterController>();
   private accumulator = 0;
   private stepCount = 0;
   private disposed = false;
@@ -78,13 +79,49 @@ export class PhysicsWorld {
     return body;
   }
 
-  public step(deltaSeconds: number): number {
+  public addKinematicCapsule(
+    halfHeight: number,
+    radius: number,
+    position: Vec3,
+  ): PhysicsBodyHandle {
+    this.assertNotDisposed();
+    const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
+      position.x,
+      position.y,
+      position.z,
+    );
+    const body = this.world.createRigidBody(bodyDesc);
+    const colliderDesc = RAPIER.ColliderDesc.capsule(halfHeight, radius);
+    const collider = this.world.createCollider(colliderDesc, body);
+    return { body, collider };
+  }
+
+  public createCharacterController(offset = 0.02): RAPIER.KinematicCharacterController {
+    this.assertNotDisposed();
+    const controller = this.world.createCharacterController(offset);
+    controller.setSlideEnabled(true);
+    controller.setUp({ x: 0, y: 1, z: 0 });
+    this.characterControllers.add(controller);
+    return controller;
+  }
+
+  public removeCharacterController(controller: RAPIER.KinematicCharacterController): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.characterControllers.delete(controller)) {
+      this.world.removeCharacterController(controller);
+    }
+  }
+
+  public step(deltaSeconds: number, onFixedStep?: (fixedDt: number) => void): number {
     this.assertNotDisposed();
     const clamped = Math.min(Math.max(deltaSeconds, 0), MAX_DELTA_SECONDS);
     this.accumulator += clamped;
     let steps = 0;
 
     while (this.accumulator >= FIXED_TIMESTEP_SECONDS) {
+      onFixedStep?.(FIXED_TIMESTEP_SECONDS);
       this.world.step();
       this.accumulator -= FIXED_TIMESTEP_SECONDS;
       this.stepCount += 1;
@@ -103,6 +140,10 @@ export class PhysicsWorld {
       return;
     }
     this.disposed = true;
+    for (const controller of this.characterControllers) {
+      this.world.removeCharacterController(controller);
+    }
+    this.characterControllers.clear();
     this.world.free();
   }
 

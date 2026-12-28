@@ -95,10 +95,21 @@ export interface ItemsData {
   items: ChestItemEntry[];
 }
 
+export interface ArenaBounds {
+  halfWidth: number;
+  halfDepth: number;
+}
+
 export interface PlayerRules {
   maxHp: number;
   baseHealDropChance: number;
   dashCooldownSeconds: number;
+  moveSpeed: number;
+  dashSpeed: number;
+  dashDurationSeconds: number;
+  dashInvulnerabilitySeconds: number;
+  colliderRadius: number;
+  colliderHalfHeight: number;
 }
 
 export interface DifficultyRules {
@@ -114,6 +125,7 @@ export interface MapStageRange {
   name: string;
   stageStart: number;
   stageEnd: number;
+  arenaBounds: ArenaBounds;
 }
 
 export interface StagesData {
@@ -184,11 +196,50 @@ function validateItems(items: ItemsData): void {
   }
 }
 
+function assertPositiveFinite(value: number, code: string, label: string): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new DataValidationError(code, `${label} must be a finite number greater than 0, got ${value}.`);
+  }
+}
+
 function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void {
   if (stages.totalStages !== 35) {
     throw new DataValidationError(
       'INVALID_STAGE_COUNT',
       `Expected totalStages to be 35, got ${stages.totalStages}.`,
+    );
+  }
+  assertPositiveFinite(stages.player.moveSpeed, 'INVALID_PLAYER_RULE', 'player.moveSpeed');
+  assertPositiveFinite(stages.player.dashSpeed, 'INVALID_PLAYER_RULE', 'player.dashSpeed');
+  assertPositiveFinite(
+    stages.player.dashDurationSeconds,
+    'INVALID_PLAYER_RULE',
+    'player.dashDurationSeconds',
+  );
+  assertPositiveFinite(
+    stages.player.dashInvulnerabilitySeconds,
+    'INVALID_PLAYER_RULE',
+    'player.dashInvulnerabilitySeconds',
+  );
+  assertPositiveFinite(
+    stages.player.dashCooldownSeconds,
+    'INVALID_PLAYER_RULE',
+    'player.dashCooldownSeconds',
+  );
+  assertPositiveFinite(
+    stages.player.colliderRadius,
+    'INVALID_PLAYER_RULE',
+    'player.colliderRadius',
+  );
+  assertPositiveFinite(
+    stages.player.colliderHalfHeight,
+    'INVALID_PLAYER_RULE',
+    'player.colliderHalfHeight',
+  );
+  if (stages.player.dashInvulnerabilitySeconds < stages.player.dashDurationSeconds) {
+    throw new DataValidationError(
+      'INVALID_PLAYER_RULE',
+      'player.dashInvulnerabilitySeconds must be >= player.dashDurationSeconds.',
     );
   }
   const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];
@@ -201,8 +252,28 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
       `Expected bossStages ${expectedBossStages.join(',')}, got ${stages.bossStages.join(',')}.`,
     );
   }
+  const minHalfExtent = stages.player.colliderRadius * 2;
   const covered = new Set<number>();
   for (const mapRange of stages.maps) {
+    assertPositiveFinite(
+      mapRange.arenaBounds.halfWidth,
+      'INVALID_ARENA_BOUNDS',
+      `maps.${mapRange.id}.arenaBounds.halfWidth`,
+    );
+    assertPositiveFinite(
+      mapRange.arenaBounds.halfDepth,
+      'INVALID_ARENA_BOUNDS',
+      `maps.${mapRange.id}.arenaBounds.halfDepth`,
+    );
+    if (
+      mapRange.arenaBounds.halfWidth <= minHalfExtent ||
+      mapRange.arenaBounds.halfDepth <= minHalfExtent
+    ) {
+      throw new DataValidationError(
+        'INVALID_ARENA_BOUNDS',
+        `Map "${mapRange.id}" arenaBounds must exceed ${minHalfExtent} on both axes.`,
+      );
+    }
     for (let s = mapRange.stageStart; s <= mapRange.stageEnd; s += 1) {
       if (covered.has(s)) {
         throw new DataValidationError(
