@@ -1,6 +1,7 @@
 import enemiesRaw from './enemies.json';
 import itemsRaw from './items.json';
 import stagesRaw from './stages.json';
+import urbanStreetRaw from './urban-street.json';
 import weaponsRaw from './weapons.json';
 
 export type AmmoType = 'arrows' | 'bullets' | 'shells' | 'rifle_rounds' | 'rockets';
@@ -163,6 +164,44 @@ export interface GameData {
   enemies: EnemyData;
   items: ItemsData;
   stages: StagesData;
+}
+
+export interface ModelManifestEntry {
+  id: string;
+  path: string;
+}
+
+export interface StreetColliderSpec {
+  halfExtents: [number, number, number];
+  offsetY: number;
+}
+
+export interface StreetModelPlacement {
+  id: string;
+  modelId: string;
+  position: [number, number, number];
+  rotationYDeg: number;
+  scale: number;
+  collider?: StreetColliderSpec;
+}
+
+export interface StreetLampSpec {
+  position: [number, number];
+}
+
+export interface StreetFurnitureSpec {
+  id: string;
+  position: [number, number];
+  size: [number, number, number];
+  color: string;
+  collider: boolean;
+}
+
+export interface UrbanStreetLayout {
+  models: ModelManifestEntry[];
+  placements: StreetModelPlacement[];
+  streetLamps: StreetLampSpec[];
+  streetFurniture: StreetFurnitureSpec[];
 }
 
 export class DataValidationError extends Error {
@@ -397,4 +436,98 @@ export function loadGameData(): GameData {
   validateStagesAndEnemies(stages, enemies);
 
   return { weapons, enemies, items, stages };
+}
+
+const MIN_SPAWN_CLEARANCE = 2.5;
+
+function distanceToAabbXZ(
+  px: number,
+  pz: number,
+  cx: number,
+  cz: number,
+  hx: number,
+  hz: number,
+): number {
+  const dx = Math.max(Math.abs(px - cx) - hx, 0);
+  const dz = Math.max(Math.abs(pz - cz) - hz, 0);
+  return Math.hypot(dx, dz);
+}
+
+export function loadUrbanStreetLayout(): UrbanStreetLayout {
+  const layout = urbanStreetRaw as UrbanStreetLayout;
+
+  if (layout.models.length !== 9) {
+    throw new DataValidationError(
+      'INVALID_MODEL_MANIFEST',
+      `Expected 9 urban street models in urban-street.json, found ${layout.models.length}.`,
+    );
+  }
+
+  const modelIds = new Set<string>();
+  for (const entry of layout.models) {
+    if (modelIds.has(entry.id)) {
+      throw new DataValidationError(
+        'DUPLICATE_MODEL_ID',
+        `Duplicate model id "${entry.id}" in urban-street.json.`,
+      );
+    }
+    if (!entry.path.startsWith('/models/urban/') || !entry.path.endsWith('.glb')) {
+      throw new DataValidationError(
+        'INVALID_MODEL_PATH',
+        `Model "${entry.id}" path "${entry.path}" must start with /models/urban/ and end with .glb.`,
+      );
+    }
+    modelIds.add(entry.id);
+  }
+
+  for (const placement of layout.placements) {
+    if (!modelIds.has(placement.modelId)) {
+      throw new DataValidationError(
+        'UNKNOWN_MODEL_REFERENCE',
+        `Placement "${placement.id}" references unknown modelId "${placement.modelId}".`,
+      );
+    }
+    assertPositiveFinite(
+      placement.scale,
+      'INVALID_PLACEMENT_SCALE',
+      `placements.${placement.id}.scale`,
+    );
+    if (placement.collider) {
+      const dist = distanceToAabbXZ(
+        0,
+        0,
+        placement.position[0],
+        placement.position[2],
+        placement.collider.halfExtents[0],
+        placement.collider.halfExtents[2],
+      );
+      if (dist < MIN_SPAWN_CLEARANCE) {
+        throw new DataValidationError(
+          'SPAWN_BLOCKED',
+          `Placement "${placement.id}" collider is too close to spawn (distance ${dist.toFixed(2)} < ${MIN_SPAWN_CLEARANCE}).`,
+        );
+      }
+    }
+  }
+
+  for (const furniture of layout.streetFurniture) {
+    if (furniture.collider) {
+      const dist = distanceToAabbXZ(
+        0,
+        0,
+        furniture.position[0],
+        furniture.position[1],
+        furniture.size[0] / 2,
+        furniture.size[2] / 2,
+      );
+      if (dist < MIN_SPAWN_CLEARANCE) {
+        throw new DataValidationError(
+          'SPAWN_BLOCKED',
+          `Street furniture "${furniture.id}" is too close to spawn (distance ${dist.toFixed(2)} < ${MIN_SPAWN_CLEARANCE}).`,
+        );
+      }
+    }
+  }
+
+  return layout;
 }

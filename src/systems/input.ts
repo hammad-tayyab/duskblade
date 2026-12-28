@@ -8,7 +8,6 @@ export interface MouseDelta {
   y: number;
 }
 
-const INPUT_BUFFER_MS = 250;
 const MAX_MOUSE_DELTA_PX = 300;
 
 const PREVENT_DEFAULT_CODES = new Set([
@@ -32,8 +31,8 @@ function clampMouseDelta(value: number): number {
 export class DesktopInput {
   private readonly targetElement: HTMLElement;
   private readonly pressedKeys = new Set<string>();
-  private jumpBufferedUntilMs = -1;
-  private dashBufferedUntilMs = -1;
+  private jumpQueued = false;
+  private dashQueued = false;
   private pendingMouseX = 0;
   private pendingMouseY = 0;
   private pointerLocked = false;
@@ -54,12 +53,11 @@ export class DesktopInput {
         event.preventDefault();
       }
       if (!event.repeat) {
-        const now = performance.now();
         if (JUMP_CODES.has(event.code)) {
-          this.jumpBufferedUntilMs = now + INPUT_BUFFER_MS;
+          this.jumpQueued = true;
         }
         if (DASH_CODES.has(event.code)) {
-          this.dashBufferedUntilMs = now + INPUT_BUFFER_MS;
+          this.dashQueued = true;
         }
       }
       this.pressedKeys.add(event.code);
@@ -97,8 +95,8 @@ export class DesktopInput {
       const nextLocked = document.pointerLockElement === this.targetElement;
       if (this.pointerLocked && !nextLocked) {
         this.pressedKeys.clear();
-        this.jumpBufferedUntilMs = -1;
-        this.dashBufferedUntilMs = -1;
+        this.jumpQueued = false;
+        this.dashQueued = false;
         this.pendingMouseX = 0;
         this.pendingMouseY = 0;
       }
@@ -107,8 +105,8 @@ export class DesktopInput {
 
     this.onBlurBound = (): void => {
       this.pressedKeys.clear();
-      this.jumpBufferedUntilMs = -1;
-      this.dashBufferedUntilMs = -1;
+      this.jumpQueued = false;
+      this.dashQueued = false;
       this.pendingMouseX = 0;
       this.pendingMouseY = 0;
     };
@@ -141,26 +139,16 @@ export class DesktopInput {
     return { forward, strafe };
   }
 
-  public consumeJumpRequest(nowMs: number = performance.now()): boolean {
-    if (this.jumpBufferedUntilMs >= 0 && nowMs <= this.jumpBufferedUntilMs) {
-      this.jumpBufferedUntilMs = -1;
-      return true;
-    }
-    if (this.jumpBufferedUntilMs >= 0 && nowMs > this.jumpBufferedUntilMs) {
-      this.jumpBufferedUntilMs = -1;
-    }
-    return false;
+  public consumeJumpRequest(): boolean {
+    const requested = this.jumpQueued;
+    this.jumpQueued = false;
+    return requested;
   }
 
-  public consumeDashRequest(nowMs: number = performance.now()): boolean {
-    if (this.dashBufferedUntilMs >= 0 && nowMs <= this.dashBufferedUntilMs) {
-      this.dashBufferedUntilMs = -1;
-      return true;
-    }
-    if (this.dashBufferedUntilMs >= 0 && nowMs > this.dashBufferedUntilMs) {
-      this.dashBufferedUntilMs = -1;
-    }
-    return false;
+  public consumeDashRequest(): boolean {
+    const requested = this.dashQueued;
+    this.dashQueued = false;
+    return requested;
   }
 
   public consumeMouseDelta(): MouseDelta {
@@ -180,8 +168,8 @@ export class DesktopInput {
     }
     this.disposed = true;
     this.pressedKeys.clear();
-    this.jumpBufferedUntilMs = -1;
-    this.dashBufferedUntilMs = -1;
+    this.jumpQueued = false;
+    this.dashQueued = false;
     this.pendingMouseX = 0;
     this.pendingMouseY = 0;
     window.removeEventListener('keydown', this.onKeyDownBound);
