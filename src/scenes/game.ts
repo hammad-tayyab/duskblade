@@ -5,8 +5,16 @@ import {
   type GameData,
   type StreetModelPlacement,
   type UrbanStreetLayout,
+  type WeaponEntry,
 } from '../data';
-import { IronGolemController, IronGolemVisual, type IronGolemStats } from '../entities/boss';
+import {
+  ButcherController,
+  ButcherVisual,
+  IronGolemController,
+  IronGolemVisual,
+  type ButcherStats,
+  type IronGolemStats,
+} from '../entities/boss';
 import { ChestManager, type ActiveChestInfo } from '../entities/chest';
 import {
   createVillagerSharedAssets,
@@ -18,8 +26,14 @@ import {
 } from '../entities/enemy';
 import { PickupManager } from '../entities/pickup';
 import { PlayerController, PlayerVisual } from '../entities/player';
+import { ProjectileManager, type PlayerProjectileKind } from '../entities/projectile';
 import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
-import { DamageNumberOverlay, HitParticlePool, PunchArcEffect } from '../render/combat-fx';
+import {
+  DamageNumberOverlay,
+  HitParticlePool,
+  MuzzleFlashEffect,
+  PunchArcEffect,
+} from '../render/combat-fx';
 import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, type LightingRig } from '../render/lights';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
@@ -39,6 +53,7 @@ import { createSeededRng, rollEnemyDrops, type Rng } from '../systems/loot';
 import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
 import { WeaponProgression } from '../systems/progression';
 import { computeStageComposition, WaveManager } from '../systems/waves';
+import { AMMO_DISPLAY_NAMES, WeaponLoadout } from '../systems/weapons';
 import { XpTracker } from '../systems/xp';
 import { HudOverlay } from '../ui/hud';
 
@@ -49,31 +64,19 @@ export interface GameSceneOptions {
   bloomEnabled?: boolean;
 }
 
-interface WeaponCombatStats {
-  id: string;
-  name: string;
-  damage: number;
-  range: number;
-  arcDeg: number;
-  cooldownSeconds: number;
-  knockback: number;
-  healDropMultiplier: number;
-}
-
 interface ActiveVillager {
+  id: number;
   controller: VillagerController;
   visual: VillagerVisual;
   wave: 1 | 2;
 }
 
-interface ActiveBoss {
-  controller: IronGolemController;
-  visual: IronGolemVisual;
-  name: string;
-}
+type ActiveBoss =
+  | { kind: 'iron_golem'; controller: IronGolemController; visual: IronGolemVisual; name: string }
+  | { kind: 'butcher'; controller: ButcherController; visual: ButcherVisual; name: string };
 
 const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
-const PLAYABLE_WEAPON_IDS = ['fists', 'melee'] as const;
+const PLAYABLE_WEAPON_IDS = ['fists', 'melee', 'bow', 'pistol', 'shotgun', 'ar', 'rpg'] as const;
 
 export class GameScene {
   private readonly container: HTMLElement;
@@ -101,16 +104,19 @@ export class GameScene {
   private deathOverlay: DeathOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
   private punchArc: PunchArcEffect | null = null;
+  private muzzleFlash: MuzzleFlashEffect | null = null;
   private damageNumbers: DamageNumberOverlay | null = null;
   private villagerAssets: VillagerSharedAssets | null = null;
   private villagers: ActiveVillager[] = [];
   private activeBoss: ActiveBoss | null = null;
   private pickupManager: PickupManager | null = null;
   private chestManager: ChestManager | null = null;
+  private projectileManager: ProjectileManager | null = null;
   private waveManager: WaveManager | null = null;
   private xpTracker: XpTracker | null = null;
   private readonly itemInventory = new ItemInventory();
   private readonly weaponProgression = new WeaponProgression();
+  private readonly weaponLoadout = new WeaponLoadout();
   private timedChestTimer: TimedChestTimer | null = null;
   private rng: Rng = createSeededRng(1);
   private arenaBounds: ArenaBounds | null = null;
@@ -118,10 +124,13 @@ export class GameScene {
   private enemyBaseStats = new Map<UrbanEnemyArchetypeId, VillagerStats>();
   private ironGolemBaseStats: IronGolemStats | null = null;
   private ironGolemName = 'Iron Golem';
-  private weaponStats = new Map<string, WeaponCombatStats>();
+  private butcherBaseStats: ButcherStats | null = null;
+  private butcherName = 'Butcher';
+  private weaponEntries = new Map<string, WeaponEntry>();
 
   private villagersKilled = 0;
   private villagerSpawnIndex = 0;
+  private nextEnemyId = 1;
   private gold = 0;
   private stagesCleared = 0;
   private bossSpawnedThisStage = false;
@@ -181,95 +190,63 @@ export class GameScene {
     const arenaBounds = urbanMap.arenaBounds;
     const cameraRules = this.gameData.stages.camera;
     const fistsEntry = this.gameData.weapons.weapons.find((w) => w.id === 'fists');
-    const meleeEntry = this.gameData.weapons.weapons.find((w) => w.id === 'melee');
     const villagerEntry = this.gameData.enemies.maps.urban.basic.find((e) => e.id === 'villager');
+    const strayDogEntry = this.gameData.enemies.maps.urban.basic.find((e) => e.id === 'stray_dog');
+    const throwerEntry = this.gameData.enemies.maps.urban.basic.find((e) => e.id === 'thrower');
     const weaponizedEntry = this.gameData.enemies.maps.urban.elite.find(
       (e) => e.id === 'weaponized_villager',
     );
     const watchmanEntry = this.gameData.enemies.maps.urban.elite.find((e) => e.id === 'watchman');
     const ironGolemEntry = this.gameData.enemies.maps.urban.bosses.find((b) => b.id === 'iron_golem');
+    const butcherEntry = this.gameData.enemies.maps.urban.bosses.find((b) => b.id === 'butcher');
 
-    if (
-      !fistsEntry?.damage ||
-      !fistsEntry.range ||
-      !fistsEntry.arcDeg ||
-      !fistsEntry.cooldownSeconds ||
-      !fistsEntry.knockback ||
-      !meleeEntry?.damage ||
-      !meleeEntry.range ||
-      !meleeEntry.arcDeg ||
-      !meleeEntry.cooldownSeconds ||
-      !meleeEntry.knockback
-    ) {
-      throw new Error('Missing fists/melee combat stats in weapons.json.');
+    if (!fistsEntry?.arcDeg) {
+      throw new Error('Missing fists combat stats in weapons.json.');
     }
     if (
       !villagerEntry?.maxHp ||
+      !strayDogEntry?.maxHp ||
+      !throwerEntry?.maxHp ||
       !weaponizedEntry?.maxHp ||
       !watchmanEntry?.maxHp ||
-      !ironGolemEntry?.maxHp
+      !ironGolemEntry?.maxHp ||
+      !butcherEntry?.maxHp
     ) {
       throw new Error('Missing urban enemy/boss stats in enemies.json.');
     }
 
     this.arenaBounds = arenaBounds;
     this.villagerSpawns = urbanStreetLayout.sprint3VillagerSpawns;
-    this.weaponStats.set('fists', {
-      id: fistsEntry.id,
-      name: fistsEntry.name,
-      damage: fistsEntry.damage,
-      range: fistsEntry.range,
-      arcDeg: fistsEntry.arcDeg,
-      cooldownSeconds: fistsEntry.cooldownSeconds,
-      knockback: fistsEntry.knockback,
-      healDropMultiplier: fistsEntry.healDropMultiplier,
-    });
-    this.weaponStats.set('melee', {
-      id: meleeEntry.id,
-      name: meleeEntry.name,
-      damage: meleeEntry.damage,
-      range: meleeEntry.range,
-      arcDeg: meleeEntry.arcDeg,
-      cooldownSeconds: meleeEntry.cooldownSeconds,
-      knockback: meleeEntry.knockback,
-      healDropMultiplier: meleeEntry.healDropMultiplier,
-    });
+    for (const w of this.gameData.weapons.weapons) {
+      this.weaponEntries.set(w.id, w);
+    }
 
-    this.enemyBaseStats.set('villager', {
-      maxHp: villagerEntry.maxHp,
-      moveSpeed: villagerEntry.moveSpeed!,
-      damage: villagerEntry.damage!,
-      attackRange: villagerEntry.attackRange!,
-      attackWindupSeconds: villagerEntry.attackWindupSeconds!,
-      attackCooldownSeconds: villagerEntry.attackCooldownSeconds!,
-      knockback: villagerEntry.knockback!,
-      colliderRadius: villagerEntry.colliderRadius!,
-      colliderHalfHeight: villagerEntry.colliderHalfHeight!,
-    });
-    this.enemyBaseStats.set('weaponized_villager', {
-      maxHp: weaponizedEntry.maxHp,
-      moveSpeed: weaponizedEntry.moveSpeed!,
-      damage: weaponizedEntry.damage!,
-      attackRange: weaponizedEntry.attackRange!,
-      attackWindupSeconds: weaponizedEntry.attackWindupSeconds!,
-      attackCooldownSeconds: weaponizedEntry.attackCooldownSeconds!,
-      knockback: weaponizedEntry.knockback!,
-      colliderRadius: weaponizedEntry.colliderRadius!,
-      colliderHalfHeight: weaponizedEntry.colliderHalfHeight!,
-    });
-    this.enemyBaseStats.set('watchman', {
-      maxHp: watchmanEntry.maxHp,
-      moveSpeed: watchmanEntry.moveSpeed!,
-      damage: watchmanEntry.damage!,
-      attackRange: watchmanEntry.attackRange!,
-      attackWindupSeconds: watchmanEntry.attackWindupSeconds!,
-      attackCooldownSeconds: watchmanEntry.attackCooldownSeconds!,
-      knockback: watchmanEntry.knockback!,
-      colliderRadius: watchmanEntry.colliderRadius!,
-      colliderHalfHeight: watchmanEntry.colliderHalfHeight!,
-      frontBlockArcDeg: watchmanEntry.frontBlockArcDeg,
-      frontBlockDamageMultiplier: watchmanEntry.frontBlockDamageMultiplier,
-    });
+    const addBasicOrElite = (
+      id: UrbanEnemyArchetypeId,
+      e: typeof villagerEntry,
+    ): void => {
+      this.enemyBaseStats.set(id, {
+        maxHp: e.maxHp!,
+        moveSpeed: e.moveSpeed!,
+        damage: e.damage!,
+        attackRange: e.attackRange!,
+        attackWindupSeconds: e.attackWindupSeconds!,
+        attackCooldownSeconds: e.attackCooldownSeconds!,
+        knockback: e.knockback!,
+        colliderRadius: e.colliderRadius!,
+        colliderHalfHeight: e.colliderHalfHeight!,
+        preferredRange: e.preferredRange,
+        projectileSpeed: e.projectileSpeed,
+        projectileGravity: e.projectileGravity,
+        frontBlockArcDeg: e.frontBlockArcDeg,
+        frontBlockDamageMultiplier: e.frontBlockDamageMultiplier,
+      });
+    };
+    addBasicOrElite('villager', villagerEntry);
+    addBasicOrElite('stray_dog', strayDogEntry);
+    addBasicOrElite('thrower', throwerEntry);
+    addBasicOrElite('weaponized_villager', weaponizedEntry);
+    addBasicOrElite('watchman', watchmanEntry);
 
     this.ironGolemName = ironGolemEntry.name;
     this.ironGolemBaseStats = {
@@ -288,6 +265,32 @@ export class GameScene {
       slamRecoverSeconds: ironGolemEntry.slamRecoverSeconds!,
       slamCooldownSeconds: ironGolemEntry.slamCooldownSeconds!,
       slamJumpClearanceY: ironGolemEntry.slamJumpClearanceY!,
+    };
+
+    this.butcherName = butcherEntry.name;
+    this.butcherBaseStats = {
+      maxHp: butcherEntry.maxHp,
+      moveSpeed: butcherEntry.moveSpeed!,
+      damage: butcherEntry.damage!,
+      attackRange: butcherEntry.attackRange!,
+      attackWindupSeconds: butcherEntry.attackWindupSeconds!,
+      attackCooldownSeconds: butcherEntry.attackCooldownSeconds!,
+      knockback: butcherEntry.knockback!,
+      colliderRadius: butcherEntry.colliderRadius!,
+      colliderHalfHeight: butcherEntry.colliderHalfHeight!,
+      chargeDamage: butcherEntry.chargeDamage!,
+      chargeSpeed: butcherEntry.chargeSpeed!,
+      chargeWindupSeconds: butcherEntry.chargeWindupSeconds!,
+      chargeDurationSeconds: butcherEntry.chargeDurationSeconds!,
+      chargeCooldownSeconds: butcherEntry.chargeCooldownSeconds!,
+      chargeRecoverSeconds: butcherEntry.chargeRecoverSeconds!,
+      spinRadius: butcherEntry.spinRadius!,
+      spinTickDamage: butcherEntry.spinTickDamage!,
+      spinTickIntervalSeconds: butcherEntry.spinTickIntervalSeconds!,
+      spinWindupSeconds: butcherEntry.spinWindupSeconds!,
+      spinDurationSeconds: butcherEntry.spinDurationSeconds!,
+      spinCooldownSeconds: butcherEntry.spinCooldownSeconds!,
+      spinRecoverSeconds: butcherEntry.spinRecoverSeconds!,
     };
 
     const seedParam = new URLSearchParams(window.location.search).get('seed');
@@ -379,12 +382,18 @@ export class GameScene {
     this.punchArc = new PunchArcEffect(fistsEntry.arcDeg);
     scene.add(this.punchArc.mesh);
 
+    this.muzzleFlash = new MuzzleFlashEffect();
+    scene.add(this.muzzleFlash.mesh);
+
     this.villagerAssets = createVillagerSharedAssets();
     this.pickupManager = new PickupManager(this.gameData.stages.pickups, arenaBounds);
     scene.add(this.pickupManager.group);
 
     this.chestManager = new ChestManager(arenaBounds);
     scene.add(this.chestManager.group);
+
+    this.projectileManager = new ProjectileManager();
+    scene.add(this.projectileManager.group);
 
     this.timedChestTimer = new TimedChestTimer(this.gameData.items.timedChest.intervalSeconds);
     this.waveManager = new WaveManager({
@@ -476,6 +485,9 @@ export class GameScene {
     this.chestManager?.dispose();
     this.chestManager = null;
 
+    this.projectileManager?.dispose();
+    this.projectileManager = null;
+
     this.clearBoss();
     this.clearVillagers();
     this.timedChestTimer = null;
@@ -489,6 +501,9 @@ export class GameScene {
 
     this.punchArc?.dispose();
     this.punchArc = null;
+
+    this.muzzleFlash?.dispose();
+    this.muzzleFlash = null;
 
     for (const geometry of this.disposableGeometries) {
       geometry.dispose();
@@ -544,14 +559,14 @@ export class GameScene {
     const lockHint = document.createElement('div');
     lockHint.className = 'lock-hint';
     lockHint.textContent =
-      'Click to look · WASD move · Space jump · Shift dash · LMB/F attack · E open chest · Esc unlock';
+      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · E chest · 1-7 weapons';
 
     return { crosshair, lockHint };
   }
 
-  private getActiveWeaponStats(): WeaponCombatStats {
+  private getActiveWeaponEntry(): WeaponEntry {
     const activeId = this.weaponProgression.getActiveWeaponId();
-    return this.weaponStats.get(activeId) ?? this.weaponStats.get('fists')!;
+    return this.weaponEntries.get(activeId) ?? this.weaponEntries.get('fists')!;
   }
 
   private getStageRequiredXp(stage: number): number {
@@ -570,6 +585,7 @@ export class GameScene {
     this.clearVillagers();
     this.clearBoss();
     this.pickupManager?.clear();
+    this.projectileManager?.clear();
     this.chestManager?.removeTimedChests();
     this.bossSpawnedThisStage = false;
     this.bossDefeatedThisStage = false;
@@ -620,15 +636,16 @@ export class GameScene {
       stage,
     );
     this.scene.add(visual.root);
-    this.villagers.push({ controller, visual, wave });
+    const id = this.nextEnemyId;
+    this.nextEnemyId += 1;
+    this.villagers.push({ id, controller, visual, wave });
   }
 
-  private spawnIronGolemBoss(): void {
+  private spawnStageBoss(stage: number): void {
     if (
       !this.physics ||
       !this.scene ||
       !this.arenaBounds ||
-      !this.ironGolemBaseStats ||
       !this.playerController ||
       this.bossSpawnedThisStage
     ) {
@@ -636,17 +653,35 @@ export class GameScene {
     }
     const pPos = this.playerController.getPosition();
     const spawnPt = this.pickDistantPoint(pPos, 16);
-    const controller = new IronGolemController(
-      this.physics,
-      this.ironGolemBaseStats,
-      this.arenaBounds,
-      { x: spawnPt[0], z: spawnPt[1] },
-    );
-    const visual = new IronGolemVisual(this.ironGolemBaseStats.slamRadius);
-    this.scene.add(visual.root);
-    this.activeBoss = { controller, visual, name: this.ironGolemName };
-    this.bossSpawnedThisStage = true;
-    this.hud?.showBanner(`Boss Approaching: ${this.ironGolemName}!`, 'boss');
+
+    if (stage === 10 && this.butcherBaseStats) {
+      const controller = new ButcherController(
+        this.physics,
+        this.butcherBaseStats,
+        this.arenaBounds,
+        { x: spawnPt[0], z: spawnPt[1] },
+      );
+      const visual = new ButcherVisual(this.butcherBaseStats.spinRadius);
+      this.scene.add(visual.root);
+      this.activeBoss = { kind: 'butcher', controller, visual, name: this.butcherName };
+      this.bossSpawnedThisStage = true;
+      this.hud?.showBanner(`Boss Approaching: ${this.butcherName}!`, 'boss');
+      return;
+    }
+
+    if (this.ironGolemBaseStats) {
+      const controller = new IronGolemController(
+        this.physics,
+        this.ironGolemBaseStats,
+        this.arenaBounds,
+        { x: spawnPt[0], z: spawnPt[1] },
+      );
+      const visual = new IronGolemVisual(this.ironGolemBaseStats.slamRadius);
+      this.scene.add(visual.root);
+      this.activeBoss = { kind: 'iron_golem', controller, visual, name: this.ironGolemName };
+      this.bossSpawnedThisStage = true;
+      this.hud?.showBanner(`Boss Approaching: ${this.ironGolemName}!`, 'boss');
+    }
   }
 
   private clearBoss(): void {
@@ -762,7 +797,7 @@ export class GameScene {
         !this.bossSpawnedThisStage &&
         !this.bossDefeatedThisStage
       ) {
-        this.spawnIronGolemBoss();
+        this.spawnStageBoss(stage);
         return;
       }
       if (!this.bossDefeatedThisStage || unopenedWave > 0 || unopenedBoss > 0) {
@@ -826,7 +861,16 @@ export class GameScene {
     if (!this.hud || !this.playerController || !this.waveManager || !this.xpTracker) {
       return;
     }
-    const activeWeapon = this.getActiveWeaponStats();
+    const activeWeapon = this.getActiveWeaponEntry();
+    const itemMods = this.itemInventory.getModifiers(this.gameData.items);
+    const maxAmmo = this.weaponLoadout.getMaxAmmo(activeWeapon, itemMods.ammoCapacityMultiplier);
+    const curAmmo = this.weaponLoadout.getAmmo(activeWeapon.ammoDrop);
+    const ammoLabel =
+      activeWeapon.ammoDrop === null || curAmmo === null
+        ? '∞'
+        : `${curAmmo} / ${maxAmmo} ${AMMO_DISPLAY_NAMES[activeWeapon.ammoDrop]}`;
+    const ammoLow = curAmmo !== null && maxAmmo > 0 && curAmmo <= Math.ceil(maxAmmo * 0.25);
+
     const nearestChest = this.chestManager?.findNearestInteractable(
       this.playerController.getPosition(),
       this.gameData.stages.chests.interactRadius,
@@ -845,6 +889,8 @@ export class GameScene {
       maxHp: this.playerController.getMaxHp(),
       gold: this.gold,
       weaponName: activeWeapon.name,
+      ammoLabel,
+      ammoLow,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),
       timedChestCountdownSeconds: this.timedChestTimer?.getRemainingSeconds() ?? 0,
@@ -871,13 +917,16 @@ export class GameScene {
     this.hud?.clearBanner();
     this.hitParticles?.clear();
     this.punchArc?.clear();
+    this.muzzleFlash?.clear();
     this.damageNumbers?.clear();
     this.pickupManager?.clear();
+    this.projectileManager?.clear();
     this.chestManager?.clear();
     this.clearBoss();
     this.clearVillagers();
     this.itemInventory.reset();
     this.weaponProgression.reset();
+    this.weaponLoadout.reset();
     this.timedChestTimer?.reset();
     this.playerController.reset({ x: 0, z: 0 });
     this.cameraRig = new OrbitCameraRig({
@@ -1694,24 +1743,43 @@ export class GameScene {
     const debugSkipPending = this.input.consumeDebugSkipStageRequest();
     const debugWeaponPending = this.input.consumeDebugGiveWeaponRequest();
     const debugGodPending = this.input.consumeDebugGodModeRequest();
+    const weaponSlotPending = this.input.consumeWeaponSlotRequest();
     const restartPending = this.input.consumeRestartRequest();
 
     if (restartPending && !this.playerController.isAlive()) {
       this.restart();
     }
 
+    const itemMods = this.itemInventory.getModifiers(this.gameData.items);
+
     if (this.playerController.isAlive()) {
       if (debugGodPending) {
         this.godMode = !this.godMode;
         this.hud?.showBanner(`God Mode: ${this.godMode ? 'ON' : 'OFF'}`, 'debug');
+      }
+      if (weaponSlotPending !== null && weaponSlotPending < PLAYABLE_WEAPON_IDS.length) {
+        const slotId = PLAYABLE_WEAPON_IDS[weaponSlotPending];
+        if (this.weaponProgression.selectWeapon(slotId)) {
+          this.weaponLoadout.clearDepletedFallback();
+          const entry = this.weaponEntries.get(slotId);
+          this.hud?.showBanner(`Weapon: ${entry?.name ?? slotId}`, 'weapon');
+        }
       }
       if (debugWeaponPending) {
         const res = this.weaponProgression.grantNextAvailableWeapon(
           this.gameData.weapons.weapons,
           PLAYABLE_WEAPON_IDS,
         );
-        if (res.weaponName) {
-          this.hud?.showBanner(`Weapon: ${res.weaponName}`, 'weapon');
+        if (res.weaponId) {
+          const entry = this.weaponEntries.get(res.weaponId);
+          if (entry && entry.ammoDrop !== null) {
+            const cur = this.weaponLoadout.getAmmo(entry.ammoDrop) ?? 0;
+            if (res.unlocked || cur === 0) {
+              this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+            }
+          }
+          this.weaponLoadout.clearDepletedFallback();
+          this.hud?.showBanner(`Weapon: ${res.weaponName ?? res.weaponId}`, 'weapon');
         }
       }
       if (debugSkipPending && this.xpTracker) {
@@ -1721,7 +1789,11 @@ export class GameScene {
             curStage,
             this.gameData.weapons.weapons,
           );
-          if (unlocked.unlocked && unlocked.weaponName) {
+          if (unlocked.unlocked && unlocked.weaponId) {
+            const entry = this.weaponEntries.get(unlocked.weaponId);
+            if (entry) {
+              this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+            }
             this.hud?.showBanner(`Weapon Unlocked: ${unlocked.weaponName}!`, 'weapon');
           }
         }
@@ -1739,10 +1811,108 @@ export class GameScene {
     }
 
     const combatRules = this.gameData.stages.combat;
-    const itemMods = this.itemInventory.getModifiers(this.gameData.items);
-    const activeWeapon = this.getActiveWeaponStats();
-    const effectiveCooldown = activeWeapon.cooldownSeconds / itemMods.attackSpeedMultiplier;
-    const effectiveDamage = Math.round(activeWeapon.damage * itemMods.weaponDamageMultiplier);
+    let activeWeapon = this.getActiveWeaponEntry();
+    const effectiveCooldown = (activeWeapon.cooldownSeconds ?? 0.32) / itemMods.attackSpeedMultiplier;
+    const effectiveDamage = Math.round((activeWeapon.damage ?? 25) * itemMods.weaponDamageMultiplier);
+
+    const applyEnemyDamage = (
+      v: ActiveVillager,
+      amount: number,
+      attackerOrigin: Vec3,
+      kbX: number,
+      kbZ: number,
+    ): void => {
+      if (!v.controller.isAlive()) {
+        return;
+      }
+      const vPos = v.controller.getPosition();
+      const hit = v.controller.takeDirectionalDamage(
+        amount,
+        attackerOrigin,
+        kbX,
+        kbZ,
+        combatRules.hitFlashSeconds,
+      );
+      this.hitParticles?.burst(
+        { x: vPos.x, y: 1.05, z: vPos.z },
+        hit.blockedByShield ? 0xb8c7d9 : 0xffd27d,
+        hit.blockedByShield ? 5 : 8,
+      );
+      this.damageNumbers?.spawn(
+        { x: vPos.x, y: 1.85, z: vPos.z },
+        hit.blockedByShield ? `${hit.applied} BLK` : `${hit.applied}`,
+        hit.blockedByShield ? 'blocked' : 'enemy',
+      );
+      if (hit.died) {
+        this.villagersKilled += 1;
+        this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
+        this.waveManager?.notifyEnemyKilled(v.wave);
+        const curW = this.getActiveWeaponEntry();
+        const drops = rollEnemyDrops({
+          tier: v.controller.getTier(),
+          dropsTable: this.gameData.enemies.drops,
+          baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
+          weaponHealDropMultiplier: curW.healDropMultiplier,
+          rng: this.rng,
+          weaponAmmoDrop: curW.ammoDrop,
+          weaponAmmoDropAmount: curW.ammoDropAmount,
+        });
+        this.pickupManager?.spawnDrops(
+          vPos,
+          drops,
+          this.gameData.stages.pickups.healRestoreHp,
+          this.rng,
+        );
+      }
+    };
+
+    const applyBossDamage = (amount: number, kbX: number, kbZ: number): void => {
+      if (!this.activeBoss?.controller.isAlive()) {
+        return;
+      }
+      const bPos = this.activeBoss.controller.getPosition();
+      const hit = this.activeBoss.controller.takeDamage(
+        amount,
+        kbX,
+        kbZ,
+        combatRules.hitFlashSeconds,
+      );
+      this.hitParticles?.burst({ x: bPos.x, y: 1.6, z: bPos.z }, 0xffb35c, 9);
+      this.damageNumbers?.spawn({ x: bPos.x, y: 3.1, z: bPos.z }, `${hit.applied}`, 'enemy');
+      if (hit.died) {
+        this.bossDefeatedThisStage = true;
+        this.lastKillPosition = { x: bPos.x, y: 0, z: bPos.z };
+        const curW = this.getActiveWeaponEntry();
+        const bossDrops = rollEnemyDrops({
+          tier: 'boss',
+          dropsTable: this.gameData.enemies.drops,
+          baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
+          weaponHealDropMultiplier: curW.healDropMultiplier,
+          rng: this.rng,
+          weaponAmmoDrop: curW.ammoDrop,
+          weaponAmmoDropAmount: curW.ammoDropAmount,
+        });
+        this.pickupManager?.spawnDrops(
+          bPos,
+          bossDrops,
+          this.gameData.stages.pickups.healRestoreHp,
+          this.rng,
+        );
+        this.spawnChestAt('boss', bPos);
+        const stage = this.xpTracker?.getSnapshot().stage ?? 5;
+        const unlock = this.weaponProgression.unlockAfterBossStage(
+          stage,
+          this.gameData.weapons.weapons,
+        );
+        if (unlock.unlocked && unlock.weaponId) {
+          const entry = this.weaponEntries.get(unlock.weaponId);
+          if (entry && entry.ammoDrop !== null) {
+            this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+          }
+          this.hud?.showBanner(`Weapon Unlocked: ${unlock.weaponName}!`, 'weapon');
+        }
+      }
+    };
 
     const applyPlayerHit = (
       amount: number,
@@ -1797,6 +1967,8 @@ export class GameScene {
       }
     };
 
+    const aimDirVec = new THREE.Vector3();
+
     this.physics.step(deltaSeconds, (fixedDt: number) => {
       if (!this.playerController) {
         return;
@@ -1812,124 +1984,142 @@ export class GameScene {
       jumpPending = false;
       dashPending = false;
 
-      // Player attack (Fists or unlocked Melee blade)
+      // Player attack (all 7 weapons: Fists/Melee arcs or Ranged projectiles + ammo fallback)
       const shouldAttack = attackPending || Boolean(this.input?.isAttackHeld());
       if (shouldAttack && this.playerController.isAlive()) {
+        activeWeapon = this.getActiveWeaponEntry();
+        const isRanged = activeWeapon.fireMode === 'projectile';
         const attack = this.playerController.tryTriggerFistsAttack(cameraYaw, {
           cooldownSeconds: effectiveCooldown,
         });
+
         if (attack.triggered) {
           const pPos = this.playerController.getPosition();
-          this.punchArc?.trigger(
-            pPos,
-            attack.dirX,
-            attack.dirZ,
-            activeWeapon.range,
-            attack.hand,
-            activeWeapon.id === 'melee' ? 0xd9ebff : 0xffe4a8,
-          );
 
-          for (const v of this.villagers) {
-            if (!v.controller.isAlive()) {
-              continue;
-            }
-            const vPos = v.controller.getPosition();
-            if (
-              isTargetInMeleeArc(
-                pPos,
-                { x: attack.dirX, z: attack.dirZ },
-                vPos,
-                v.controller.getRadius(),
-                activeWeapon.range,
-                activeWeapon.arcDeg,
-              )
-            ) {
-              const kb = computeKnockback(pPos, vPos, activeWeapon.knockback);
-              const hit = v.controller.takeDirectionalDamage(
-                effectiveDamage,
-                pPos,
-                kb.x,
-                kb.z,
-                combatRules.hitFlashSeconds,
+          if (isRanged && this.projectileManager && this.camera && this.physics) {
+            const shot = this.weaponLoadout.consumeShot(
+              activeWeapon,
+              this.gameData.weapons.emptyAmmoFallback,
+            );
+            if (shot.fired) {
+              this.camera.getWorldDirection(aimDirVec);
+              const range = activeWeapon.range ?? 40;
+              const camPos = this.camera.position;
+              const worldAimHit = this.physics.castRay(
+                { x: camPos.x, y: camPos.y, z: camPos.z },
+                { x: aimDirVec.x, y: aimDirVec.y, z: aimDirVec.z },
+                range + 10,
+                this.playerController.getCollider(),
               );
-              const fxOrigin: Vec3 = { x: vPos.x, y: 1.15, z: vPos.z };
-              this.hitParticles?.burst(fxOrigin, hit.blockedByShield ? 0xb8c7d9 : 0xffd27d, 8);
-              this.damageNumbers?.spawn(
-                { x: vPos.x, y: 1.9, z: vPos.z },
-                hit.blockedByShield ? `${hit.applied} BLK` : `${hit.applied}`,
-                hit.blockedByShield ? 'blocked' : 'enemy',
-              );
-              if (hit.died) {
-                this.villagersKilled += 1;
-                this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
-                this.waveManager?.notifyEnemyKilled(v.wave);
-                const drops = rollEnemyDrops({
-                  tier: v.controller.getTier(),
-                  dropsTable: this.gameData.enemies.drops,
-                  baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
-                  weaponHealDropMultiplier: activeWeapon.healDropMultiplier,
-                  rng: this.rng,
+              const dist = worldAimHit ? Math.max(4, worldAimHit.timeOfImpact) : range + 6;
+              const targetX = camPos.x + aimDirVec.x * dist;
+              const targetY = camPos.y + aimDirVec.y * dist;
+              const targetZ = camPos.z + aimDirVec.z * dist;
+
+              const muzzleOrigin: Vec3 = {
+                x: pPos.x + attack.dirX * 0.65,
+                y: pPos.y + 1.25,
+                z: pPos.z + attack.dirZ * 0.65,
+              };
+              const baseDx = targetX - muzzleOrigin.x;
+              const baseDy = targetY - muzzleOrigin.y;
+              const baseDz = targetZ - muzzleOrigin.z;
+              const baseLen = Math.hypot(baseDx, baseDy, baseDz);
+              const ndx = baseLen > 1e-4 ? baseDx / baseLen : attack.dirX;
+              const ndy = baseLen > 1e-4 ? baseDy / baseLen : 0;
+              const ndz = baseLen > 1e-4 ? baseDz / baseLen : attack.dirZ;
+
+              const pellets = Math.max(1, activeWeapon.pellets ?? 1);
+              const spreadRad = ((activeWeapon.spreadDeg ?? 0) * Math.PI) / 180;
+              const kind: PlayerProjectileKind =
+                activeWeapon.id === 'bow'
+                  ? 'arrow'
+                  : activeWeapon.id === 'shotgun'
+                    ? 'pellet'
+                    : activeWeapon.id === 'rpg'
+                      ? 'rocket'
+                      : 'bullet';
+
+              for (let p = 0; p < pellets; p += 1) {
+                const yawSpread = (this.rng() - 0.5) * spreadRad;
+                const pitchSpread = (this.rng() - 0.5) * spreadRad * 0.55;
+                const cosY = Math.cos(yawSpread);
+                const sinY = Math.sin(yawSpread);
+                const sdx = ndx * cosY - ndz * sinY;
+                const sdz = ndx * sinY + ndz * cosY;
+                const sdy = ndy + pitchSpread;
+
+                this.projectileManager.spawnPlayerProjectile({
+                  origin: muzzleOrigin,
+                  dir: { x: sdx, y: sdy, z: sdz },
+                  speed: activeWeapon.projectileSpeed ?? 42,
+                  maxRange: range,
+                  damage: effectiveDamage,
+                  knockback: activeWeapon.knockback ?? 5,
+                  pierce: activeWeapon.pierce ?? 1,
+                  blastRadius: activeWeapon.blastRadius ?? 0,
+                  kind,
                 });
-                this.pickupManager?.spawnDrops(
-                  vPos,
-                  drops,
-                  this.gameData.stages.pickups.healRestoreHp,
-                  this.rng,
+              }
+
+              if (activeWeapon.id !== 'bow') {
+                this.muzzleFlash?.trigger(
+                  muzzleOrigin,
+                  activeWeapon.id === 'rpg' ? 0xff8c42 : 0xffd27d,
+                  activeWeapon.id === 'shotgun' || activeWeapon.id === 'rpg' ? 0.72 : 0.45,
                 );
               }
             }
-          }
 
-          if (this.activeBoss?.controller.isAlive()) {
-            const bPos = this.activeBoss.controller.getPosition();
-            if (
-              isTargetInMeleeArc(
-                pPos,
-                { x: attack.dirX, z: attack.dirZ },
-                bPos,
-                this.activeBoss.controller.getRadius(),
-                activeWeapon.range,
-                activeWeapon.arcDeg,
-              )
-            ) {
-              const kb = computeKnockback(pPos, bPos, activeWeapon.knockback);
-              const hit = this.activeBoss.controller.takeDamage(
-                effectiveDamage,
-                kb.x,
-                kb.z,
-                combatRules.hitFlashSeconds,
-              );
-              this.hitParticles?.burst({ x: bPos.x, y: 1.6, z: bPos.z }, 0xffb35c, 9);
-              this.damageNumbers?.spawn(
-                { x: bPos.x, y: 3.1, z: bPos.z },
-                `${hit.applied}`,
-                'enemy',
-              );
-              if (hit.died) {
-                this.bossDefeatedThisStage = true;
-                this.lastKillPosition = { x: bPos.x, y: 0, z: bPos.z };
-                const bossDrops = rollEnemyDrops({
-                  tier: 'boss',
-                  dropsTable: this.gameData.enemies.drops,
-                  baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
-                  weaponHealDropMultiplier: activeWeapon.healDropMultiplier,
-                  rng: this.rng,
-                });
-                this.pickupManager?.spawnDrops(
+            if (shot.fellBackToMelee) {
+              this.weaponProgression.forceFallbackWeapon(this.gameData.weapons.emptyAmmoFallback);
+              this.hud?.showBanner('Out of Ammo — Switched to Melee', 'weapon');
+            }
+          } else {
+            const range = activeWeapon.range ?? 3.8;
+            const arcDeg = activeWeapon.arcDeg ?? 135;
+            const kbStrength = activeWeapon.knockback ?? 6.5;
+            this.punchArc?.trigger(
+              pPos,
+              attack.dirX,
+              attack.dirZ,
+              range,
+              attack.hand,
+              activeWeapon.id === 'melee' ? 0xd9ebff : 0xffe4a8,
+            );
+            for (const v of this.villagers) {
+              if (!v.controller.isAlive()) {
+                continue;
+              }
+              const vPos = v.controller.getPosition();
+              if (
+                isTargetInMeleeArc(
+                  pPos,
+                  { x: attack.dirX, z: attack.dirZ },
+                  vPos,
+                  v.controller.getRadius(),
+                  range,
+                  arcDeg,
+                )
+              ) {
+                const kb = computeKnockback(pPos, vPos, kbStrength);
+                applyEnemyDamage(v, effectiveDamage, pPos, kb.x, kb.z);
+              }
+            }
+            if (this.activeBoss?.controller.isAlive()) {
+              const bPos = this.activeBoss.controller.getPosition();
+              if (
+                isTargetInMeleeArc(
+                  pPos,
+                  { x: attack.dirX, z: attack.dirZ },
                   bPos,
-                  bossDrops,
-                  this.gameData.stages.pickups.healRestoreHp,
-                  this.rng,
-                );
-                this.spawnChestAt('boss', bPos);
-                const stage = this.xpTracker?.getSnapshot().stage ?? 5;
-                const unlock = this.weaponProgression.unlockAfterBossStage(
-                  stage,
-                  this.gameData.weapons.weapons,
-                );
-                if (unlock.unlocked && unlock.weaponName) {
-                  this.hud?.showBanner(`Weapon Unlocked: ${unlock.weaponName}!`, 'weapon');
-                }
+                  this.activeBoss.controller.getRadius(),
+                  range,
+                  arcDeg,
+                )
+              ) {
+                const kb = computeKnockback(pPos, bPos, kbStrength);
+                applyBossDamage(effectiveDamage, kb.x, kb.z);
               }
             }
           }
@@ -1937,7 +2127,7 @@ export class GameScene {
       }
       attackPending = false;
 
-      // Enemy AI update & strikes
+      // Enemy AI update & strikes (including Thrower rock lobbing)
       const pPos = this.playerController.getPosition();
       const pAlive = this.playerController.isAlive();
       const livingPositions: Vec3[] = [];
@@ -1958,23 +2148,89 @@ export class GameScene {
           continue;
         }
         if (strike && this.playerController.isAlive()) {
-          applyPlayerHit(strike.damage, strike.knockbackX, strike.knockbackZ, pPos);
+          if (strike.projectile && this.projectileManager) {
+            this.projectileManager.spawnEnemyRock({
+              origin: strike.projectile.origin,
+              velocity: strike.projectile.velocity,
+              gravity: strike.projectile.gravity,
+              damage: strike.damage,
+              knockback: Math.hypot(strike.knockbackX, strike.knockbackZ),
+            });
+          } else {
+            applyPlayerHit(strike.damage, strike.knockbackX, strike.knockbackZ, pPos);
+          }
         }
       }
 
-      // Iron Golem boss update & slam shockwave
-      if (this.activeBoss) {
-        const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
-        if (bossEvent) {
-          if (bossEvent.type === 'slam') {
-            this.activeBoss.visual.triggerShockwave();
-            this.hitParticles?.burst(
-              { x: bossEvent.origin.x, y: 0.35, z: bossEvent.origin.z },
-              0xff9c4a,
-              14,
-            );
+      // Update projectiles (arrows, bullets, pellets, rockets, enemy rocks)
+      if (this.projectileManager && this.physics) {
+        const projTargets = this.villagers
+          .filter((v) => v.controller.isAlive())
+          .map((v) => ({
+            id: v.id,
+            position: v.controller.getPosition(),
+            radius: v.controller.getRadius(),
+            height: v.controller.getArchetypeId() === 'stray_dog' ? 0.85 : 1.75,
+          }));
+        const bossTarget =
+          this.activeBoss && this.activeBoss.controller.isAlive()
+            ? {
+                id: 999999,
+                position: this.activeBoss.controller.getPosition(),
+                radius: this.activeBoss.controller.getRadius(),
+                height: 2.8,
+              }
+            : null;
+        const projRes = this.projectileManager.update(
+          fixedDt,
+          this.physics,
+          projTargets,
+          bossTarget,
+          pPos,
+          this.gameData.stages.player.colliderRadius,
+          pAlive,
+        );
+        for (const exp of projRes.explosions) {
+          this.hitParticles?.burst(
+            { x: exp.position.x, y: Math.max(0.4, exp.position.y), z: exp.position.z },
+            0xff8c3b,
+            16,
+          );
+        }
+        for (const eHit of projRes.enemyHits) {
+          const v = this.villagers.find((x) => x.id === eHit.targetId);
+          if (v) {
+            applyEnemyDamage(v, eHit.damage, eHit.attackerOrigin, eHit.knockbackX, eHit.knockbackZ);
           }
-          if (bossEvent.hitPlayer) {
+        }
+        for (const bHit of projRes.bossHits) {
+          applyBossDamage(bHit.damage, bHit.knockbackX, bHit.knockbackZ);
+        }
+        for (const pHit of projRes.playerHits) {
+          applyPlayerHit(pHit.damage, pHit.knockbackX, pHit.knockbackZ, pPos);
+        }
+      }
+
+      // Boss update (Iron Golem slam shockwave / Butcher charge & cleaver spin)
+      if (this.activeBoss) {
+        if (this.activeBoss.kind === 'iron_golem') {
+          const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+          if (bossEvent) {
+            if (bossEvent.type === 'slam') {
+              this.activeBoss.visual.triggerShockwave();
+              this.hitParticles?.burst(
+                { x: bossEvent.origin.x, y: 0.35, z: bossEvent.origin.z },
+                0xff9c4a,
+                14,
+              );
+            }
+            if (bossEvent.hitPlayer) {
+              applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
+            }
+          }
+        } else {
+          const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+          if (bossEvent && bossEvent.hitPlayer) {
             applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
           }
         }
@@ -2016,7 +2272,7 @@ export class GameScene {
         }
       }
 
-      // Update & collect 3D pickups (gold, XP, small heals)
+      // Update & collect 3D pickups (gold, XP, small heals, ammo)
       if (this.pickupManager && pAlive && this.waveManager) {
         const waveStatus = this.waveManager.getStatus();
         const needsHeal = this.playerController.getHp() < this.playerController.getMaxHp();
@@ -2037,6 +2293,30 @@ export class GameScene {
             `+${pickupResult.goldCollected}g`,
             'gold',
           );
+        }
+
+        if (pickupResult.ammoCollected.length > 0) {
+          for (const drop of pickupResult.ammoCollected) {
+            const addedRes = this.weaponLoadout.addAmmo(
+              drop.type,
+              drop.amount,
+              this.gameData.weapons.weapons,
+              itemMods.ammoCapacityMultiplier,
+              this.weaponProgression.getActiveWeaponId(),
+            );
+            if (addedRes.added > 0) {
+              this.damageNumbers?.spawn(
+                { x: pPos.x, y: pPos.y + 2.45, z: pPos.z },
+                `+${addedRes.added} ${AMMO_DISPLAY_NAMES[drop.type]}`,
+                'ammo',
+              );
+            }
+            if (addedRes.restoredWeaponId) {
+              this.weaponProgression.selectWeapon(addedRes.restoredWeaponId);
+              const wEntry = this.weaponEntries.get(addedRes.restoredWeaponId);
+              this.hud?.showBanner(`Re-equipped ${wEntry?.name ?? addedRes.restoredWeaponId}`, 'weapon');
+            }
+          }
         }
 
         if (pickupResult.healCollected > 0) {
@@ -2091,11 +2371,18 @@ export class GameScene {
     for (const v of this.villagers) {
       v.visual.sync(v.controller, deltaSeconds, this.camera);
     }
-    this.activeBoss?.visual.sync(this.activeBoss.controller, deltaSeconds);
+    if (this.activeBoss) {
+      if (this.activeBoss.kind === 'iron_golem') {
+        this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
+      } else {
+        this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
+      }
+    }
     this.chestManager?.update(deltaSeconds);
 
     this.hitParticles?.update(deltaSeconds);
     this.punchArc?.update(deltaSeconds);
+    this.muzzleFlash?.update(deltaSeconds);
     this.damageNumbers?.update(
       deltaSeconds,
       this.camera,

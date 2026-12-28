@@ -1,4 +1,4 @@
-import type { DropTableEntry, EnemyTier } from '../data';
+import type { AmmoType, DropTableEntry, EnemyTier } from '../data';
 
 export type Rng = () => number;
 
@@ -30,6 +30,7 @@ export interface RolledDrops {
   gold: number;
   xp: number;
   heal: boolean;
+  ammo: { type: AmmoType; amount: number } | null;
 }
 
 export interface RollEnemyDropsInput {
@@ -38,6 +39,8 @@ export interface RollEnemyDropsInput {
   baseHealDropChance: number;
   weaponHealDropMultiplier: number;
   rng: Rng;
+  weaponAmmoDrop?: AmmoType | null;
+  weaponAmmoDropAmount?: number;
 }
 
 export function rollEnemyDrops(input: RollEnemyDropsInput): RolledDrops {
@@ -72,5 +75,15 @@ export function rollEnemyDrops(input: RollEnemyDropsInput): RolledDrops {
   const effectiveHealChance = Math.min(1, input.baseHealDropChance * input.weaponHealDropMultiplier);
   const heal = input.rng() < effectiveHealChance;
 
-  return { gold, xp, heal };
+  let ammo: { type: AmmoType; amount: number } | null = null;
+  if (input.weaponAmmoDrop) {
+    if (input.rng() < entry.ammoChance) {
+      ammo = {
+        type: input.weaponAmmoDrop,
+        amount: Math.max(1, Math.floor(input.weaponAmmoDropAmount ?? 1)),
+      };
+    }
+  }
+
+  return { gold, xp, heal, ammo };
 }

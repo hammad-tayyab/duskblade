@@ -25,6 +25,18 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.enemies.maps.urban.elite[0]?.maxHp).toBeGreaterThan(0);
     expect(data.enemies.maps.urban.elite[1]?.frontBlockArcDeg).toBeGreaterThan(0);
     expect(data.enemies.maps.urban.bosses[0]?.slamRadius).toBeGreaterThan(0);
+    expect(data.enemies.maps.urban.bosses[1]?.spinRadius).toBeGreaterThan(0);
+    expect(data.enemies.maps.urban.basic[1]?.moveSpeed).toBeGreaterThan(
+      data.enemies.maps.urban.basic[0]!.moveSpeed!,
+    );
+    expect(data.enemies.maps.urban.basic[2]?.projectileSpeed).toBeGreaterThan(0);
+    for (const w of data.weapons.weapons) {
+      expect(w.damage).toBeGreaterThan(0);
+      if (w.ammoDrop !== null) {
+        expect(w.baseMaxAmmo).toBeGreaterThan(0);
+        expect(w.ammoDropAmount).toBeGreaterThan(0);
+      }
+    }
     expect(data.weapons.weapons[1]?.id).toBe('melee');
     expect(data.weapons.weapons[1]?.ammoDrop).toBeNull();
     expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(2);

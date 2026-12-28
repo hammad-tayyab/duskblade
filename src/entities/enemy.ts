@@ -12,7 +12,12 @@ import {
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 
-export type UrbanEnemyArchetypeId = 'villager' | 'weaponized_villager' | 'watchman';
+export type UrbanEnemyArchetypeId =
+  | 'villager'
+  | 'stray_dog'
+  | 'thrower'
+  | 'weaponized_villager'
+  | 'watchman';
 
 export interface VillagerStats {
   maxHp: number;
@@ -24,6 +29,9 @@ export interface VillagerStats {
   knockback: number;
   colliderRadius: number;
   colliderHalfHeight: number;
+  preferredRange?: number;
+  projectileSpeed?: number;
+  projectileGravity?: number;
   frontBlockArcDeg?: number;
   frontBlockDamageMultiplier?: number;
 }
@@ -34,6 +42,11 @@ export interface VillagerStrikeEvent {
   damage: number;
   knockbackX: number;
   knockbackZ: number;
+  projectile?: {
+    origin: Vec3;
+    velocity: Vec3;
+    gravity: number;
+  };
 }
 
 const CHARACTER_OFFSET = 0.02;
@@ -158,7 +171,28 @@ export class VillagerController {
       if (this.windupRemaining <= 0) {
         this.state = 'recover';
         this.attackCooldownRemaining = this.stats.attackCooldownSeconds;
-        if (playerAlive && distToPlayer <= this.stats.attackRange + 0.45) {
+        if (this.stats.projectileSpeed && this.stats.projectileGravity) {
+          if (playerAlive && distToPlayer <= this.stats.attackRange + 3.0) {
+            const origin: Vec3 = { x: this.posX, y: 1.35, z: this.posZ };
+            const targetY = playerPos.y + 0.9;
+            const horizDist = Math.max(0.5, distToPlayer);
+            const flightTime = Math.max(0.25, Math.min(1.6, horizDist / this.stats.projectileSpeed));
+            const vx = dxToPlayer / flightTime;
+            const vz = dzToPlayer / flightTime;
+            const vy = (targetY - origin.y + 0.5 * this.stats.projectileGravity * flightTime * flightTime) / flightTime;
+            const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback);
+            strikeEvent = {
+              damage: this.stats.damage,
+              knockbackX: kb.x,
+              knockbackZ: kb.z,
+              projectile: {
+                origin,
+                velocity: { x: vx, y: vy, z: vz },
+                gravity: this.stats.projectileGravity,
+              },
+            };
+          }
+        } else if (playerAlive && distToPlayer <= this.stats.attackRange + 0.45) {
           const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback);
           strikeEvent = {
             damage: this.stats.damage,
@@ -173,11 +207,18 @@ export class VillagerController {
         this.state = 'chase';
       }
     } else if (playerAlive) {
+      const isRanged = Boolean(this.stats.projectileSpeed && this.stats.projectileGravity);
+      const preferredRange = this.stats.preferredRange ?? this.stats.attackRange * 0.8;
       if (distToPlayer <= this.stats.attackRange && this.attackCooldownRemaining <= 0) {
         this.state = 'windup';
         this.windupRemaining = this.stats.attackWindupSeconds;
         this.moving = false;
-      } else if (distToPlayer > this.stats.attackRange * 0.8) {
+      } else if (isRanged && distToPlayer < preferredRange * 0.65) {
+        // Thrower backs up slightly to keep midrange spacing
+        moveX = -dirX;
+        moveZ = -dirZ;
+        this.moving = true;
+      } else if (distToPlayer > (isRanged ? preferredRange : this.stats.attackRange * 0.8)) {
         let sepX = 0;
         let sepZ = 0;
         for (const n of neighbors) {
@@ -368,12 +409,19 @@ export interface VillagerSharedAssets {
   bladeGeo: THREE.BufferGeometry;
   shieldGeo: THREE.BufferGeometry;
   helmetGeo: THREE.BufferGeometry;
+  dogBodyGeo: THREE.BufferGeometry;
+  dogHeadGeo: THREE.BufferGeometry;
+  dogSnoutGeo: THREE.BufferGeometry;
+  dogLegGeo: THREE.BufferGeometry;
+  dogTailGeo: THREE.BufferGeometry;
+  rockGeo: THREE.BufferGeometry;
   skinMat: THREE.MeshStandardMaterial;
   pantsMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
   woodMat: THREE.MeshStandardMaterial;
   metalMat: THREE.MeshStandardMaterial;
   shieldMat: THREE.MeshStandardMaterial;
+  rockMat: THREE.MeshStandardMaterial;
   hpBgMat: THREE.MeshBasicMaterial;
   hpFillMat: THREE.MeshBasicMaterial;
   hpEliteFillMat: THREE.MeshBasicMaterial;
@@ -392,6 +440,12 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
   const bladeGeo = new THREE.BoxGeometry(0.06, 0.12, 0.92);
   const shieldGeo = new THREE.BoxGeometry(0.66, 0.84, 0.1);
   const helmetGeo = new THREE.BoxGeometry(0.48, 0.18, 0.48);
+  const dogBodyGeo = new THREE.BoxGeometry(0.4, 0.34, 0.78);
+  const dogHeadGeo = new THREE.BoxGeometry(0.32, 0.28, 0.32);
+  const dogSnoutGeo = new THREE.BoxGeometry(0.18, 0.14, 0.2);
+  const dogLegGeo = new THREE.BoxGeometry(0.12, 0.34, 0.12);
+  const dogTailGeo = new THREE.BoxGeometry(0.09, 0.09, 0.3);
+  const rockGeo = new THREE.IcosahedronGeometry(0.18, 0);
 
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xdfb190,
@@ -425,6 +479,11 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     roughness: 0.45,
     flatShading: true,
   });
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0x7a7672,
+    roughness: 0.9,
+    flatShading: true,
+  });
   const hpBgMat = new THREE.MeshBasicMaterial({
     color: 0x1a1412,
     side: THREE.DoubleSide,
@@ -450,12 +509,19 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     bladeGeo,
     shieldGeo,
     helmetGeo,
+    dogBodyGeo,
+    dogHeadGeo,
+    dogSnoutGeo,
+    dogLegGeo,
+    dogTailGeo,
+    rockGeo,
     skinMat,
     pantsMat,
     hairMat,
     woodMat,
     metalMat,
     shieldMat,
+    rockMat,
     hpBgMat,
     hpFillMat,
     hpEliteFillMat,
@@ -471,12 +537,19 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
       bladeGeo.dispose();
       shieldGeo.dispose();
       helmetGeo.dispose();
+      dogBodyGeo.dispose();
+      dogHeadGeo.dispose();
+      dogSnoutGeo.dispose();
+      dogLegGeo.dispose();
+      dogTailGeo.dispose();
+      rockGeo.dispose();
       skinMat.dispose();
       pantsMat.dispose();
       hairMat.dispose();
       woodMat.dispose();
       metalMat.dispose();
       shieldMat.dispose();
+      rockMat.dispose();
       hpBgMat.dispose();
       hpFillMat.dispose();
       hpEliteFillMat.dispose();
@@ -509,8 +582,9 @@ export class VillagerVisual {
     this.root.name = `enemy-${archetypeId}`;
     this.root.add(this.bodyGroup);
 
-    const isElite = archetypeId !== 'villager';
-    this.baseScale = archetypeId === 'watchman' ? 1.15 : archetypeId === 'weaponized_villager' ? 1.12 : 1.0;
+    const isElite = archetypeId === 'weaponized_villager' || archetypeId === 'watchman';
+    this.baseScale =
+      archetypeId === 'watchman' ? 1.15 : archetypeId === 'weaponized_villager' ? 1.12 : 1.0;
 
     this.tunicMaterial = new THREE.MeshStandardMaterial({
       color:
@@ -518,13 +592,67 @@ export class VillagerVisual {
           ? 0x33475c
           : archetypeId === 'weaponized_villager'
             ? 0x8f342c
-            : tunicHex,
+            : archetypeId === 'stray_dog'
+              ? 0x705239
+              : archetypeId === 'thrower'
+                ? 0x5c694a
+                : tunicHex,
       roughness: archetypeId === 'watchman' ? 0.58 : 0.84,
       metalness: archetypeId === 'watchman' ? 0.35 : 0.04,
       emissive: 0x000000,
       emissiveIntensity: 0,
       flatShading: true,
     });
+
+    if (archetypeId === 'stray_dog') {
+      const body = new THREE.Mesh(shared.dogBodyGeo, this.tunicMaterial);
+      body.position.set(0, 0.44, 0);
+      body.castShadow = true;
+      const head = new THREE.Mesh(shared.dogHeadGeo, this.tunicMaterial);
+      head.position.set(0, 0.62, 0.42);
+      head.castShadow = true;
+      const snout = new THREE.Mesh(shared.dogSnoutGeo, shared.pantsMat);
+      snout.position.set(0, 0.56, 0.64);
+      const tail = new THREE.Mesh(shared.dogTailGeo, this.tunicMaterial);
+      tail.position.set(0, 0.54, -0.46);
+      tail.rotation.x = 0.4;
+
+      this.leftLegPivot.position.set(-0.14, 0.32, 0.24);
+      const fl = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
+      fl.position.y = -0.17;
+      this.leftLegPivot.add(fl);
+      this.rightLegPivot.position.set(0.14, 0.32, 0.24);
+      const fr = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
+      fr.position.y = -0.17;
+      this.rightLegPivot.add(fr);
+      this.leftArmPivot.position.set(-0.14, 0.32, -0.24);
+      const bl = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
+      bl.position.y = -0.17;
+      this.leftArmPivot.add(bl);
+      this.rightArmPivot.position.set(0.14, 0.32, -0.24);
+      const br = new THREE.Mesh(shared.dogLegGeo, this.tunicMaterial);
+      br.position.y = -0.17;
+      this.rightArmPivot.add(br);
+
+      this.bodyGroup.add(
+        body,
+        head,
+        snout,
+        tail,
+        this.leftLegPivot,
+        this.rightLegPivot,
+        this.leftArmPivot,
+        this.rightArmPivot,
+      );
+      this.hpBarGroup.position.set(0, 1.25, 0);
+      this.hpBarGroup.visible = false;
+      const hpBg = new THREE.Mesh(shared.hpBgGeo, shared.hpBgMat);
+      this.hpFillMesh = new THREE.Mesh(shared.hpFillGeo, shared.hpFillMat);
+      this.hpFillMesh.position.z = 0.005;
+      this.hpBarGroup.add(hpBg, this.hpFillMesh);
+      this.root.add(this.hpBarGroup);
+      return;
+    }
 
     this.leftLegPivot.position.set(-0.15, 0.62, 0);
     const leftLeg = new THREE.Mesh(shared.legGeo, shared.pantsMat);
@@ -581,6 +709,11 @@ export class VillagerVisual {
       shield.position.set(0.24, -0.18, 0.36);
       shield.castShadow = true;
       this.leftArmPivot.add(shield);
+    } else if (archetypeId === 'thrower') {
+      const heldRock = new THREE.Mesh(shared.rockGeo, shared.rockMat);
+      heldRock.position.set(0, -0.4, 0.16);
+      heldRock.castShadow = true;
+      this.rightArmPivot.add(heldRock);
     }
 
     this.bodyGroup.scale.setScalar(this.baseScale);

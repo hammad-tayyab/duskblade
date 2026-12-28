@@ -1,0 +1,487 @@
+import * as THREE from 'three';
+import type { PhysicsWorld, Vec3 } from '../systems/physics';
+
+export type PlayerProjectileKind = 'arrow' | 'bullet' | 'pellet' | 'rocket';
+
+export interface PlayerProjectileSpawnOptions {
+  origin: Vec3;
+  dir: Vec3;
+  speed: number;
+  maxRange: number;
+  damage: number;
+  knockback: number;
+  pierce: number;
+  blastRadius: number;
+  kind: PlayerProjectileKind;
+}
+
+export interface EnemyRockSpawnOptions {
+  origin: Vec3;
+  velocity: Vec3;
+  gravity: number;
+  damage: number;
+  knockback: number;
+}
+
+export interface ProjectileEnemyTarget {
+  id: number;
+  position: Vec3;
+  radius: number;
+  height: number;
+}
+
+export interface ProjectileHitEvent {
+  targetId: number;
+  position: Vec3;
+  damage: number;
+  knockbackX: number;
+  knockbackZ: number;
+  attackerOrigin: Vec3;
+  isSplash: boolean;
+}
+
+export interface ProjectilePlayerHitEvent {
+  damage: number;
+  knockbackX: number;
+  knockbackZ: number;
+  position: Vec3;
+}
+
+export interface ProjectileExplosionEvent {
+  position: Vec3;
+  radius: number;
+}
+
+export interface ProjectileUpdateResult {
+  enemyHits: ProjectileHitEvent[];
+  bossHits: ProjectileHitEvent[];
+  playerHits: ProjectilePlayerHitEvent[];
+  explosions: ProjectileExplosionEvent[];
+}
+
+interface ActiveProjectile {
+  source: 'player' | 'enemy';
+  kind: PlayerProjectileKind | 'rock';
+  mesh: THREE.Object3D;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  traveled: number;
+  maxRange: number;
+  damage: number;
+  knockback: number;
+  pierceRemaining: number;
+  blastRadius: number;
+  hitIds: Set<number>;
+  originX: number;
+  originZ: number;
+  age: number;
+}
+
+interface BlastRingFx {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  radius: number;
+}
+
+const MAX_ROCK_LIFE = 4.0;
+
+export class ProjectileManager {
+  public readonly group = new THREE.Group();
+
+  private readonly arrowGeo: THREE.BufferGeometry;
+  private readonly bulletGeo: THREE.BufferGeometry;
+  private readonly pelletGeo: THREE.BufferGeometry;
+  private readonly rocketGeo: THREE.BufferGeometry;
+  private readonly rocketTipGeo: THREE.BufferGeometry;
+  private readonly rockGeo: THREE.BufferGeometry;
+  private readonly blastGeo: THREE.BufferGeometry;
+
+  private readonly arrowMat: THREE.MeshStandardMaterial;
+  private readonly bulletMat: THREE.MeshBasicMaterial;
+  private readonly rocketMat: THREE.MeshStandardMaterial;
+  private readonly tipMat: THREE.MeshBasicMaterial;
+  private readonly rockMat: THREE.MeshStandardMaterial;
+
+  private projectiles: ActiveProjectile[] = [];
+  private blasts: BlastRingFx[] = [];
+  private disposed = false;
+
+  public constructor() {
+    this.group.name = 'projectiles-group';
+
+    this.arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 0.85);
+    this.bulletGeo = new THREE.BoxGeometry(0.07, 0.07, 0.42);
+    this.pelletGeo = new THREE.BoxGeometry(0.06, 0.06, 0.24);
+    this.rocketGeo = new THREE.CylinderGeometry(0.09, 0.1, 0.56, 6);
+    this.rocketGeo.rotateX(Math.PI / 2);
+    this.rocketTipGeo = new THREE.ConeGeometry(0.11, 0.24, 6);
+    this.rocketTipGeo.rotateX(Math.PI / 2);
+    this.rockGeo = new THREE.IcosahedronGeometry(0.22, 0);
+    this.blastGeo = new THREE.RingGeometry(0.55, 1.0, 28);
+    this.blastGeo.rotateX(-Math.PI / 2);
+
+    this.arrowMat = new THREE.MeshStandardMaterial({
+      color: 0xd9c29c,
+      roughness: 0.72,
+      flatShading: true,
+    });
+    // Keep brightness below lamp-bloom threshold (1.25)
+    this.bulletMat = new THREE.MeshBasicMaterial({ color: 0xffd275 });
+    this.rocketMat = new THREE.MeshStandardMaterial({
+      color: 0x5c6e46,
+      roughness: 0.65,
+      flatShading: true,
+    });
+    this.tipMat = new THREE.MeshBasicMaterial({ color: 0xff7b3b });
+    this.rockMat = new THREE.MeshStandardMaterial({
+      color: 0x7a7672,
+      roughness: 0.9,
+      flatShading: true,
+    });
+  }
+
+  public spawnPlayerProjectile(opts: PlayerProjectileSpawnOptions): void {
+    if (this.disposed) {
+      return;
+    }
+    const len = Math.hypot(opts.dir.x, opts.dir.y, opts.dir.z);
+    const dx = len > 1e-5 ? opts.dir.x / len : 0;
+    const dy = len > 1e-5 ? opts.dir.y / len : 0;
+    const dz = len > 1e-5 ? opts.dir.z / len : -1;
+
+    const mesh = this.createPlayerMesh(opts.kind);
+    mesh.position.set(opts.origin.x, opts.origin.y, opts.origin.z);
+    mesh.lookAt(opts.origin.x + dx, opts.origin.y + dy, opts.origin.z + dz);
+    this.group.add(mesh);
+
+    this.projectiles.push({
+      source: 'player',
+      kind: opts.kind,
+      mesh,
+      x: opts.origin.x,
+      y: opts.origin.y,
+      z: opts.origin.z,
+      vx: dx * opts.speed,
+      vy: dy * opts.speed,
+      vz: dz * opts.speed,
+      gravity: 0,
+      traveled: 0,
+      maxRange: opts.maxRange,
+      damage: opts.damage,
+      knockback: opts.knockback,
+      pierceRemaining: Math.max(1, opts.pierce),
+      blastRadius: opts.blastRadius,
+      hitIds: new Set<number>(),
+      originX: opts.origin.x,
+      originZ: opts.origin.z,
+      age: 0,
+    });
+  }
+
+  public spawnEnemyRock(opts: EnemyRockSpawnOptions): void {
+    if (this.disposed) {
+      return;
+    }
+    const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
+    mesh.castShadow = true;
+    mesh.position.set(opts.origin.x, opts.origin.y, opts.origin.z);
+    this.group.add(mesh);
+
+    this.projectiles.push({
+      source: 'enemy',
+      kind: 'rock',
+      mesh,
+      x: opts.origin.x,
+      y: opts.origin.y,
+      z: opts.origin.z,
+      vx: opts.velocity.x,
+      vy: opts.velocity.y,
+      vz: opts.velocity.z,
+      gravity: opts.gravity,
+      traveled: 0,
+      maxRange: 60,
+      damage: opts.damage,
+      knockback: opts.knockback,
+      pierceRemaining: 1,
+      blastRadius: 0,
+      hitIds: new Set<number>(),
+      originX: opts.origin.x,
+      originZ: opts.origin.z,
+      age: 0,
+    });
+  }
+
+  public update(
+    dt: number,
+    physics: PhysicsWorld,
+    enemies: readonly ProjectileEnemyTarget[],
+    boss: ProjectileEnemyTarget | null,
+    playerPos: Vec3,
+    playerRadius: number,
+    playerAlive: boolean,
+  ): ProjectileUpdateResult {
+    const safeDt = Math.max(0, dt);
+    const enemyHits: ProjectileHitEvent[] = [];
+    const bossHits: ProjectileHitEvent[] = [];
+    const playerHits: ProjectilePlayerHitEvent[] = [];
+    const explosions: ProjectileExplosionEvent[] = [];
+
+    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
+      const p = this.projectiles[i];
+      p.age += safeDt;
+      p.vy -= p.gravity * safeDt;
+
+      const stepX = p.vx * safeDt;
+      const stepY = p.vy * safeDt;
+      const stepZ = p.vz * safeDt;
+      const stepLen = Math.hypot(stepX, stepY, stepZ);
+
+      let expired = false;
+      let impacted = false;
+
+      if (stepLen > 1e-4) {
+        const hitWorld = physics.castRay(
+          { x: p.x, y: p.y, z: p.z },
+          { x: stepX / stepLen, y: stepY / stepLen, z: stepZ / stepLen },
+          stepLen,
+        );
+        if (hitWorld !== null) {
+          p.x += (stepX / stepLen) * hitWorld.timeOfImpact;
+          p.y += (stepY / stepLen) * hitWorld.timeOfImpact;
+          p.z += (stepZ / stepLen) * hitWorld.timeOfImpact;
+          impacted = true;
+        } else {
+          p.x += stepX;
+          p.y += stepY;
+          p.z += stepZ;
+        }
+      }
+
+      p.traveled += stepLen;
+      if (p.y <= 0.08 || p.traveled >= p.maxRange || p.age >= MAX_ROCK_LIFE) {
+        expired = true;
+      }
+
+      if (p.source === 'player') {
+        const speedXZ = Math.hypot(p.vx, p.vz);
+        const kbDirX = speedXZ > 1e-4 ? p.vx / speedXZ : 0;
+        const kbDirZ = speedXZ > 1e-4 ? p.vz / speedXZ : -1;
+
+        if (!impacted) {
+          for (const enemy of enemies) {
+            if (p.hitIds.has(enemy.id)) {
+              continue;
+            }
+            const distXZ = Math.hypot(p.x - enemy.position.x, p.z - enemy.position.z);
+            const inHeight = p.y >= enemy.position.y - 0.3 && p.y <= enemy.position.y + enemy.height + 0.45;
+            if (distXZ <= enemy.radius + 0.35 && inHeight) {
+              p.hitIds.add(enemy.id);
+              p.pierceRemaining -= 1;
+              if (p.blastRadius > 0) {
+                impacted = true;
+                break;
+              }
+              enemyHits.push({
+                targetId: enemy.id,
+                position: { x: p.x, y: p.y, z: p.z },
+                damage: p.damage,
+                knockbackX: kbDirX * p.knockback,
+                knockbackZ: kbDirZ * p.knockback,
+                attackerOrigin: { x: p.originX, y: p.y, z: p.originZ },
+                isSplash: false,
+              });
+              if (p.pierceRemaining <= 0) {
+                expired = true;
+                break;
+              }
+            }
+          }
+        }
+
+        if (!impacted && !expired && boss && !p.hitIds.has(-boss.id)) {
+          const distXZ = Math.hypot(p.x - boss.position.x, p.z - boss.position.z);
+          const inHeight = p.y >= boss.position.y - 0.4 && p.y <= boss.position.y + boss.height + 0.5;
+          if (distXZ <= boss.radius + 0.4 && inHeight) {
+            p.hitIds.add(-boss.id);
+            if (p.blastRadius > 0) {
+              impacted = true;
+            } else {
+              bossHits.push({
+                targetId: boss.id,
+                position: { x: p.x, y: p.y, z: p.z },
+                damage: p.damage,
+                knockbackX: kbDirX * p.knockback,
+                knockbackZ: kbDirZ * p.knockback,
+                attackerOrigin: { x: p.originX, y: p.y, z: p.originZ },
+                isSplash: false,
+              });
+              expired = true;
+            }
+          }
+        }
+
+        if ((impacted || expired) && p.blastRadius > 0) {
+          this.triggerExplosion(p.x, Math.max(0.15, p.y), p.z, p.blastRadius);
+          explosions.push({ position: { x: p.x, y: p.y, z: p.z }, radius: p.blastRadius });
+
+          for (const enemy of enemies) {
+            const dx = enemy.position.x - p.x;
+            const dz = enemy.position.z - p.z;
+            const d = Math.hypot(dx, dz);
+            if (d <= p.blastRadius + enemy.radius) {
+              const falloff = Math.max(0.45, 1 - (d / (p.blastRadius + enemy.radius)) * 0.55);
+              const nx = d > 1e-4 ? dx / d : kbDirX;
+              const nz = d > 1e-4 ? dz / d : kbDirZ;
+              enemyHits.push({
+                targetId: enemy.id,
+                position: { x: enemy.position.x, y: enemy.position.y + 1.0, z: enemy.position.z },
+                damage: Math.round(p.damage * falloff),
+                knockbackX: nx * p.knockback,
+                knockbackZ: nz * p.knockback,
+                attackerOrigin: { x: p.x, y: p.y, z: p.z },
+                isSplash: true,
+              });
+            }
+          }
+          if (boss) {
+            const dx = boss.position.x - p.x;
+            const dz = boss.position.z - p.z;
+            const d = Math.hypot(dx, dz);
+            if (d <= p.blastRadius + boss.radius) {
+              const falloff = Math.max(0.5, 1 - (d / (p.blastRadius + boss.radius)) * 0.5);
+              const nx = d > 1e-4 ? dx / d : kbDirX;
+              const nz = d > 1e-4 ? dz / d : kbDirZ;
+              bossHits.push({
+                targetId: boss.id,
+                position: { x: boss.position.x, y: boss.position.y + 1.5, z: boss.position.z },
+                damage: Math.round(p.damage * falloff),
+                knockbackX: nx * p.knockback,
+                knockbackZ: nz * p.knockback,
+                attackerOrigin: { x: p.x, y: p.y, z: p.z },
+                isSplash: true,
+              });
+            }
+          }
+          expired = true;
+        }
+      } else if (playerAlive) {
+        p.mesh.rotation.x += safeDt * 7;
+        p.mesh.rotation.z += safeDt * 5;
+        const distXZ = Math.hypot(p.x - playerPos.x, p.z - playerPos.z);
+        const inHeight = p.y >= playerPos.y - 0.1 && p.y <= playerPos.y + 2.0;
+        if (distXZ <= playerRadius + 0.35 && inHeight) {
+          const speedXZ = Math.hypot(p.vx, p.vz);
+          const nx = speedXZ > 1e-4 ? p.vx / speedXZ : 0;
+          const nz = speedXZ > 1e-4 ? p.vz / speedXZ : -1;
+          playerHits.push({
+            damage: p.damage,
+            knockbackX: nx * p.knockback,
+            knockbackZ: nz * p.knockback,
+            position: { x: p.x, y: p.y, z: p.z },
+          });
+          expired = true;
+        }
+      }
+
+      if (impacted || expired) {
+        this.group.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      } else {
+        p.mesh.position.set(p.x, p.y, p.z);
+      }
+    }
+
+    for (let i = this.blasts.length - 1; i >= 0; i -= 1) {
+      const b = this.blasts[i];
+      b.age += safeDt;
+      if (b.age >= b.life) {
+        this.group.remove(b.mesh);
+        b.mat.dispose();
+        this.blasts.splice(i, 1);
+        continue;
+      }
+      const t = b.age / b.life;
+      const ease = 1 - (1 - t) * (1 - t);
+      b.mesh.scale.setScalar(Math.max(0.25, b.radius * ease));
+      b.mat.opacity = 0.85 * (1 - t);
+    }
+
+    return { enemyHits, bossHits, playerHits, explosions };
+  }
+
+  public getActiveCount(): number {
+    return this.projectiles.length;
+  }
+
+  public clear(): void {
+    for (const p of this.projectiles) {
+      this.group.remove(p.mesh);
+    }
+    this.projectiles = [];
+    for (const b of this.blasts) {
+      this.group.remove(b.mesh);
+      b.mat.dispose();
+    }
+    this.blasts = [];
+  }
+
+  public dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.clear();
+    this.arrowGeo.dispose();
+    this.bulletGeo.dispose();
+    this.pelletGeo.dispose();
+    this.rocketGeo.dispose();
+    this.rocketTipGeo.dispose();
+    this.rockGeo.dispose();
+    this.blastGeo.dispose();
+    this.arrowMat.dispose();
+    this.bulletMat.dispose();
+    this.rocketMat.dispose();
+    this.tipMat.dispose();
+    this.rockMat.dispose();
+  }
+
+  private createPlayerMesh(kind: PlayerProjectileKind): THREE.Object3D {
+    if (kind === 'arrow') {
+      return new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    }
+    if (kind === 'pellet') {
+      return new THREE.Mesh(this.pelletGeo, this.bulletMat);
+    }
+    if (kind === 'rocket') {
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(this.rocketGeo, this.rocketMat);
+      const tip = new THREE.Mesh(this.rocketTipGeo, this.tipMat);
+      tip.position.z = 0.36;
+      group.add(body, tip);
+      return group;
+    }
+    return new THREE.Mesh(this.bulletGeo, this.bulletMat);
+  }
+
+  private triggerExplosion(x: number, y: number, z: number, radius: number): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xff8c3b,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.blastGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(0.5);
+    this.group.add(mesh);
+    this.blasts.push({ mesh, mat, age: 0, life: 0.38, radius });
+  }
+}

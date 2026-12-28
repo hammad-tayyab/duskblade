@@ -67,6 +67,19 @@ export class WeaponProgression {
     };
   }
 
+  public selectWeapon(weaponId: string): boolean {
+    if (!this.unlockedIds.has(weaponId)) {
+      return false;
+    }
+    this.activeWeaponId = weaponId;
+    return true;
+  }
+
+  public forceFallbackWeapon(fallbackId: string): void {
+    this.unlockedIds.add(fallbackId);
+    this.activeWeaponId = fallbackId;
+  }
+
   public getActiveWeaponId(): string {
     return this.activeWeaponId;
   }

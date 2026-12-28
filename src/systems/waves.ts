@@ -2,7 +2,12 @@ import type { DifficultyRules, EnemyTier } from '../data';
 import type { Vec3 } from './physics';
 
 export type WavePhase = 'wave1' | 'wave1_cleared_countdown' | 'wave2' | 'stage_waves_cleared';
-export type WaveArchetypeId = 'villager' | 'weaponized_villager' | 'watchman';
+export type WaveArchetypeId =
+  | 'villager'
+  | 'stray_dog'
+  | 'thrower'
+  | 'weaponized_villager'
+  | 'watchman';
 
 export interface StageEnemyCounts {
   total: number;
@@ -131,10 +136,22 @@ interface QueuedSpawn {
 
 const TIME_EPSILON = 1e-9;
 
-function buildWaveQueue(basicCount: number, elites: readonly WaveArchetypeId[]): QueuedSpawn[] {
+function buildWaveQueue(
+  basicCount: number,
+  elites: readonly WaveArchetypeId[],
+  stage: number,
+  wave: 1 | 2,
+): QueuedSpawn[] {
   const queue: QueuedSpawn[] = [];
   for (let i = 0; i < basicCount; i += 1) {
-    queue.push({ archetypeId: 'villager', tier: 'basic' });
+    let archetypeId: WaveArchetypeId = 'villager';
+    if (stage === 1) {
+      archetypeId = i === basicCount - 1 ? 'stray_dog' : 'villager';
+    } else {
+      const slot = (i + (wave === 2 ? 1 : 0)) % 4;
+      archetypeId = slot === 1 ? 'stray_dog' : slot === 3 ? 'thrower' : 'villager';
+    }
+    queue.push({ archetypeId, tier: 'basic' });
   }
   for (const eliteId of elites) {
     queue.push({ archetypeId: eliteId, tier: 'elite' });
@@ -189,8 +206,18 @@ export class WaveManager {
     this.wave1ClearedEmitted = false;
     this.wave2ClearedEmitted = false;
     this.spawnCooldown = 0;
-    this.wave1Queue = buildWaveQueue(comp.wave1Basic, comp.eliteScheduleWave1);
-    this.wave2Queue = buildWaveQueue(comp.wave2Basic, comp.eliteScheduleWave2);
+    this.wave1Queue = buildWaveQueue(
+      comp.wave1Basic,
+      comp.eliteScheduleWave1,
+      this.stage,
+      1,
+    );
+    this.wave2Queue = buildWaveQueue(
+      comp.wave2Basic,
+      comp.eliteScheduleWave2,
+      this.stage,
+      2,
+    );
     this.wave1Alive = 0;
     this.wave2Alive = 0;
     this.totalEnemiesInStage = comp.total;

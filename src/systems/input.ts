@@ -26,6 +26,15 @@ const INTERACT_CODES = new Set(['KeyE']);
 const DEBUG_SKIP_STAGE_CODES = new Set(['KeyK']);
 const DEBUG_GIVE_WEAPON_CODES = new Set(['KeyU']);
 const DEBUG_GOD_MODE_CODES = new Set(['KeyG']);
+const WEAPON_SLOT_CODES = new Map<string, number>([
+  ['Digit1', 0],
+  ['Digit2', 1],
+  ['Digit3', 2],
+  ['Digit4', 3],
+  ['Digit5', 4],
+  ['Digit6', 5],
+  ['Digit7', 6],
+]);
 
 function clampMouseDelta(value: number): number {
   if (!Number.isFinite(value)) {
@@ -46,6 +55,7 @@ export class DesktopInput {
   private debugSkipStageQueued = false;
   private debugGiveWeaponQueued = false;
   private debugGodModeQueued = false;
+  private weaponSlotQueued: number | null = null;
   private pendingMouseX = 0;
   private pendingMouseY = 0;
   private pointerLocked = false;
@@ -91,6 +101,10 @@ export class DesktopInput {
         }
         if (DEBUG_GOD_MODE_CODES.has(event.code)) {
           this.debugGodModeQueued = true;
+        }
+        const slotIndex = WEAPON_SLOT_CODES.get(event.code);
+        if (slotIndex !== undefined) {
+          this.weaponSlotQueued = slotIndex;
         }
       }
       if (ATTACK_CODES.has(event.code)) {
@@ -156,6 +170,7 @@ export class DesktopInput {
         this.debugSkipStageQueued = false;
         this.debugGiveWeaponQueued = false;
         this.debugGodModeQueued = false;
+        this.weaponSlotQueued = null;
         this.pendingMouseX = 0;
         this.pendingMouseY = 0;
       }
@@ -173,6 +188,7 @@ export class DesktopInput {
       this.debugSkipStageQueued = false;
       this.debugGiveWeaponQueued = false;
       this.debugGodModeQueued = false;
+      this.weaponSlotQueued = null;
       this.pendingMouseX = 0;
       this.pendingMouseY = 0;
     };
@@ -259,6 +275,12 @@ export class DesktopInput {
     return requested;
   }
 
+  public consumeWeaponSlotRequest(): number | null {
+    const slot = this.weaponSlotQueued;
+    this.weaponSlotQueued = null;
+    return slot;
+  }
+
   public releasePointerLock(): void {
     if (document.pointerLockElement === this.targetElement && typeof document.exitPointerLock === 'function') {
       try {
@@ -295,6 +317,7 @@ export class DesktopInput {
     this.debugSkipStageQueued = false;
     this.debugGiveWeaponQueued = false;
     this.debugGodModeQueued = false;
+    this.weaponSlotQueued = null;
     this.pendingMouseX = 0;
     this.pendingMouseY = 0;
     window.removeEventListener('keydown', this.onKeyDownBound);

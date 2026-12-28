@@ -460,11 +460,28 @@ body,
   font-weight: 700;
 }
 
+.hud-weapon-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
 .hud-weapon-label {
   color: rgba(246, 235, 224, 0.88);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.hud-ammo-label {
+  color: #cbe5ff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-ammo-label[data-low='true'] {
+  color: #ff9c7a;
 }
 
 /* Floating combat damage numbers */
@@ -515,6 +532,11 @@ body,
 .dmg-xp {
   color: #5ef2cf;
   font-size: 15px;
+}
+
+.dmg-ammo {
+  color: #f7c56b;
+  font-size: 14px;
 }
 
 .dmg-blocked {

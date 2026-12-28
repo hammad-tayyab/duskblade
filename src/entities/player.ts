@@ -541,8 +541,9 @@ export class PlayerVisual {
   private readonly rightLegPivot: THREE.Group;
   private readonly leftArmPivot: THREE.Group;
   private readonly rightArmPivot: THREE.Group;
-  private readonly meleeWeaponGroup: THREE.Group;
+  private readonly weaponProps = new Map<string, THREE.Group>();
   private readonly dashRingMaterial: THREE.MeshBasicMaterial;
+  private activeWeaponId = 'fists';
   private readonly dashRingMesh: THREE.Mesh;
   private readonly torsoMaterial: THREE.MeshStandardMaterial;
   private readonly visorMaterial: THREE.MeshStandardMaterial;
@@ -661,13 +662,14 @@ export class PlayerVisual {
     this.rightArmPivot = this.createArm(0.41, 1.24, this.torsoMaterial, skinMat);
     this.visualRoot.add(this.leftArmPivot, this.rightArmPivot);
 
-    // Low-poly melee blade unlocked after defeating Stage 5 Iron Golem
-    this.meleeWeaponGroup = new THREE.Group();
-    this.meleeWeaponGroup.position.set(0, -0.44, 0.08);
+    // Low-poly weapon props for all 6 non-fists weapons mounted on right hand
     const hiltMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.85, flatShading: true }),
     );
-    const bladeMat = this.trackMaterial(
+    const woodMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x8a5b32, roughness: 0.82, flatShading: true }),
+    );
+    const steelMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0xd0d8e2,
         metalness: 0.85,
@@ -675,16 +677,88 @@ export class PlayerVisual {
         flatShading: true,
       }),
     );
+    const gunMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x3a404a,
+        metalness: 0.72,
+        roughness: 0.36,
+        flatShading: true,
+      }),
+    );
+    const oliveMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x566843, roughness: 0.68, flatShading: true }),
+    );
+    const warheadMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xd65e33, roughness: 0.55, flatShading: true }),
+    );
+
+    const mountProp = (id: string, group: THREE.Group): void => {
+      group.position.set(0, -0.44, 0.08);
+      group.visible = false;
+      this.rightArmPivot.add(group);
+      this.weaponProps.set(id, group);
+    };
+
+    // Melee blade
+    const meleeG = new THREE.Group();
     const hilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.22, 0.08)), hiltMat);
     hilt.rotation.x = Math.PI / 2;
     const guard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.24, 0.06, 0.08)), hiltMat);
     guard.position.set(0, 0, 0.12);
-    const blade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.12, 0.82)), bladeMat);
+    const blade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.12, 0.82)), steelMat);
     blade.position.set(0, 0, 0.54);
     blade.castShadow = true;
-    this.meleeWeaponGroup.add(hilt, guard, blade);
-    this.meleeWeaponGroup.visible = false;
-    this.rightArmPivot.add(this.meleeWeaponGroup);
+    meleeG.add(hilt, guard, blade);
+    mountProp('melee', meleeG);
+
+    // Bow
+    const bowG = new THREE.Group();
+    const bowLimb = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.96, 0.08)), woodMat);
+    bowLimb.position.set(0, 0.08, 0.24);
+    const bowString = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.02, 0.92, 0.02)), steelMat);
+    bowString.position.set(0, 0.08, 0.08);
+    bowG.add(bowLimb, bowString);
+    mountProp('bow', bowG);
+
+    // Pistol
+    const pistolG = new THREE.Group();
+    const pSlide = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.11, 0.34)), gunMat);
+    pSlide.position.set(0, 0.04, 0.2);
+    const pGrip = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.18, 0.1)), hiltMat);
+    pGrip.position.set(0, -0.06, 0.08);
+    pistolG.add(pSlide, pGrip);
+    mountProp('pistol', pistolG);
+
+    // Shotgun
+    const shotG = new THREE.Group();
+    const sStock = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.12, 0.38)), woodMat);
+    sStock.position.set(0, 0, 0.04);
+    const sBarrel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.12, 0.1, 0.62)), gunMat);
+    sBarrel.position.set(0, 0.05, 0.44);
+    shotG.add(sStock, sBarrel);
+    mountProp('shotgun', shotG);
+
+    // AR
+    const arG = new THREE.Group();
+    const arBody = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.14, 0.62)), gunMat);
+    arBody.position.set(0, 0.04, 0.28);
+    const arBarrel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.05, 0.05, 0.38)), steelMat);
+    arBarrel.position.set(0, 0.06, 0.72);
+    const arMag = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.06, 0.22, 0.1)), gunMat);
+    arMag.position.set(0, -0.1, 0.3);
+    arG.add(arBody, arBarrel, arMag);
+    mountProp('ar', arG);
+
+    // RPG
+    const rpgG = new THREE.Group();
+    const rpgTube = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.1, 0.1, 1.05, 7)), oliveMat);
+    rpgTube.rotation.x = Math.PI / 2;
+    rpgTube.position.set(0, 0.16, 0.3);
+    const rpgTip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.14, 0.32, 6)), warheadMat);
+    rpgTip.rotation.x = Math.PI / 2;
+    rpgTip.position.set(0, 0.16, 0.92);
+    rpgG.add(rpgTube, rpgTip);
+    mountProp('rpg', rpgG);
 
     // Head + forward-pointing cap/visor on +Z
     const headGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.44, 0.44));
@@ -730,7 +804,10 @@ export class PlayerVisual {
     groundY = 0,
     weaponId = 'fists',
   ): void {
-    this.meleeWeaponGroup.visible = weaponId === 'melee';
+    this.activeWeaponId = weaponId;
+    for (const [id, group] of this.weaponProps.entries()) {
+      group.visible = id === weaponId;
+    }
     const pos = controller.getPosition();
     this.root.position.set(pos.x, pos.y, pos.z);
     this.dashRingMesh.position.y = groundY + 0.028 - pos.y;
@@ -781,11 +858,17 @@ export class PlayerVisual {
         this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * swingBlend;
       }
 
-      // Crisp alternating fists punch animation
-      if (attackProgress > 0) {
+      // Crisp alternating fists/melee swing or ranged aim-and-recoil animation
+      const isRanged = this.activeWeaponId !== 'fists' && this.activeWeaponId !== 'melee';
+      if (isRanged) {
+        const recoil = attackProgress > 0 ? Math.sin(attackProgress * Math.PI) * 0.28 : 0;
+        this.rightArmPivot.rotation.x = -Math.PI / 2 - recoil;
+        this.rightArmPivot.position.z = -recoil * 0.45;
+        this.leftArmPivot.position.z = 0;
+      } else if (attackProgress > 0) {
         const punchArc = Math.sin(attackProgress * Math.PI);
         const punchAngle = -1.65 * punchArc;
-        if (punchHand === 'right') {
+        if (punchHand === 'right' || this.activeWeaponId === 'melee') {
           this.rightArmPivot.rotation.x = punchAngle;
           this.rightArmPivot.position.z = punchArc * 0.34;
           this.leftArmPivot.position.z = 0;

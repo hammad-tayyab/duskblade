@@ -38,8 +38,37 @@
           "colliderRadius": 0.42,
           "colliderHalfHeight": 0.42
         },
-        { "id": "stray_dog", "name": "Stray dog", "behaviour": "Fast, weak" },
-        { "id": "thrower", "name": "Thrower", "behaviour": "Lobs rocks" }
+        {
+          "id": "stray_dog",
+          "name": "Stray dog",
+          "behaviour": "Fast, weak",
+          "maxHp": 24,
+          "moveSpeed": 6.4,
+          "damage": 6,
+          "attackRange": 1.45,
+          "attackWindupSeconds": 0.22,
+          "attackCooldownSeconds": 0.95,
+          "knockback": 3.2,
+          "colliderRadius": 0.36,
+          "colliderHalfHeight": 0.24
+        },
+        {
+          "id": "thrower",
+          "name": "Thrower",
+          "behaviour": "Lobs rocks",
+          "maxHp": 38,
+          "moveSpeed": 3.1,
+          "damage": 9,
+          "attackRange": 17.0,
+          "preferredRange": 11.5,
+          "attackWindupSeconds": 0.55,
+          "attackCooldownSeconds": 2.1,
+          "knockback": 4.2,
+          "colliderRadius": 0.42,
+          "colliderHalfHeight": 0.42,
+          "projectileSpeed": 14.5,
+          "projectileGravity": 9.5
+        }
       ],
       "elite": [
         {
@@ -95,7 +124,34 @@
           "slamCooldownSeconds": 5.0,
           "slamJumpClearanceY": 1.15
         },
-        { "id": "butcher", "name": "Butcher", "bossStage": 10, "behaviour": "Charge and cleaver spin" }
+        {
+          "id": "butcher",
+          "name": "Butcher",
+          "bossStage": 10,
+          "behaviour": "Charge and cleaver spin",
+          "maxHp": 560,
+          "moveSpeed": 3.4,
+          "damage": 18,
+          "attackRange": 2.6,
+          "attackWindupSeconds": 0.45,
+          "attackCooldownSeconds": 1.35,
+          "knockback": 8.5,
+          "colliderRadius": 0.82,
+          "colliderHalfHeight": 0.95,
+          "chargeDamage": 24,
+          "chargeSpeed": 15.5,
+          "chargeWindupSeconds": 0.7,
+          "chargeDurationSeconds": 0.75,
+          "chargeCooldownSeconds": 5.5,
+          "chargeRecoverSeconds": 0.95,
+          "spinRadius": 4.2,
+          "spinTickDamage": 12,
+          "spinTickIntervalSeconds": 0.42,
+          "spinWindupSeconds": 0.6,
+          "spinDurationSeconds": 1.45,
+          "spinCooldownSeconds": 6.5,
+          "spinRecoverSeconds": 1.15
+        }
       ]
     },
     "countryside": {

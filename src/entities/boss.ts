@@ -628,3 +628,611 @@ export class IronGolemVisual {
     return mat;
   }
 }
+
+export interface ButcherStats {
+  maxHp: number;
+  moveSpeed: number;
+  damage: number;
+  attackRange: number;
+  attackWindupSeconds: number;
+  attackCooldownSeconds: number;
+  knockback: number;
+  colliderRadius: number;
+  colliderHalfHeight: number;
+  chargeDamage: number;
+  chargeSpeed: number;
+  chargeWindupSeconds: number;
+  chargeDurationSeconds: number;
+  chargeCooldownSeconds: number;
+  chargeRecoverSeconds: number;
+  spinRadius: number;
+  spinTickDamage: number;
+  spinTickIntervalSeconds: number;
+  spinWindupSeconds: number;
+  spinDurationSeconds: number;
+  spinCooldownSeconds: number;
+  spinRecoverSeconds: number;
+}
+
+export type ButcherState =
+  | 'chase'
+  | 'swipe_windup'
+  | 'charge_windup'
+  | 'charging'
+  | 'spin_windup'
+  | 'spinning'
+  | 'recover'
+  | 'dead';
+
+export interface ButcherAttackEvent {
+  type: 'swipe' | 'charge' | 'spin';
+  origin: Vec3;
+  radius: number;
+  damage: number;
+  hitPlayer: boolean;
+  knockbackX: number;
+  knockbackZ: number;
+}
+
+export class ButcherController {
+  private readonly physics: PhysicsWorld;
+  private readonly stats: ButcherStats;
+  private readonly centerY: number;
+  private readonly maxBoundX: number;
+  private readonly maxBoundZ: number;
+
+  private body: RAPIER.RigidBody | null;
+  private collider: RAPIER.Collider | null;
+  private controller: RAPIER.KinematicCharacterController | null;
+
+  private posX: number;
+  private posZ: number;
+  private facingYaw = 0;
+  private health: HealthState;
+  private state: ButcherState = 'chase';
+  private phaseRemaining = 0;
+  private attackCooldownRemaining = 0;
+  private chargeCooldownRemaining = 2.0;
+  private spinCooldownRemaining = 3.5;
+  private chargeDirX = 0;
+  private chargeDirZ = 1;
+  private chargeHitDealt = false;
+  private spinTickRemaining = 0;
+  private knockbackVx = 0;
+  private knockbackVz = 0;
+  private hitFlashRemaining = 0;
+  private moving = false;
+  private deathTimer = 0;
+  private disposed = false;
+
+  public constructor(
+    physics: PhysicsWorld,
+    stats: ButcherStats,
+    arenaBounds: ArenaBounds,
+    spawn: { x: number; z: number },
+  ) {
+    this.physics = physics;
+    this.stats = stats;
+    this.centerY = stats.colliderHalfHeight + stats.colliderRadius;
+    this.maxBoundX = arenaBounds.halfWidth - stats.colliderRadius;
+    this.maxBoundZ = arenaBounds.halfDepth - stats.colliderRadius;
+
+    this.posX = clamp(spawn.x, -this.maxBoundX, this.maxBoundX);
+    this.posZ = clamp(spawn.z, -this.maxBoundZ, this.maxBoundZ);
+    this.health = createHealth(stats.maxHp);
+
+    const handle = this.physics.addKinematicCapsule(
+      stats.colliderHalfHeight,
+      stats.colliderRadius,
+      { x: this.posX, y: this.centerY + CHARACTER_OFFSET, z: this.posZ },
+    );
+    this.body = handle.body;
+    this.collider = handle.collider;
+    this.controller = this.physics.createCharacterController(CHARACTER_OFFSET);
+  }
+
+  public updateFixed(
+    fixedDt: number,
+    playerPos: Vec3,
+    playerAlive: boolean,
+  ): ButcherAttackEvent | null {
+    if (this.disposed) {
+      return null;
+    }
+
+    tickHealthTimers(this.health, fixedDt);
+    this.hitFlashRemaining = Math.max(0, this.hitFlashRemaining - fixedDt);
+    this.attackCooldownRemaining = Math.max(0, this.attackCooldownRemaining - fixedDt);
+    this.chargeCooldownRemaining = Math.max(0, this.chargeCooldownRemaining - fixedDt);
+    this.spinCooldownRemaining = Math.max(0, this.spinCooldownRemaining - fixedDt);
+
+    if (!this.health.alive) {
+      this.deathTimer += fixedDt;
+      this.moving = false;
+      return null;
+    }
+
+    const kbDecay = Math.exp(-KNOCKBACK_DAMPING * fixedDt);
+    this.knockbackVx *= kbDecay;
+    this.knockbackVz *= kbDecay;
+
+    const dxToPlayer = playerPos.x - this.posX;
+    const dzToPlayer = playerPos.z - this.posZ;
+    const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer);
+    const dirX = distToPlayer > 1e-4 ? dxToPlayer / distToPlayer : 0;
+    const dirZ = distToPlayer > 1e-4 ? dzToPlayer / distToPlayer : 1;
+
+    let moveX = 0;
+    let moveZ = 0;
+    let speed = this.stats.moveSpeed;
+    let event: ButcherAttackEvent | null = null;
+
+    if (this.state === 'charge_windup') {
+      this.phaseRemaining -= fixedDt;
+      this.moving = false;
+      this.facingYaw = Math.atan2(this.chargeDirX, this.chargeDirZ);
+      if (this.phaseRemaining <= 0) {
+        this.state = 'charging';
+        this.phaseRemaining = this.stats.chargeDurationSeconds;
+        this.chargeHitDealt = false;
+      }
+    } else if (this.state === 'charging') {
+      this.phaseRemaining -= fixedDt;
+      moveX = this.chargeDirX;
+      moveZ = this.chargeDirZ;
+      speed = this.stats.chargeSpeed;
+      this.moving = true;
+      if (playerAlive && !this.chargeHitDealt && distToPlayer <= this.stats.colliderRadius + 1.05) {
+        this.chargeHitDealt = true;
+        const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback * 1.4);
+        event = {
+          type: 'charge',
+          origin: this.getPosition(),
+          radius: 1.65,
+          damage: this.stats.chargeDamage,
+          hitPlayer: true,
+          knockbackX: kb.x,
+          knockbackZ: kb.z,
+        };
+      }
+      if (this.phaseRemaining <= 0) {
+        this.state = 'recover';
+        this.phaseRemaining = this.stats.chargeRecoverSeconds;
+        this.chargeCooldownRemaining = this.stats.chargeCooldownSeconds;
+      }
+    } else if (this.state === 'spin_windup') {
+      this.phaseRemaining -= fixedDt;
+      this.moving = false;
+      if (this.phaseRemaining <= 0) {
+        this.state = 'spinning';
+        this.phaseRemaining = this.stats.spinDurationSeconds;
+        this.spinTickRemaining = 0;
+      }
+    } else if (this.state === 'spinning') {
+      this.phaseRemaining -= fixedDt;
+      this.spinTickRemaining -= fixedDt;
+      this.facingYaw += fixedDt * 18;
+      moveX = dirX;
+      moveZ = dirZ;
+      speed = this.stats.moveSpeed * 0.72;
+      this.moving = true;
+      if (this.spinTickRemaining <= 0) {
+        this.spinTickRemaining = this.stats.spinTickIntervalSeconds;
+        const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback * 0.85);
+        event = {
+          type: 'spin',
+          origin: this.getPosition(),
+          radius: this.stats.spinRadius,
+          damage: this.stats.spinTickDamage,
+          hitPlayer: playerAlive && distToPlayer <= this.stats.spinRadius,
+          knockbackX: kb.x,
+          knockbackZ: kb.z,
+        };
+      }
+      if (this.phaseRemaining <= 0) {
+        this.state = 'recover';
+        this.phaseRemaining = this.stats.spinRecoverSeconds;
+        this.spinCooldownRemaining = this.stats.spinCooldownSeconds;
+      }
+    } else if (this.state === 'swipe_windup') {
+      this.phaseRemaining -= fixedDt;
+      this.moving = false;
+      if (this.phaseRemaining <= 0) {
+        this.state = 'recover';
+        this.phaseRemaining = 0.5;
+        this.attackCooldownRemaining = this.stats.attackCooldownSeconds;
+        const kb = computeKnockback(this.getPosition(), playerPos, this.stats.knockback);
+        event = {
+          type: 'swipe',
+          origin: this.getPosition(),
+          radius: this.stats.attackRange,
+          damage: this.stats.damage,
+          hitPlayer: playerAlive && distToPlayer <= this.stats.attackRange + 0.6,
+          knockbackX: kb.x,
+          knockbackZ: kb.z,
+        };
+      }
+    } else if (this.state === 'recover') {
+      this.phaseRemaining -= fixedDt;
+      this.moving = false;
+      if (this.phaseRemaining <= 0) {
+        this.state = 'chase';
+      }
+    } else if (playerAlive) {
+      if (distToPlayer <= this.stats.spinRadius * 1.1 && this.spinCooldownRemaining <= 0) {
+        this.state = 'spin_windup';
+        this.phaseRemaining = this.stats.spinWindupSeconds;
+      } else if (
+        distToPlayer >= 4.5 &&
+        distToPlayer <= 16.5 &&
+        this.chargeCooldownRemaining <= 0
+      ) {
+        this.state = 'charge_windup';
+        this.phaseRemaining = this.stats.chargeWindupSeconds;
+        this.chargeDirX = dirX;
+        this.chargeDirZ = dirZ;
+      } else if (distToPlayer <= this.stats.attackRange && this.attackCooldownRemaining <= 0) {
+        this.state = 'swipe_windup';
+        this.phaseRemaining = this.stats.attackWindupSeconds;
+      } else if (distToPlayer > this.stats.attackRange * 0.85) {
+        moveX = dirX;
+        moveZ = dirZ;
+        this.moving = true;
+      }
+    }
+
+    const desiredDx = moveX * speed * fixedDt + this.knockbackVx * fixedDt;
+    const desiredDz = moveZ * speed * fixedDt + this.knockbackVz * fixedDt;
+
+    if (this.controller && this.collider && this.body) {
+      this.controller.computeColliderMovement(this.collider, {
+        x: desiredDx,
+        y: 0,
+        z: desiredDz,
+      });
+      const corrected = this.controller.computedMovement();
+      const current = this.body.translation();
+      this.posX = clamp(current.x + corrected.x, -this.maxBoundX, this.maxBoundX);
+      this.posZ = clamp(current.z + corrected.z, -this.maxBoundZ, this.maxBoundZ);
+      this.body.setNextKinematicTranslation({
+        x: this.posX,
+        y: this.centerY + CHARACTER_OFFSET,
+        z: this.posZ,
+      });
+    }
+
+    if (
+      playerAlive &&
+      distToPlayer > 0.05 &&
+      this.state !== 'charge_windup' &&
+      this.state !== 'charging' &&
+      this.state !== 'spinning'
+    ) {
+      const targetYaw = Math.atan2(dirX, dirZ);
+      const blend = 1 - Math.exp(-TURN_RATE * fixedDt);
+      this.facingYaw += wrapAngleDelta(targetYaw - this.facingYaw) * blend;
+    }
+
+    return event;
+  }
+
+  public takeDamage(
+    amount: number,
+    knockbackX: number,
+    knockbackZ: number,
+    hitFlashSeconds: number,
+  ): DamageResult {
+    const result = applyDamage(this.health, amount);
+    if (result.applied > 0) {
+      this.hitFlashRemaining = hitFlashSeconds;
+      this.knockbackVx = knockbackX * 0.28;
+      this.knockbackVz = knockbackZ * 0.28;
+    }
+    if (result.died) {
+      this.state = 'dead';
+      this.moving = false;
+      this.releasePhysics();
+    }
+    return result;
+  }
+
+  public getPosition(): Vec3 {
+    return { x: this.posX, y: 0, z: this.posZ };
+  }
+
+  public getFacingYaw(): number {
+    return this.facingYaw;
+  }
+
+  public getHp(): number {
+    return this.health.current;
+  }
+
+  public getMaxHp(): number {
+    return this.health.max;
+  }
+
+  public isAlive(): boolean {
+    return this.health.alive;
+  }
+
+  public getState(): ButcherState {
+    return this.state;
+  }
+
+  public getChargeDirection(): { x: number; z: number } {
+    return { x: this.chargeDirX, z: this.chargeDirZ };
+  }
+
+  public getRadius(): number {
+    return this.stats.colliderRadius;
+  }
+
+  public isHitFlashing(): boolean {
+    return this.hitFlashRemaining > 0;
+  }
+
+  public isMoving(): boolean {
+    return this.moving;
+  }
+
+  public getDeathTimer(): number {
+    return this.deathTimer;
+  }
+
+  public dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.releasePhysics();
+  }
+
+  private releasePhysics(): void {
+    if (this.controller) {
+      this.physics.removeCharacterController(this.controller);
+      this.controller = null;
+    }
+    if (this.body) {
+      this.physics.removeRigidBody(this.body);
+      this.body = null;
+      this.collider = null;
+    }
+  }
+}
+
+export class ButcherVisual {
+  public readonly root = new THREE.Group();
+  private readonly bodyGroup = new THREE.Group();
+  private readonly leftLegPivot = new THREE.Group();
+  private readonly rightLegPivot = new THREE.Group();
+  private readonly leftArmPivot = new THREE.Group();
+  private readonly rightArmPivot = new THREE.Group();
+  private readonly apronMat: THREE.MeshStandardMaterial;
+  private readonly chargeLaneMesh: THREE.Mesh;
+  private readonly spinRingMesh: THREE.Mesh;
+  private readonly spinRingMat: THREE.MeshBasicMaterial;
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+
+  private stridePhase = 0;
+  private deathFall = 0;
+
+  public constructor(spinRadius: number) {
+    this.root.name = 'butcher-root';
+    this.root.add(this.bodyGroup);
+
+    const skinMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd9a78b, roughness: 0.82, flatShading: true }),
+    );
+    const pantsMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x2b2626, roughness: 0.88, flatShading: true }),
+    );
+    this.apronMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x912925,
+        roughness: 0.78,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+        flatShading: true,
+      }),
+    );
+    const steelMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd0d7e0,
+        metalness: 0.86,
+        roughness: 0.24,
+        flatShading: true,
+      }),
+    );
+
+    const legGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.92, 0.36));
+    this.leftLegPivot.position.set(-0.3, 0.92, 0);
+    const lLeg = new THREE.Mesh(legGeo, pantsMat);
+    lLeg.position.y = -0.46;
+    lLeg.castShadow = true;
+    this.leftLegPivot.add(lLeg);
+
+    this.rightLegPivot.position.set(0.3, 0.92, 0);
+    const rLeg = new THREE.Mesh(legGeo, pantsMat);
+    rLeg.position.y = -0.46;
+    rLeg.castShadow = true;
+    this.rightLegPivot.add(rLeg);
+
+    const torso = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.28, 1.12, 0.82)), this.apronMat);
+    torso.position.set(0, 1.54, 0);
+    torso.castShadow = true;
+
+    const head = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.6, 0.56, 0.56)), skinMat);
+    head.position.set(0, 2.38, 0);
+    head.castShadow = true;
+
+    const mask = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.64, 0.26, 0.6)), pantsMat);
+    mask.position.set(0, 2.26, 0.02);
+
+    const armGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 0.95, 0.32));
+    this.leftArmPivot.position.set(-0.82, 1.94, 0);
+    const lArm = new THREE.Mesh(armGeo, skinMat);
+    lArm.position.y = -0.42;
+    lArm.castShadow = true;
+    this.leftArmPivot.add(lArm);
+
+    this.rightArmPivot.position.set(0.82, 1.94, 0);
+    const rArm = new THREE.Mesh(armGeo, skinMat);
+    rArm.position.y = -0.42;
+    rArm.castShadow = true;
+
+    // Oversized meat cleaver
+    const cleaverHandle = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.1, 0.14, 0.42)),
+      pantsMat,
+    );
+    cleaverHandle.position.set(0, -0.78, 0.32);
+    const cleaverBlade = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.08, 0.48, 1.25)),
+      steelMat,
+    );
+    cleaverBlade.position.set(0, -0.72, 1.05);
+    cleaverBlade.castShadow = true;
+    this.rightArmPivot.add(rArm, cleaverHandle, cleaverBlade);
+
+    this.bodyGroup.add(
+      this.leftLegPivot,
+      this.rightLegPivot,
+      torso,
+      head,
+      mask,
+      this.leftArmPivot,
+      this.rightArmPivot,
+    );
+
+    // Charge lane telegraph along local +Z
+    const laneGeo = this.trackGeo(new THREE.PlaneGeometry(1.9, 11.5));
+    laneGeo.rotateX(-Math.PI / 2);
+    laneGeo.translate(0, 0, 5.75);
+    const laneMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff4f3d,
+        transparent: true,
+        opacity: 0.3,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.chargeLaneMesh = new THREE.Mesh(laneGeo, laneMat);
+    this.chargeLaneMesh.position.y = 0.06;
+    this.chargeLaneMesh.visible = false;
+    this.root.add(this.chargeLaneMesh);
+
+    // Cleaver spin ring / slash disc
+    const ringGeo = this.trackGeo(new THREE.RingGeometry(spinRadius - 0.55, spinRadius, 36));
+    ringGeo.rotateX(-Math.PI / 2);
+    this.spinRingMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xff6b4a,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.spinRingMesh = new THREE.Mesh(ringGeo, this.spinRingMat);
+    this.spinRingMesh.position.y = 0.12;
+    this.spinRingMesh.visible = false;
+    this.root.add(this.spinRingMesh);
+  }
+
+  public sync(controller: ButcherController, deltaSeconds: number): void {
+    const pos = controller.getPosition();
+    this.root.position.set(pos.x, pos.y, pos.z);
+    this.bodyGroup.rotation.y = controller.getFacingYaw();
+
+    const state = controller.getState();
+    const blend = 1 - Math.exp(-10 * deltaSeconds);
+
+    if (state === 'dead') {
+      this.chargeLaneMesh.visible = false;
+      this.spinRingMesh.visible = false;
+      this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-8 * deltaSeconds));
+      this.bodyGroup.rotation.x = this.deathFall;
+      this.bodyGroup.position.y = Math.max(0.24, 0.42 * (1 - this.deathFall / (Math.PI / 2)));
+      const fadeScale = Math.max(0, 1 - Math.max(0, controller.getDeathTimer() - 0.9) / 0.6);
+      this.root.scale.setScalar(Math.max(0.01, fadeScale));
+      this.root.visible = controller.getDeathTimer() < 1.5;
+    } else {
+      this.root.visible = true;
+      this.root.scale.setScalar(1);
+      this.bodyGroup.rotation.x = state === 'charging' ? 0.25 : 0;
+      this.bodyGroup.position.y = 0;
+
+      if (state === 'charge_windup') {
+        const dir = controller.getChargeDirection();
+        this.chargeLaneMesh.visible = true;
+        this.chargeLaneMesh.rotation.y = Math.atan2(dir.x, dir.z);
+      } else {
+        this.chargeLaneMesh.visible = false;
+      }
+
+      if (state === 'spin_windup') {
+        this.spinRingMesh.visible = true;
+        this.spinRingMat.color.setHex(0xff5a3d);
+        this.spinRingMat.opacity = 0.42;
+        this.rightArmPivot.rotation.x += (-1.5 - this.rightArmPivot.rotation.x) * blend;
+      } else if (state === 'spinning') {
+        this.spinRingMesh.visible = true;
+        this.spinRingMat.color.setHex(0xffd27a);
+        this.spinRingMat.opacity = 0.72;
+        this.rightArmPivot.rotation.x = -1.55;
+      } else {
+        this.spinRingMesh.visible = false;
+        if (state === 'swipe_windup') {
+          this.rightArmPivot.rotation.x += (-2.3 - this.rightArmPivot.rotation.x) * blend;
+        } else if (controller.isMoving()) {
+          this.stridePhase += deltaSeconds * (state === 'charging' ? 14 : 7.2);
+          const swing = Math.sin(this.stridePhase) * 0.52;
+          this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * blend;
+          this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * blend;
+          this.leftArmPivot.rotation.x += (-swing * 0.65 - this.leftArmPivot.rotation.x) * blend;
+          this.rightArmPivot.rotation.x += (swing * 0.55 - this.rightArmPivot.rotation.x) * blend;
+        } else {
+          this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * blend;
+          this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * blend;
+          this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * blend;
+          this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * blend;
+        }
+      }
+    }
+
+    if (controller.isHitFlashing()) {
+      this.apronMat.emissive.setHex(0xffffff);
+      this.apronMat.emissiveIntensity = 0.85;
+    } else if (state === 'charge_windup' || state === 'spin_windup') {
+      this.apronMat.emissive.setHex(0xff4a33);
+      this.apronMat.emissiveIntensity = 0.45;
+    } else {
+      this.apronMat.emissive.setHex(0x000000);
+      this.apronMat.emissiveIntensity = 0;
+    }
+  }
+
+  public dispose(): void {
+    for (const g of this.geometries) {
+      g.dispose();
+    }
+    this.geometries.length = 0;
+    for (const m of this.materials) {
+      m.dispose();
+    }
+    this.materials.length = 0;
+  }
+
+  private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
+    this.geometries.push(geo);
+    return geo;
+  }
+
+  private trackMat<T extends THREE.Material>(mat: T): T {
+    this.materials.push(mat);
+    return mat;
+  }
+}

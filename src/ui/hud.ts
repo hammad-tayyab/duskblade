@@ -14,6 +14,8 @@ export interface HudState {
   maxHp: number;
   gold: number;
   weaponName: string;
+  ammoLabel: string;
+  ammoLow: boolean;
   wave: WaveStatusSnapshot;
   xp: XpSnapshot;
   timedChestCountdownSeconds: number;
@@ -78,6 +80,7 @@ export class HudOverlay {
   private readonly hpTextEl: HTMLSpanElement;
   private readonly goldValueEl: HTMLSpanElement;
   private readonly weaponValueEl: HTMLSpanElement;
+  private readonly ammoValueEl: HTMLSpanElement;
 
   private readonly itemsStripEl: HTMLDivElement;
   private lastItemsSignature = '';
@@ -212,11 +215,18 @@ export class HudOverlay {
     this.goldValueEl.textContent = '0';
     goldChip.append(goldLabel, this.goldValueEl);
 
+    const weaponGroup = document.createElement('div');
+    weaponGroup.className = 'hud-weapon-chip';
     this.weaponValueEl = document.createElement('span');
     this.weaponValueEl.className = 'hud-weapon-label';
     this.weaponValueEl.textContent = 'Fists';
+    this.ammoValueEl = document.createElement('span');
+    this.ammoValueEl.id = 'hud-ammo-value';
+    this.ammoValueEl.className = 'hud-ammo-label';
+    this.ammoValueEl.textContent = '∞';
+    weaponGroup.append(this.weaponValueEl, this.ammoValueEl);
 
-    metaRow.append(goldChip, this.weaponValueEl);
+    metaRow.append(goldChip, weaponGroup);
     this.vitalsPanel.append(hpBar, metaRow);
 
     // Bottom-right compact acquired items strip
@@ -271,6 +281,8 @@ export class HudOverlay {
 
     this.goldValueEl.textContent = `${Math.max(0, Math.floor(state.gold))}`;
     this.weaponValueEl.textContent = state.weaponName;
+    this.ammoValueEl.textContent = state.ammoLabel;
+    this.ammoValueEl.dataset.low = String(state.ammoLow);
 
     const sig = `${state.godMode ? 'G' : ''}|${state.reviveCharges}|${state.items
       .map((i) => `${i.id}:${i.count}`)

@@ -1,26 +1,29 @@
 import * as THREE from 'three';
-import type { ArenaBounds, PickupRules } from '../data';
+import type { AmmoType, ArenaBounds, PickupRules } from '../data';
 import type { RolledDrops, Rng } from '../systems/loot';
 import type { Vec3 } from '../systems/physics';
 
-export type PickupKind = 'gold' | 'xp' | 'heal';
+export type PickupKind = 'gold' | 'xp' | 'heal' | 'ammo';
 
 export interface PickupCollectEvent {
   kind: PickupKind;
   amount: number;
   position: Vec3;
+  ammoType?: AmmoType;
 }
 
 export interface PickupUpdateResult {
   goldCollected: number;
   xpCollected: number;
   healCollected: number;
+  ammoCollected: Array<{ type: AmmoType; amount: number }>;
   events: PickupCollectEvent[];
 }
 
 interface ActivePickup {
   kind: PickupKind;
   amount: number;
+  ammoType?: AmmoType;
   mesh: THREE.Object3D;
   x: number;
   y: number;
@@ -54,9 +57,11 @@ export class PickupManager {
   private readonly xpGeo: THREE.BufferGeometry;
   private readonly healBarHGeo: THREE.BufferGeometry;
   private readonly healBarVGeo: THREE.BufferGeometry;
+  private readonly ammoGeo: THREE.BufferGeometry;
   private readonly goldMat: THREE.MeshStandardMaterial;
   private readonly xpMat: THREE.MeshStandardMaterial;
   private readonly healMat: THREE.MeshStandardMaterial;
+  private readonly ammoMat: THREE.MeshStandardMaterial;
 
   private pickups: ActivePickup[] = [];
   private elapsedSeconds = 0;
@@ -76,6 +81,7 @@ export class PickupManager {
 
     this.healBarHGeo = new THREE.BoxGeometry(0.38, 0.13, 0.13);
     this.healBarVGeo = new THREE.BoxGeometry(0.13, 0.38, 0.13);
+    this.ammoGeo = new THREE.BoxGeometry(0.34, 0.22, 0.24);
 
     // Keep emissiveIntensity well below bloom threshold (1.25) so only street lamps bloom.
     this.goldMat = new THREE.MeshStandardMaterial({
@@ -102,6 +108,14 @@ export class PickupManager {
       emissiveIntensity: 0.65,
       flatShading: true,
     });
+    this.ammoMat = new THREE.MeshStandardMaterial({
+      color: 0xc29242,
+      metalness: 0.48,
+      roughness: 0.42,
+      emissive: 0x5e4214,
+      emissiveIntensity: 0.35,
+      flatShading: true,
+    });
   }
 
   public spawnDrops(origin: Vec3, drops: RolledDrops, healRestoreHp: number, rng: Rng): void {
@@ -109,7 +123,11 @@ export class PickupManager {
       return;
     }
 
-    const totalItems = Math.max(0, drops.gold) + (drops.xp > 0 ? 1 : 0) + (drops.heal ? 1 : 0);
+    const totalItems =
+      Math.max(0, drops.gold) +
+      (drops.xp > 0 ? 1 : 0) +
+      (drops.heal ? 1 : 0) +
+      (drops.ammo ? 1 : 0);
     if (totalItems === 0) {
       return;
     }
@@ -117,10 +135,10 @@ export class PickupManager {
     const baseAngle = rng() * Math.PI * 2;
     let index = 0;
 
-    const spawnOne = (kind: PickupKind, amount: number): void => {
+    const spawnOne = (kind: PickupKind, amount: number, ammoType?: AmmoType): void => {
       const angle = baseAngle + (index / totalItems) * Math.PI * 2 + (rng() - 0.5) * 0.35;
       index += 1;
-      const horizontalSpeed = (this.rules.scatterRadius * (1.8 + rng() * 0.9));
+      const horizontalSpeed = this.rules.scatterRadius * (1.8 + rng() * 0.9);
       const mesh = this.createMesh(kind);
       const startX = clamp(origin.x, -this.maxBoundX, this.maxBoundX);
       const startZ = clamp(origin.z, -this.maxBoundZ, this.maxBoundZ);
@@ -132,6 +150,7 @@ export class PickupManager {
       this.pickups.push({
         kind,
         amount,
+        ammoType,
         mesh,
         x: startX,
         y: startY,
@@ -153,6 +172,9 @@ export class PickupManager {
     if (drops.heal && healRestoreHp > 0) {
       spawnOne('heal', healRestoreHp);
     }
+    if (drops.ammo && drops.ammo.amount > 0) {
+      spawnOne('ammo', drops.ammo.amount, drops.ammo.type);
+    }
   }
 
   public update(
@@ -172,6 +194,7 @@ export class PickupManager {
     let goldCollected = 0;
     let xpCollected = 0;
     let healCollected = 0;
+    const ammoCollected: Array<{ type: AmmoType; amount: number }> = [];
     const events: PickupCollectEvent[] = [];
 
     for (let i = this.pickups.length - 1; i >= 0; i -= 1) {
@@ -206,12 +229,15 @@ export class PickupManager {
               goldCollected += p.amount;
             } else if (p.kind === 'xp') {
               xpCollected += p.amount;
+            } else if (p.kind === 'ammo' && p.ammoType) {
+              ammoCollected.push({ type: p.ammoType, amount: p.amount });
             } else {
               healCollected += p.amount;
             }
             events.push({
               kind: p.kind,
               amount: p.amount,
+              ammoType: p.ammoType,
               position: { x: p.x, y: p.y + 0.5, z: p.z },
             });
             this.group.remove(p.mesh);
@@ -238,7 +264,7 @@ export class PickupManager {
       p.mesh.rotation.y += SPIN_SPEED * safeDt;
     }
 
-    return { goldCollected, xpCollected, healCollected, events };
+    return { goldCollected, xpCollected, healCollected, ammoCollected, events };
   }
 
   public getActiveCount(): number {
@@ -262,9 +288,11 @@ export class PickupManager {
     this.xpGeo.dispose();
     this.healBarHGeo.dispose();
     this.healBarVGeo.dispose();
+    this.ammoGeo.dispose();
     this.goldMat.dispose();
     this.xpMat.dispose();
     this.healMat.dispose();
+    this.ammoMat.dispose();
   }
 
   private createMesh(kind: PickupKind): THREE.Object3D {
@@ -277,6 +305,11 @@ export class PickupManager {
       const gem = new THREE.Mesh(this.xpGeo, this.xpMat);
       gem.castShadow = true;
       return gem;
+    }
+    if (kind === 'ammo') {
+      const crate = new THREE.Mesh(this.ammoGeo, this.ammoMat);
+      crate.castShadow = true;
+      return crate;
     }
     const cross = new THREE.Group();
     const hBar = new THREE.Mesh(this.healBarHGeo, this.healMat);

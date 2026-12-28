@@ -113,6 +113,7 @@ export type DamageNumberKind =
   | 'heal'
   | 'gold'
   | 'xp'
+  | 'ammo'
   | 'blocked'
   | 'revive';
 
@@ -252,6 +253,68 @@ export class PunchArcEffect {
     const easeOut = 1 - (1 - t) * (1 - t);
     this.mesh.scale.setScalar(this.targetScale * (0.45 + easeOut * 0.55));
     this.material.opacity = 0.55 * (1 - t);
+  }
+
+  public clear(): void {
+    this.active = false;
+    this.mesh.visible = false;
+  }
+
+  public dispose(): void {
+    this.clear();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+export class MuzzleFlashEffect {
+  public readonly mesh: THREE.Mesh;
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly material: THREE.MeshBasicMaterial;
+  private age = 0;
+  private readonly life = 0.065;
+  private targetScale = 0.5;
+  private active = false;
+
+  public constructor() {
+    this.geometry = new THREE.OctahedronGeometry(0.45, 0);
+    // Keep color below bloom threshold so only lamps bloom
+    this.material = new THREE.MeshBasicMaterial({
+      color: 0xffd27d,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh.name = 'muzzle-flash-fx';
+    this.mesh.visible = false;
+  }
+
+  public trigger(origin: Vec3, colorHex = 0xffd27d, scale = 0.55): void {
+    this.age = 0;
+    this.active = true;
+    this.targetScale = scale;
+    this.material.color.setHex(colorHex);
+    this.material.opacity = 0.9;
+    this.mesh.position.set(origin.x, origin.y, origin.z);
+    this.mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    this.mesh.scale.setScalar(scale);
+    this.mesh.visible = true;
+  }
+
+  public update(deltaSeconds: number): void {
+    if (!this.active) {
+      return;
+    }
+    this.age += deltaSeconds;
+    if (this.age >= this.life) {
+      this.active = false;
+      this.mesh.visible = false;
+      return;
+    }
+    const t = this.age / this.life;
+    this.mesh.scale.setScalar(this.targetScale * (1 - t * 0.6));
+    this.material.opacity = 0.9 * (1 - t);
   }
 
   public clear(): void {

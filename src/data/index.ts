@@ -14,6 +14,7 @@ export interface WeaponEntry {
   name: string;
   stageStart: number;
   stageEnd: number;
+  fireMode?: 'melee' | 'projectile';
   ammoDrop: AmmoType | null;
   enemyTopWeapon: string;
   enemyTopWeaponNote?: string;
@@ -23,6 +24,13 @@ export interface WeaponEntry {
   arcDeg?: number;
   cooldownSeconds?: number;
   knockback?: number;
+  projectileSpeed?: number;
+  pellets?: number;
+  spreadDeg?: number;
+  pierce?: number;
+  blastRadius?: number;
+  baseMaxAmmo?: number;
+  ammoDropAmount?: number;
 }
 
 export interface WeaponData {
@@ -50,6 +58,9 @@ export interface EnemyArchetype {
   knockback?: number;
   colliderRadius?: number;
   colliderHalfHeight?: number;
+  preferredRange?: number;
+  projectileSpeed?: number;
+  projectileGravity?: number;
   frontBlockArcDeg?: number;
   frontBlockDamageMultiplier?: number;
 }
@@ -62,6 +73,19 @@ export interface BossArchetype extends EnemyArchetype {
   slamRecoverSeconds?: number;
   slamCooldownSeconds?: number;
   slamJumpClearanceY?: number;
+  chargeDamage?: number;
+  chargeSpeed?: number;
+  chargeWindupSeconds?: number;
+  chargeDurationSeconds?: number;
+  chargeCooldownSeconds?: number;
+  chargeRecoverSeconds?: number;
+  spinRadius?: number;
+  spinTickDamage?: number;
+  spinTickIntervalSeconds?: number;
+  spinWindupSeconds?: number;
+  spinDurationSeconds?: number;
+  spinCooldownSeconds?: number;
+  spinRecoverSeconds?: number;
 }
 
 export interface MapEnemyRoster {
@@ -324,6 +348,73 @@ function validateWeapons(weapons: WeaponData): void {
     'weapons.melee.cooldownSeconds',
   );
   assertPositiveFinite(melee.knockback, 'INVALID_MELEE_STATS', 'weapons.melee.knockback');
+
+  for (const weapon of weapons.weapons) {
+    if (
+      weapon.damage === undefined ||
+      weapon.range === undefined ||
+      weapon.arcDeg === undefined ||
+      weapon.cooldownSeconds === undefined ||
+      weapon.knockback === undefined
+    ) {
+      throw new DataValidationError(
+        'INVALID_WEAPON_STATS',
+        `Weapon "${weapon.id}" must define damage, range, arcDeg, cooldownSeconds, and knockback.`,
+      );
+    }
+    assertPositiveFinite(weapon.damage, 'INVALID_WEAPON_STATS', `weapons.${weapon.id}.damage`);
+    assertPositiveFinite(weapon.range, 'INVALID_WEAPON_STATS', `weapons.${weapon.id}.range`);
+    assertPositiveFinite(weapon.arcDeg, 'INVALID_WEAPON_STATS', `weapons.${weapon.id}.arcDeg`);
+    assertPositiveFinite(
+      weapon.cooldownSeconds,
+      'INVALID_WEAPON_STATS',
+      `weapons.${weapon.id}.cooldownSeconds`,
+    );
+    assertPositiveFinite(
+      weapon.knockback,
+      'INVALID_WEAPON_STATS',
+      `weapons.${weapon.id}.knockback`,
+    );
+    if (weapon.ammoDrop !== null) {
+      if (
+        weapon.projectileSpeed === undefined ||
+        weapon.pellets === undefined ||
+        weapon.pierce === undefined ||
+        weapon.baseMaxAmmo === undefined ||
+        weapon.ammoDropAmount === undefined
+      ) {
+        throw new DataValidationError(
+          'INVALID_RANGED_WEAPON_STATS',
+          `Ranged weapon "${weapon.id}" must define projectileSpeed, pellets, pierce, baseMaxAmmo, and ammoDropAmount.`,
+        );
+      }
+      assertPositiveFinite(
+        weapon.projectileSpeed,
+        'INVALID_RANGED_WEAPON_STATS',
+        `weapons.${weapon.id}.projectileSpeed`,
+      );
+      assertPositiveFinite(
+        weapon.pellets,
+        'INVALID_RANGED_WEAPON_STATS',
+        `weapons.${weapon.id}.pellets`,
+      );
+      assertPositiveFinite(
+        weapon.pierce,
+        'INVALID_RANGED_WEAPON_STATS',
+        `weapons.${weapon.id}.pierce`,
+      );
+      assertPositiveFinite(
+        weapon.baseMaxAmmo,
+        'INVALID_RANGED_WEAPON_STATS',
+        `weapons.${weapon.id}.baseMaxAmmo`,
+      );
+      assertPositiveFinite(
+        weapon.ammoDropAmount,
+        'INVALID_RANGED_WEAPON_STATS',
+        `weapons.${weapon.id}.ammoDropAmount`,
+      );
+    }
+  }
 }
 
 function validateItems(items: ItemsData): void {
@@ -638,6 +729,56 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     'INVALID_BOSS_STATS',
     'iron_golem.slamJumpClearanceY',
   );
+
+  const strayDog = enemies.maps.urban.basic.find((e) => e.id === 'stray_dog');
+  if (!strayDog?.maxHp || !strayDog.moveSpeed || !strayDog.damage) {
+    throw new DataValidationError(
+      'INVALID_ENEMY_STATS',
+      'Urban stray_dog in enemies.json must define combat stats.',
+    );
+  }
+  assertPositiveFinite(strayDog.maxHp, 'INVALID_ENEMY_STATS', 'stray_dog.maxHp');
+
+  const thrower = enemies.maps.urban.basic.find((e) => e.id === 'thrower');
+  if (
+    !thrower?.maxHp ||
+    !thrower.preferredRange ||
+    !thrower.projectileSpeed ||
+    !thrower.projectileGravity
+  ) {
+    throw new DataValidationError(
+      'INVALID_ENEMY_STATS',
+      'Urban thrower in enemies.json must define combat and projectile stats.',
+    );
+  }
+  assertPositiveFinite(thrower.maxHp, 'INVALID_ENEMY_STATS', 'thrower.maxHp');
+  assertPositiveFinite(thrower.projectileSpeed, 'INVALID_ENEMY_STATS', 'thrower.projectileSpeed');
+
+  const butcher = enemies.maps.urban.bosses.find((b) => b.id === 'butcher');
+  if (
+    !butcher?.maxHp ||
+    !butcher.chargeDamage ||
+    !butcher.chargeSpeed ||
+    !butcher.chargeWindupSeconds ||
+    !butcher.chargeDurationSeconds ||
+    !butcher.chargeCooldownSeconds ||
+    !butcher.chargeRecoverSeconds ||
+    !butcher.spinRadius ||
+    !butcher.spinTickDamage ||
+    !butcher.spinTickIntervalSeconds ||
+    !butcher.spinWindupSeconds ||
+    !butcher.spinDurationSeconds ||
+    !butcher.spinCooldownSeconds ||
+    !butcher.spinRecoverSeconds
+  ) {
+    throw new DataValidationError(
+      'INVALID_BOSS_STATS',
+      'Urban butcher in enemies.json must define full charge and spin stats.',
+    );
+  }
+  assertPositiveFinite(butcher.maxHp, 'INVALID_BOSS_STATS', 'butcher.maxHp');
+  assertPositiveFinite(butcher.chargeSpeed, 'INVALID_BOSS_STATS', 'butcher.chargeSpeed');
+  assertPositiveFinite(butcher.spinRadius, 'INVALID_BOSS_STATS', 'butcher.spinRadius');
   const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];
   if (
     stages.bossStages.length !== expectedBossStages.length ||

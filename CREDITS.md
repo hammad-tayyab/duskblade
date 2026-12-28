@@ -28,3 +28,4 @@ This project uses **only free-licence assets** (CC0, MIT, Apache-2.0, or equival
 | Procedural low-poly villager & hit spark FX | In-repo (Three.js primitives) | N/A | Project | Sprint 3 (`src/entities/enemy.ts`, `src/render/combat-fx.ts`) |
 | Procedural low-poly gold coin, XP gem & heal cross pickups | In-repo (Three.js primitives) | N/A | Project | Sprint 4 (`src/entities/pickup.ts`) |
 | Procedural low-poly chests, elite stick/blade/shield props, Iron Golem boss & shockwave FX, melee blade | In-repo (Three.js primitives) | N/A | Project | Sprints 5–6 (`src/entities/chest.ts`, `src/entities/boss.ts`, `src/entities/enemy.ts`, `src/entities/player.ts`) |
+| Procedural low-poly ranged weapons, projectiles, muzzle flash, Stray Dog, Thrower, Butcher boss & telegraphs | In-repo (Three.js primitives) | N/A | Project | Sprints 7–8 (`src/entities/projectile.ts`, `src/entities/player.ts`, `src/entities/enemy.ts`, `src/entities/boss.ts`, `src/render/combat-fx.ts`) |
