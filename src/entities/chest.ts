@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ArenaBounds } from '../data';
+import { applyCartoonOutlines, createCartoonOutlineMaterial } from '../render/lowpoly';
 import type { ChestKind } from '../systems/chests';
 import type { Vec3 } from '../systems/physics';
 
@@ -42,6 +43,7 @@ export class ChestManager {
   private readonly handleGeo: THREE.BufferGeometry;
   private readonly glowBedGeo: THREE.BufferGeometry;
   private readonly beaconGeo: THREE.BufferGeometry;
+  private readonly outlineMat: THREE.ShaderMaterial;
   private readonly materials: Map<string, THREE.MeshStandardMaterial | THREE.MeshBasicMaterial> =
     new Map();
 
@@ -65,6 +67,7 @@ export class ChestManager {
     this.handleGeo = new THREE.TorusGeometry(0.1, 0.025, 6, 10);
     this.glowBedGeo = new THREE.BoxGeometry(0.98, 0.08, 0.6);
     this.beaconGeo = new THREE.CylinderGeometry(0.14, 0.42, 4.2, 8, 1, true);
+    this.outlineMat = createCartoonOutlineMaterial(0.024, 0x16110e);
 
     const makeStd = (
       key: string,
@@ -214,6 +217,8 @@ export class ChestManager {
     beaconMesh.position.y = 2.1;
     chestGroup.add(beaconMesh);
 
+    applyCartoonOutlines(chestGroup, { sharedMaterial: this.outlineMat, minRadius: 0.16 });
+
     if (kind === 'boss') {
       chestGroup.scale.setScalar(1.22);
     }
@@ -350,6 +355,7 @@ export class ChestManager {
     this.handleGeo.dispose();
     this.glowBedGeo.dispose();
     this.beaconGeo.dispose();
+    this.outlineMat.dispose();
     for (const mat of this.materials.values()) {
       mat.dispose();
     }

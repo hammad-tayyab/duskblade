@@ -2814,10 +2814,19 @@ export class GameScene {
       if (this.mode === 'menu') {
         // Heroic Megabonk-style 3/4 close-up showcase of the bearded ranger framed cleanly right of the menu rail
         this.playerVisual.setMenuShowcasePose(this.elapsedSeconds, 'melee');
-        const swayX = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.42) * 0.48;
+        const isCompactLandscape =
+          this.lastViewportWidth <= 960 && this.lastViewportHeight <= 540;
+        const swayX = this.reducedMotion
+          ? 0
+          : Math.sin(this.elapsedSeconds * 0.42) * (isCompactLandscape ? 0.24 : 0.48);
         const swayY = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.3) * 0.07;
-        this.camera.position.set(0.65 + swayX, 1.72 + swayY, 4.15);
-        this.camera.lookAt(-0.92, 1.24, -1.6);
+        if (isCompactLandscape) {
+          this.camera.position.set(0.15 + swayX, 1.64 + swayY, 4.45);
+          this.camera.lookAt(-2.15, 1.22, -1.5);
+        } else {
+          this.camera.position.set(0.65 + swayX, 1.72 + swayY, 4.15);
+          this.camera.lookAt(-0.92, 1.24, -1.6);
+        }
       }
       this.sky?.update(deltaSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
       this.lights?.updateSunTarget({ x: 0, y: 0, z: 0 });
