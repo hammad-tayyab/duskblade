@@ -94,7 +94,10 @@ import { XpTracker } from '../systems/xp';
 import { HudOverlay } from '../ui/hud';
 import { createSvgIcon } from '../ui/icons';
 import { PauseOverlay } from '../ui/pause';
-import { TouchControlsOverlay } from '../ui/touch-controls';
+import {
+  requestMobileFullscreenLandscape,
+  TouchControlsOverlay,
+} from '../ui/touch-controls';
 
 export type GameMode = 'menu' | 'playing' | 'paused' | 'dead' | 'victory';
 
@@ -1304,6 +1307,9 @@ export class GameScene {
   }
 
   private startNewRunFromMenu(): void {
+    if (this.touchControls?.isEnabled()) {
+      requestMobileFullscreenLandscape();
+    }
     this.mainMenuOverlay?.hide();
     this.pauseOverlay?.hide();
     this.restart();

@@ -87,7 +87,7 @@ export class MainMenuOverlay {
 
     // Map / Biome selector (2x2 visual emblem cards)
     const mapSection = document.createElement('div');
-    mapSection.className = 'menu-section';
+    mapSection.className = 'menu-section menu-map-section';
     const mapLabel = document.createElement('div');
     mapLabel.className = 'menu-section-label';
     mapLabel.textContent = 'Choose Battlefield';
@@ -132,7 +132,7 @@ export class MainMenuOverlay {
 
     // Starting stage selector (1–35)
     const stageSection = document.createElement('div');
-    stageSection.className = 'menu-section';
+    stageSection.className = 'menu-section menu-stage-section';
     const stageHeader = document.createElement('div');
     stageHeader.className = 'menu-stage-header';
     const stageLabel = document.createElement('span');

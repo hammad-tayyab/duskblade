@@ -1,0 +1,22 @@
+{
+  "name": "Duskblade",
+  "short_name": "Duskblade",
+  "description": "Duskblade — 3D low-poly stylized action roguelite across 35 stages, 3 biomes, and 8 forged weapons.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14110e",
+  "theme_color": "#14110e",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

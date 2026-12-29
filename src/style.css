@@ -40,6 +40,8 @@ body,
   position: relative;
   width: 100%;
   height: 100%;
+  width: 100dvw;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -170,12 +172,18 @@ body,
   transition: opacity 180ms ease;
 }
 
+#app[data-touch-controls='false'] .touch-controls,
+#app[data-death-screen='true'] .touch-controls,
+#app[data-victory-screen='true'] .touch-controls,
+#app[data-menu-screen='true'] .touch-controls,
+#app[data-pause-screen='true'] .touch-controls {
+  display: none !important;
+}
+
 #app[data-pointer-locked='true'] .lock-hint,
 #app[data-touch-controls='true'] .lock-hint,
-#app[data-touch-controls='false'] .touch-controls,
 #app[data-death-screen='true'] .crosshair,
 #app[data-death-screen='true'] .lock-hint,
-#app[data-death-screen='true'] .touch-controls,
 #app[data-death-screen='true'] .hud-stage-panel,
 #app[data-death-screen='true'] .hud-boss-bar,
 #app[data-death-screen='true'] .hud-interact-prompt,
@@ -185,7 +193,6 @@ body,
 #app[data-death-screen='true'] .hud-pause-btn,
 #app[data-victory-screen='true'] .crosshair,
 #app[data-victory-screen='true'] .lock-hint,
-#app[data-victory-screen='true'] .touch-controls,
 #app[data-victory-screen='true'] .hud-stage-panel,
 #app[data-victory-screen='true'] .hud-boss-bar,
 #app[data-victory-screen='true'] .hud-interact-prompt,
@@ -195,7 +202,6 @@ body,
 #app[data-victory-screen='true'] .hud-pause-btn,
 #app[data-menu-screen='true'] .crosshair,
 #app[data-menu-screen='true'] .lock-hint,
-#app[data-menu-screen='true'] .touch-controls,
 #app[data-menu-screen='true'] .hud-stage-panel,
 #app[data-menu-screen='true'] .hud-boss-bar,
 #app[data-menu-screen='true'] .hud-interact-prompt,
@@ -205,7 +211,6 @@ body,
 #app[data-menu-screen='true'] .hud-pause-btn,
 #app[data-pause-screen='true'] .crosshair,
 #app[data-pause-screen='true'] .lock-hint,
-#app[data-pause-screen='true'] .touch-controls,
 #app[data-pause-screen='true'] .hud-pause-btn {
   opacity: 0;
   pointer-events: none;
@@ -2175,27 +2180,271 @@ body,
   }
 }
 
-/* Responsive Mobile & Small Screens */
-@media (max-width: 760px) {
+/* Mobile portrait-to-landscape fullscreen nudge banner */
+.touch-rotate-banner {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  border-radius: 999px;
+  background: rgba(20, 15, 12, 0.92);
+  border: 1px solid var(--border-brass);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(10px);
+  white-space: nowrap;
+}
+
+#app[data-touch-controls='true'] .touch-rotate-banner[data-dismissed='false'] {
+  display: inline-flex;
+}
+
+@media (orientation: landscape) {
+  .touch-rotate-banner {
+    display: none !important;
+  }
+}
+
+.touch-rotate-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.touch-rotate-action {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #f7ca72;
+  background: linear-gradient(155deg, #e46b38 0%, #b54520 100%);
+  color: #fff8ee;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.touch-rotate-dismiss {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+/* Mobile landscape compact touch-control proportions */
+@media (max-height: 500px) {
+  .touch-joystick-base {
+    width: 108px;
+    height: 108px;
+    left: max(14px, env(safe-area-inset-left, 0px) + 10px);
+    bottom: max(14px, env(safe-area-inset-bottom, 0px) + 10px);
+  }
+  .touch-joystick-nub {
+    width: 44px;
+    height: 44px;
+  }
+  .touch-action-cluster {
+    width: 168px;
+    height: 168px;
+    right: max(12px, env(safe-area-inset-right, 0px) + 10px);
+    bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
+  }
+  .touch-btn-attack {
+    width: 66px;
+    height: 66px;
+    right: 4px;
+    bottom: 4px;
+  }
+  .touch-btn-jump {
+    width: 48px;
+    height: 48px;
+    right: 4px;
+    bottom: 82px;
+  }
+  .touch-btn-dash {
+    width: 48px;
+    height: 48px;
+    right: 82px;
+    bottom: 10px;
+  }
+  .touch-btn-medkit {
+    width: 48px;
+    height: 48px;
+    right: 68px;
+    bottom: 70px;
+  }
+  .touch-btn-swap {
+    width: 42px;
+    height: 42px;
+    right: 122px;
+    bottom: 68px;
+  }
+  .touch-btn-interact {
+    width: 50px;
+    height: 50px;
+    right: 62px;
+    bottom: 124px;
+  }
+  .touch-btn-icon {
+    width: 19px;
+    height: 19px;
+  }
+  .touch-btn-icon-lg {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* Compact smaller Main Menu for mobile devices (both portrait & horizontal landscape) */
+@media (max-width: 960px), (max-height: 560px) {
   .main-menu {
     align-items: center;
     justify-content: center;
-    padding: 16px;
-    background: rgba(13, 10, 8, 0.72);
+    padding: max(10px, env(safe-area-inset-top, 0px) + 8px)
+      max(12px, env(safe-area-inset-right, 0px) + 10px)
+      max(10px, env(safe-area-inset-bottom, 0px) + 8px)
+      max(12px, env(safe-area-inset-left, 0px) + 10px);
+    background: rgba(13, 10, 8, 0.62);
   }
   .menu-best-pill {
-    top: 12px;
-    right: 50%;
-    transform: translateX(50%);
-    white-space: nowrap;
+    top: max(8px, env(safe-area-inset-top, 0px) + 6px);
+    right: max(10px, env(safe-area-inset-right, 0px) + 8px);
+    padding: 4px 10px;
+    font-size: 10.5px;
+    gap: 5px;
   }
   .menu-controls-bar {
     display: none;
   }
   .menu-rail {
-    padding: 18px 18px;
-    gap: 12px;
+    width: min(332px, calc(100dvw - 24px));
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+    padding: 12px 14px;
+    gap: 8px;
+    border-radius: 13px;
   }
+  .menu-eyebrow {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .menu-title {
+    font-size: 28px;
+    line-height: 0.98;
+  }
+  .menu-title-sub {
+    font-size: 9.5px;
+    letter-spacing: 0.28em;
+  }
+  .menu-section {
+    gap: 5px;
+  }
+  .menu-section-label {
+    font-size: 9.5px;
+  }
+  .menu-map-grid {
+    gap: 5px;
+  }
+  .menu-map-btn {
+    padding: 6px 8px;
+    gap: 7px;
+    border-radius: 9px;
+  }
+  .menu-map-icon-wrap {
+    width: 26px;
+    height: 26px;
+  }
+  .menu-map-icon {
+    width: 15px;
+    height: 15px;
+  }
+  .menu-map-name {
+    font-size: 11.5px;
+  }
+  .menu-map-hint {
+    font-size: 9.5px;
+  }
+  .menu-stage-presets {
+    gap: 4px;
+  }
+  .menu-preset-btn {
+    padding: 4px 0;
+    font-size: 10.5px;
+  }
+  .menu-step-btn {
+    width: 24px;
+    height: 24px;
+  }
+  .menu-stage-value {
+    font-size: 11.5px;
+  }
+  .menu-actions {
+    gap: 7px;
+  }
+  .menu-play-btn,
+  .menu-secondary-btn {
+    padding: 9px 12px;
+    font-size: 12.5px;
+    border-radius: 9px;
+  }
+}
+
+/* Horizontal mobile landscape: sleek 2-column compact menu fitting 100% above the fold */
+@media (orientation: landscape) and (max-height: 520px) {
+  .main-menu {
+    justify-content: flex-start;
+    padding-left: max(18px, env(safe-area-inset-left, 0px) + 14px);
+  }
+  .menu-rail {
+    width: min(510px, calc(100dvw - 32px));
+    display: grid;
+    grid-template-columns: 185px 1fr;
+    grid-template-rows: auto auto auto;
+    column-gap: 14px;
+    row-gap: 7px;
+    align-items: start;
+    padding: 11px 14px;
+  }
+  .menu-eyebrow {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .menu-title-wrap {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .menu-rule {
+    display: none;
+  }
+  .menu-actions {
+    grid-column: 1;
+    grid-row: 3;
+    flex-direction: column;
+    gap: 6px;
+    align-self: end;
+  }
+  .menu-map-section {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .menu-stage-section {
+    grid-column: 2;
+    grid-row: 3;
+  }
+}
+
+/* Responsive Mobile & Small Screens */
+@media (max-width: 760px) {
   .hud-stage-panel {
     width: calc(100vw - 24px);
     top: 10px;

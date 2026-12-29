@@ -35,6 +35,55 @@ const WEAPON_SLOT_ORDER = [
 const JOYSTICK_DEADZONE = 0.12;
 const LOOK_SENSITIVITY = 1.65;
 
+/**
+ * Requests browser fullscreen and locks screen orientation to horizontal landscape
+ * on supported mobile devices (fails silently on browsers like iOS Safari that restrict it).
+ */
+export function requestMobileFullscreenLandscape(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  const docEl = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  const lockLandscape = (): void => {
+    const orientation = screen?.orientation as
+      | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
+      | undefined;
+    if (orientation && typeof orientation.lock === 'function') {
+      try {
+        const lockPromise = orientation.lock('landscape');
+        if (lockPromise && typeof lockPromise.catch === 'function') {
+          lockPromise.catch(() => {
+            // Unsupported or blocked outside fullscreen
+          });
+        }
+      } catch {
+        // Ignore unsupported orientation lock
+      }
+    }
+  };
+
+  if (!document.fullscreenElement) {
+    try {
+      if (typeof docEl.requestFullscreen === 'function') {
+        const req = docEl.requestFullscreen({ navigationUI: 'hide' });
+        if (req && typeof req.then === 'function') {
+          req.then(lockLandscape).catch(() => {
+            lockLandscape();
+          });
+          return;
+        }
+      } else if (typeof docEl.webkitRequestFullscreen === 'function') {
+        docEl.webkitRequestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial
+    }
+  }
+  lockLandscape();
+}
+
 export function detectMobileTouchEnvironment(): boolean {
   if (typeof window === 'undefined') {
     return false;
@@ -46,10 +95,17 @@ export function detectMobileTouchEnvironment(): boolean {
   if (params.get('touch') === '0') {
     return false;
   }
-  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  const hasTouch = (navigator.maxTouchPoints ?? 0) > 0 || 'ontouchstart' in window;
-  const narrow = window.innerWidth <= 900;
-  return coarse || (hasTouch && narrow) || narrow;
+  const isFineMouse = window.matchMedia?.('(pointer: fine) and (hover: hover)').matches ?? false;
+  const isCoarsePrimary = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent ?? '');
+  return (isCoarsePrimary && !isFineMouse) || isMobileUA;
+}
+
+function isForcedTouchQuery(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  return new URLSearchParams(window.location.search).get('touch') === '1';
 }
 
 export class TouchControlsOverlay {
@@ -71,8 +127,10 @@ export class TouchControlsOverlay {
   private readonly interactBadge: HTMLSpanElement;
   private readonly weaponBar: HTMLDivElement;
   private readonly weaponCycleBtn: HTMLButtonElement;
+  private readonly rotateBanner: HTMLDivElement;
 
   private enabled = false;
+  private rotateDismissed = false;
   private joystickPointerId: number | null = null;
   private lookPointerId: number | null = null;
   private lookLastX = 0;
@@ -84,7 +142,7 @@ export class TouchControlsOverlay {
   private disposed = false;
 
   private readonly onResizeBound: () => void;
-  private readonly onFirstTouchBound: () => void;
+  private readonly onPointerDetectBound: (e: PointerEvent) => void;
   private readonly onWindowBlurBound: () => void;
 
   public constructor(container: HTMLElement, callbacks: TouchControlsCallbacks) {
@@ -96,7 +154,7 @@ export class TouchControlsOverlay {
     this.root.className = 'touch-controls';
     this.root.setAttribute('aria-label', 'Mobile touch controls');
 
-    // Full-screen touch camera look layer behind interactive controls
+    // Full-screen touch camera look layer behind interactive controls (touch/pen only)
     this.lookSurface = document.createElement('div');
     this.lookSurface.className = 'touch-look-surface';
 
@@ -200,32 +258,72 @@ export class TouchControlsOverlay {
     this.weaponBar.className = 'touch-weapon-bar';
     this.weaponBar.setAttribute('aria-label', 'Quick weapon switch');
 
+    // Compact horizontal/fullscreen nudge banner shown only when mobile device is held vertically
+    this.rotateBanner = document.createElement('div');
+    this.rotateBanner.id = 'touch-rotate-banner';
+    this.rotateBanner.className = 'touch-rotate-banner';
+    this.rotateBanner.dataset.dismissed = 'false';
+
+    const rotateText = document.createElement('span');
+    rotateText.className = 'touch-rotate-text';
+    rotateText.textContent = 'Play horizontal for best view';
+
+    const fsBtn = document.createElement('button');
+    fsBtn.type = 'button';
+    fsBtn.className = 'touch-rotate-action';
+    fsBtn.textContent = 'Landscape Fullscreen';
+    fsBtn.addEventListener('click', () => {
+      requestMobileFullscreenLandscape();
+    });
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'touch-rotate-dismiss';
+    dismissBtn.setAttribute('aria-label', 'Dismiss orientation hint');
+    dismissBtn.textContent = '✕';
+    dismissBtn.addEventListener('click', () => {
+      this.rotateDismissed = true;
+      this.rotateBanner.dataset.dismissed = 'true';
+    });
+
+    this.rotateBanner.append(rotateText, fsBtn, dismissBtn);
+
     this.root.append(this.lookSurface, this.joystickBase, this.weaponBar, actionCluster);
-    this.container.append(this.root);
+    this.container.append(this.root, this.rotateBanner);
 
     this.wireJoystick();
     this.wireLookSurface();
     this.wireActionButtons();
 
     this.onResizeBound = (): void => {
-      if (detectMobileTouchEnvironment() && !this.enabled) {
-        this.setEnabled(true);
+      if (!this.rotateDismissed && window.innerWidth > window.innerHeight) {
+        this.rotateBanner.dataset.dismissed = 'true';
+      } else if (!this.rotateDismissed && window.innerHeight > window.innerWidth) {
+        this.rotateBanner.dataset.dismissed = 'false';
       }
     };
-    this.onFirstTouchBound = (): void => {
-      if (!this.enabled) {
-        this.setEnabled(true);
+
+    // Switch cleanly between mouse (desktop pointer-lock) and real touch input
+    this.onPointerDetectBound = (e: PointerEvent): void => {
+      if (e.pointerType === 'touch') {
+        if (!this.enabled) {
+          this.setEnabled(true);
+        }
+      } else if (e.pointerType === 'mouse' && this.enabled && !isForcedTouchQuery()) {
+        this.setEnabled(false);
       }
     };
+
     this.onWindowBlurBound = (): void => {
       this.resetAllTouches();
     };
 
     window.addEventListener('resize', this.onResizeBound);
-    window.addEventListener('touchstart', this.onFirstTouchBound, { passive: true });
+    window.addEventListener('pointerdown', this.onPointerDetectBound, { passive: true, capture: true });
     window.addEventListener('blur', this.onWindowBlurBound);
 
     this.setEnabled(detectMobileTouchEnvironment());
+    this.onResizeBound();
     this.renderWeaponBar();
   }
 
@@ -297,9 +395,10 @@ export class TouchControlsOverlay {
     this.disposed = true;
     this.resetAllTouches();
     window.removeEventListener('resize', this.onResizeBound);
-    window.removeEventListener('touchstart', this.onFirstTouchBound);
+    window.removeEventListener('pointerdown', this.onPointerDetectBound, true);
     window.removeEventListener('blur', this.onWindowBlurBound);
     this.root.remove();
+    this.rotateBanner.remove();
   }
 
   private makeLabel(text: string): HTMLSpanElement {
@@ -379,6 +478,10 @@ export class TouchControlsOverlay {
 
   private wireLookSurface(): void {
     this.lookSurface.addEventListener('pointerdown', (e: PointerEvent) => {
+      // Never intercept desktop mouse clicks
+      if (e.pointerType === 'mouse' && !isForcedTouchQuery()) {
+        return;
+      }
       if (this.lookPointerId !== null) {
         return;
       }
