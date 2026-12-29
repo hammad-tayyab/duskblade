@@ -41,6 +41,8 @@ export interface RollEnemyDropsInput {
   rng: Rng;
   weaponAmmoDrop?: AmmoType | null;
   weaponAmmoDropAmount?: number;
+  killNumber?: number;
+  healDropEveryNKills?: number;
 }
 
 export function rollEnemyDrops(input: RollEnemyDropsInput): RolledDrops {
@@ -72,8 +74,19 @@ export function rollEnemyDrops(input: RollEnemyDropsInput): RolledDrops {
   const goldSpan = Math.max(1, entry.goldMax - entry.goldMin + 1);
   const gold = entry.goldMin + Math.floor(input.rng() * goldSpan);
   const xp = entry.xp;
-  const effectiveHealChance = Math.min(1, input.baseHealDropChance * input.weaponHealDropMultiplier);
-  const heal = input.rng() < effectiveHealChance;
+  let heal = false;
+  if (
+    input.healDropEveryNKills !== undefined &&
+    input.healDropEveryNKills > 0 &&
+    input.killNumber !== undefined &&
+    input.killNumber > 0
+  ) {
+    // Exact 1-of-N drop cadence (e.g. 1 of every 5 enemies drops a health pack)
+    heal = Math.floor(input.killNumber) % Math.floor(input.healDropEveryNKills) === 0;
+  } else {
+    const effectiveHealChance = Math.min(1, input.baseHealDropChance * input.weaponHealDropMultiplier);
+    heal = input.rng() < effectiveHealChance;
+  }
 
   let ammo: { type: AmmoType; amount: number } | null = null;
   if (input.weaponAmmoDrop) {

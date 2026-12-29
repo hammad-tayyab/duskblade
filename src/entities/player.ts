@@ -455,7 +455,30 @@ export class PlayerController {
     return this.slowMultiplier;
   }
 
-  public reset(spawn: { x: number; z: number } = { x: 0, z: 0 }): void {
+  /** Moves the player cleanly (e.g. on biome change) without resetting HP, max HP, or buffs. */
+  public teleportTo(spawn: { x: number; z: number } = { x: 0, z: 0 }): void {
+    const spawnX = clamp(spawn.x, -this.maxBoundX, this.maxBoundX);
+    const spawnZ = clamp(spawn.z, -this.maxBoundZ, this.maxBoundZ);
+    this.posX = spawnX;
+    this.posY = CHARACTER_OFFSET;
+    this.posZ = spawnZ;
+    this.verticalVelocity = 0;
+    this.grounded = true;
+    this.coyoteTimeRemaining = 0;
+    this.jumpBufferRemaining = 0;
+    this.dashTimeRemaining = 0;
+    this.knockbackVx = 0;
+    this.knockbackVz = 0;
+    this.moving = false;
+    this.body.setTranslation({ x: spawnX, y: this.centerY + CHARACTER_OFFSET, z: spawnZ }, true);
+    this.body.setNextKinematicTranslation({
+      x: spawnX,
+      y: this.centerY + CHARACTER_OFFSET,
+      z: spawnZ,
+    });
+  }
+
+  public reset(spawn: { x: number; z: number } = { x: 0, z: 0 }, initialMaxHp?: number): void {
     const spawnX = clamp(spawn.x, -this.maxBoundX, this.maxBoundX);
     const spawnZ = clamp(spawn.z, -this.maxBoundZ, this.maxBoundZ);
     this.posX = spawnX;
@@ -473,7 +496,11 @@ export class PlayerController {
     this.dashCooldownRemaining = 0;
     this.activeDashCooldownDuration = this.rules.dashCooldownSeconds;
     this.moving = false;
-    this.health = createHealth(this.rules.maxHp);
+    const resolvedMaxHp =
+      initialMaxHp !== undefined && Number.isFinite(initialMaxHp) && initialMaxHp > 0
+        ? initialMaxHp
+        : this.rules.maxHp;
+    this.health = createHealth(resolvedMaxHp);
     this.knockbackVx = 0;
     this.knockbackVz = 0;
     this.hitFlashRemaining = 0;

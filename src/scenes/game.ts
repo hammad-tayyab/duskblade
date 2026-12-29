@@ -961,7 +961,8 @@ export class GameScene {
     this.pickupManager?.setArenaBounds(bounds);
     this.chestManager?.setArenaBounds(bounds);
     this.waveManager?.setSpawnPoints(this.villagerSpawns);
-    this.playerController?.reset({ x: 0, z: 0 });
+    // Preserve player HP & milestone Max HP across biome switches (Stages 13 & 25)
+    this.playerController?.teleportTo({ x: 0, z: 0 });
     this.physics.syncQueries();
     if (!silent) {
       this.hud?.showBanner(`Entering ${targetMap.name}`, 'stage');
@@ -1539,8 +1540,9 @@ export class GameScene {
     );
     this.weaponProgression.reset();
     this.weaponLoadout.reset();
-    this.appliedMilestoneTier = 0;
     const startStage = this.selectedStartStage;
+    const startMilestone = computeCharacterMilestoneBonuses(startStage, this.gameData.stages.player);
+    this.appliedMilestoneTier = startMilestone.tier;
     if (startStage > 1) {
       this.weaponProgression.unlockForStartingStage(startStage, this.gameData.weapons.weapons);
       for (const id of this.weaponProgression.getUnlockedIds()) {
@@ -1551,7 +1553,11 @@ export class GameScene {
       }
     }
     this.timedChestTimer?.reset();
-    this.playerController.reset({ x: 0, z: 0 });
+    // Start fresh run with exact stage-tier Max HP: 1-5=100, 6-10=125, 11-15=150, 16-20=175, etc.
+    this.playerController.reset(
+      { x: 0, z: 0 },
+      this.gameData.stages.player.maxHp + startMilestone.maxHpBonus,
+    );
     this.cameraRig = new OrbitCameraRig({
       rules: this.gameData.stages.camera,
       initialYaw: 0,
@@ -3045,7 +3051,7 @@ export class GameScene {
         this.cameraRig?.addShake(0.16);
         this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
         if (!v.isMinion) {
-          this.waveManager?.notifyEnemyKilled(v.wave);
+          this.waveManager?.notifyEnemyKilled(v.wave, v.controller.getArchetypeId());
         }
         if (itemMods.lifestealOnKill > 0 && this.playerController) {
           const healed = this.playerController.heal(itemMods.lifestealOnKill);
@@ -3067,6 +3073,8 @@ export class GameScene {
           rng: this.rng,
           weaponAmmoDrop: curW.ammoDrop,
           weaponAmmoDropAmount: curW.ammoDropAmount,
+          killNumber: this.villagersKilled,
+          healDropEveryNKills: this.gameData.stages.player.healDropEveryNKills ?? 5,
         });
         this.pickupManager?.spawnDrops(
           vPos,

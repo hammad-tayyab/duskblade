@@ -171,6 +171,7 @@ export interface ArenaBounds {
 export interface PlayerRules {
   maxHp: number;
   baseHealDropChance: number;
+  healDropEveryNKills?: number;
   dashCooldownSeconds: number;
   moveSpeed: number;
   dashSpeed: number;
@@ -221,12 +222,18 @@ export interface ChestInteractionRules {
   interactRadius: number;
 }
 
+export interface RockShooterSwarmRule {
+  maxStage: number;
+  count: number;
+}
+
 export interface DifficultyRules {
   enemyHpMultiplierPerStage: number;
   enemyDamageMultiplierPerStage: number;
   enemyCountBase: number;
   enemyCountPerStage: number;
   maxAliveEnemies: number;
+  rockShooterPerSwarm?: RockShooterSwarmRule[];
 }
 
 export interface MapStageRange {

@@ -8,7 +8,11 @@ import { ItemInventory } from '../../src/systems/chests';
 import { DesktopInput } from '../../src/systems/input';
 import { initPhysics, PhysicsWorld } from '../../src/systems/physics';
 import { computeCharacterMilestoneBonuses } from '../../src/systems/progression';
-import { computeStageEnemyCounts, WaveManager } from '../../src/systems/waves';
+import {
+  computeStageEnemyCounts,
+  getRockShooterCountForStage,
+  WaveManager,
+} from '../../src/systems/waves';
 
 const BOUNDS = { halfWidth: 40, halfDepth: 40 };
 
@@ -203,8 +207,20 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     }
   });
 
-  it('spawns rock-throwers at half frequency (1 in 8 basic Urban enemies)', () => {
+  it('caps rock shooters per swarm by stage tier (1-5: 1, 6-15: 2, 16-25: 3, 26-30: 4, 31-35: 6)', () => {
     const data = loadGameData();
+    const rules = data.stages.difficulty.rockShooterPerSwarm;
+    expect(getRockShooterCountForStage(1, rules)).toBe(1);
+    expect(getRockShooterCountForStage(5, rules)).toBe(1);
+    expect(getRockShooterCountForStage(6, rules)).toBe(2);
+    expect(getRockShooterCountForStage(15, rules)).toBe(2);
+    expect(getRockShooterCountForStage(16, rules)).toBe(3);
+    expect(getRockShooterCountForStage(25, rules)).toBe(3);
+    expect(getRockShooterCountForStage(26, rules)).toBe(4);
+    expect(getRockShooterCountForStage(30, rules)).toBe(4);
+    expect(getRockShooterCountForStage(31, rules)).toBe(6);
+    expect(getRockShooterCountForStage(35, rules)).toBe(6);
+
     const manager = new WaveManager({
       spawnPoints: [[0, -24], [24, 0], [0, 24], [-24, 0]],
       spawnIntervalSeconds: 0.01,
@@ -214,15 +230,19 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
       difficulty: data.stages.difficulty,
       burstWaveSpawn: true,
     });
-    // Stage 10 Urban: total 24 enemies (4 elites, 20 basic -> 10 basic per wave)
-    manager.startStage(10, 'urban');
-    const allSpawned = manager.update(40, { x: 0, y: 0, z: 0 }).spawned;
-    const basicCount = allSpawned.filter((s) => s.tier === 'basic').length;
-    const throwerCount = allSpawned.filter((s) => s.archetypeId === 'thrower').length;
-    expect(basicCount).toBe(20);
-    // Previously 25% (~5 throwers); now 12.5% (2–3 throwers)
-    expect(throwerCount).toBeLessThanOrEqual(3);
-    expect(throwerCount).toBeGreaterThanOrEqual(1);
+
+    const checkWave1Shooters = (stage: number, expected: number): void => {
+      manager.startStage(stage, 'urban');
+      const w1 = manager.update(1 / 60, { x: 0, y: 0, z: 0 }).spawned;
+      const throwers = w1.filter((s) => s.archetypeId === 'thrower').length;
+      expect(throwers).toBe(expected);
+    };
+
+    checkWave1Shooters(3, 1);
+    checkWave1Shooters(10, 2);
+    checkWave1Shooters(20, 3);
+    checkWave1Shooters(28, 4);
+    checkWave1Shooters(33, 6);
   });
 
   it('stores Pocket Medkits for M key and stacks all 6 new powerups accurately', () => {
@@ -275,6 +295,10 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     player.increaseMaxHp(25);
     expect(player.getMaxHp()).toBe(125);
     // Max HP increases total health only, leaving available HP unchanged
+    expect(player.getHp()).toBe(100);
+    // Teleporting on biome switch preserves both current HP and increased Max HP
+    player.teleportTo({ x: 4, z: -4 });
+    expect(player.getMaxHp()).toBe(125);
     expect(player.getHp()).toBe(100);
 
     player.updateFixed(1 / 60, {

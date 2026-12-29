@@ -6,7 +6,8 @@
   "bossStages": [5, 10, 15, 20, 25, 30, 35],
   "player": {
     "maxHp": 100,
-    "baseHealDropChance": 0.08,
+    "baseHealDropChance": 0.2,
+    "healDropEveryNKills": 5,
     "dashCooldownSeconds": 1.5,
     "moveSpeed": 7.5,
     "dashSpeed": 20.0,
@@ -57,7 +58,14 @@
     "enemyDamageMultiplierPerStage": 1.05,
     "enemyCountBase": 4,
     "enemyCountPerStage": 2,
-    "maxAliveEnemies": 40
+    "maxAliveEnemies": 40,
+    "rockShooterPerSwarm": [
+      { "maxStage": 5, "count": 1 },
+      { "maxStage": 15, "count": 2 },
+      { "maxStage": 25, "count": 3 },
+      { "maxStage": 30, "count": 4 },
+      { "maxStage": 35, "count": 6 }
+    ]
   },
   "maps": [
     {

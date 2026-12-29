@@ -10,7 +10,7 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.weapons.emptyAmmoFallback).toBe('melee');
     expect(data.weapons.weapons[0]?.id).toBe('fists');
     expect(data.weapons.weapons[0]?.ammoDrop).toBeNull();
-    expect(data.weapons.weapons[0]?.healDropMultiplier).toBe(2);
+    expect(data.weapons.weapons[0]?.healDropMultiplier).toBe(1);
     expect(data.weapons.weapons[0]?.damage).toBe(25);
     expect(data.weapons.weapons[0]?.range).toBeGreaterThanOrEqual(3.5);
     expect(data.weapons.weapons[0]?.cooldownSeconds).toBeGreaterThan(0);
@@ -55,7 +55,7 @@ describe('Balance data JSON (src/data)', () => {
     }
     expect(data.weapons.weapons[1]?.id).toBe('melee');
     expect(data.weapons.weapons[1]?.ammoDrop).toBeNull();
-    expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(2);
+    expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(1);
     expect(data.stages.player.milestoneIntervalStages).toBe(5);
     expect(data.stages.player.milestoneMaxHpBonus).toBe(25);
     expect(data.stages.player.milestoneDamageBonusPct).toBeCloseTo(0.15, 5);
@@ -67,7 +67,8 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.stages.wave2ForcedStartSeconds).toBe(35);
     expect(data.stages.bossStages).toEqual([5, 10, 15, 20, 25, 30, 35]);
     expect(data.stages.player.maxHp).toBe(100);
-    expect(data.stages.player.baseHealDropChance).toBe(0.08);
+    expect(data.stages.player.baseHealDropChance).toBe(0.2);
+    expect(data.stages.player.healDropEveryNKills).toBe(5);
     expect(data.stages.player.dashCooldownSeconds).toBe(1.5);
     expect(data.stages.player.moveSpeed).toBeGreaterThan(0);
     expect(data.stages.player.dashSpeed).toBeGreaterThan(data.stages.player.moveSpeed);

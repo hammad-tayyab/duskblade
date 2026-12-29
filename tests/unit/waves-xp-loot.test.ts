@@ -145,7 +145,7 @@ describe('Seeded loot drop rates (Sprint 4)', () => {
     }
   });
 
-  it('respects basic gold/XP bounds and 8% base vs 16% doubled fists heal rate with fixed seed', () => {
+  it('drops a health pack on exactly 1 of every 5 kills and respects 20% base rate with fixed seed', () => {
     const trials = 2000;
     const rngBase = createSeededRng(424242);
     let baseHeals = 0;
@@ -165,26 +165,26 @@ describe('Seeded loot drop rates (Sprint 4)', () => {
       }
     }
     const baseRate = baseHeals / trials;
-    expect(baseRate).toBeGreaterThanOrEqual(0.065);
-    expect(baseRate).toBeLessThanOrEqual(0.095);
+    expect(baseRate).toBeGreaterThanOrEqual(0.175);
+    expect(baseRate).toBeLessThanOrEqual(0.225);
 
-    const rngFists = createSeededRng(424242);
-    let fistsHeals = 0;
-    for (let i = 0; i < trials; i += 1) {
+    const rngExact = createSeededRng(99);
+    const healKills: number[] = [];
+    for (let kill = 1; kill <= 15; kill += 1) {
       const drop = rollEnemyDrops({
         tier: 'basic',
         dropsTable: data.enemies.drops,
         baseHealDropChance: data.stages.player.baseHealDropChance,
-        weaponHealDropMultiplier: 2,
-        rng: rngFists,
+        weaponHealDropMultiplier: 1,
+        rng: rngExact,
+        killNumber: kill,
+        healDropEveryNKills: data.stages.player.healDropEveryNKills ?? 5,
       });
       if (drop.heal) {
-        fistsHeals += 1;
+        healKills.push(kill);
       }
     }
-    const fistsRate = fistsHeals / trials;
-    expect(fistsRate).toBeGreaterThanOrEqual(0.14);
-    expect(fistsRate).toBeLessThanOrEqual(0.18);
+    expect(healKills).toEqual([5, 10, 15]);
   });
 });
 
