@@ -597,6 +597,8 @@ export class PlayerVisual {
   private readonly dashRingMaterial: THREE.MeshBasicMaterial;
   private activeWeaponId = 'fists';
   private readonly dashRingMesh: THREE.Mesh;
+  private readonly shadowBlobMesh: THREE.Mesh;
+  private readonly shadowBlobMat: THREE.MeshBasicMaterial;
   private readonly torsoMaterial: THREE.MeshStandardMaterial;
   private readonly visorMaterial: THREE.MeshStandardMaterial;
 
@@ -606,6 +608,8 @@ export class PlayerVisual {
   private stridePhase = 0;
   private dashLean = 0;
   private deathFall = 0;
+  private squashY = 1;
+  private wasGrounded = true;
 
   public constructor() {
     this.root = new THREE.Group();
@@ -1368,6 +1372,21 @@ export class PlayerVisual {
     this.dashRingMesh.position.y = 0.028;
     this.dashRingMesh.name = 'dash-readiness-ring';
     this.root.add(this.dashRingMesh);
+
+    // Crisp grounded contact shadow disc (scales dynamically with jump height for platforming clarity)
+    const blobGeo = this.trackGeometry(new THREE.CircleGeometry(0.48, 16));
+    blobGeo.rotateX(-Math.PI / 2);
+    this.shadowBlobMat = this.trackMaterial(
+      new THREE.MeshBasicMaterial({
+        color: 0x0b0807,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+      }),
+    );
+    this.shadowBlobMesh = new THREE.Mesh(blobGeo, this.shadowBlobMat);
+    this.shadowBlobMesh.position.y = 0.022;
+    this.root.add(this.shadowBlobMesh);
   }
 
   public sync(
@@ -1383,6 +1402,11 @@ export class PlayerVisual {
     const pos = controller.getPosition();
     this.root.position.set(pos.x, pos.y, pos.z);
     this.dashRingMesh.position.y = groundY + 0.028 - pos.y;
+    this.shadowBlobMesh.position.y = groundY + 0.022 - pos.y;
+    const airHeight = Math.max(0, pos.y - groundY);
+    const blobScale = Math.max(0.42, 1 - airHeight * 0.14);
+    this.shadowBlobMesh.scale.setScalar(blobScale);
+    this.shadowBlobMat.opacity = Math.max(0.12, 0.36 - airHeight * 0.06);
     this.visualRoot.rotation.y = controller.getFacingYaw();
 
     const isMoving = controller.isMoving();
@@ -1399,13 +1423,27 @@ export class PlayerVisual {
       this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-9 * deltaSeconds));
       this.visualRoot.rotation.z = this.deathFall;
       this.visualRoot.position.y = -Math.sin(this.deathFall) * 0.28;
+      this.visualRoot.scale.set(1, 1, 1);
       this.leftArmPivot.rotation.x += (0.2 - this.leftArmPivot.rotation.x) * swingBlend;
       this.rightArmPivot.rotation.x += (0.2 - this.rightArmPivot.rotation.x) * swingBlend;
     } else {
       this.deathFall = 0;
       this.visualRoot.rotation.z = 0;
-      this.visualRoot.position.y = 0;
 
+      // Megabonk squash-and-stretch on jump takeoff, landing impact & dash burst
+      if (this.wasGrounded && !isGrounded) {
+        this.squashY = 1.24;
+      } else if (!this.wasGrounded && isGrounded) {
+        this.squashY = 0.76;
+      } else if (isDashing) {
+        this.squashY = Math.min(this.squashY, 0.92);
+      }
+      this.wasGrounded = isGrounded;
+      this.squashY += (1 - this.squashY) * (1 - Math.exp(-15 * deltaSeconds));
+      const invSqrt = 1 / Math.sqrt(Math.max(0.55, this.squashY));
+      this.visualRoot.scale.set(invSqrt, this.squashY, invSqrt);
+
+      let runHop = 0;
       if (isDashing) {
         this.leftLegPivot.rotation.x += (-0.45 - this.leftLegPivot.rotation.x) * swingBlend;
         this.rightLegPivot.rotation.x += (0.5 - this.rightLegPivot.rotation.x) * swingBlend;
@@ -1417,8 +1455,9 @@ export class PlayerVisual {
         this.leftArmPivot.rotation.x += (-0.45 - this.leftArmPivot.rotation.x) * swingBlend;
         this.rightArmPivot.rotation.x += (-0.45 - this.rightArmPivot.rotation.x) * swingBlend;
       } else if (isMoving) {
-        this.stridePhase += deltaSeconds * 13;
-        const swing = Math.sin(this.stridePhase) * 0.6;
+        this.stridePhase += deltaSeconds * 14;
+        const swing = Math.sin(this.stridePhase) * 0.64;
+        runHop = Math.abs(Math.sin(this.stridePhase)) * 0.085;
         this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * swingBlend;
         this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * swingBlend;
         this.leftArmPivot.rotation.x += (-swing * 0.85 - this.leftArmPivot.rotation.x) * swingBlend;
@@ -1429,8 +1468,9 @@ export class PlayerVisual {
         this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * swingBlend;
         this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * swingBlend;
       }
+      this.visualRoot.position.y = runHop;
 
-      // Crisp alternating fists/melee swing or bow aim-and-recoil animation
+      // Crisp alternating fists/melee cleave with dynamic torso twist or bow recoil
       const isRanged = this.activeWeaponId === 'bow';
       if (isRanged) {
         const recoil = attackProgress > 0 ? Math.sin(attackProgress * Math.PI) * 0.28 : 0;
@@ -1439,14 +1479,16 @@ export class PlayerVisual {
         this.leftArmPivot.position.z = 0;
       } else if (attackProgress > 0) {
         const punchArc = Math.sin(attackProgress * Math.PI);
-        const punchAngle = -1.65 * punchArc;
+        const punchAngle = -1.75 * punchArc;
+        const twistDir = punchHand === 'right' || this.activeWeaponId !== 'fists' ? -1 : 1;
+        this.visualRoot.rotation.y += twistDir * punchArc * 0.34;
         if (punchHand === 'right' || this.activeWeaponId !== 'fists') {
           this.rightArmPivot.rotation.x = punchAngle;
-          this.rightArmPivot.position.z = punchArc * 0.34;
+          this.rightArmPivot.position.z = punchArc * 0.36;
           this.leftArmPivot.position.z = 0;
         } else {
           this.leftArmPivot.rotation.x = punchAngle;
-          this.leftArmPivot.position.z = punchArc * 0.34;
+          this.leftArmPivot.position.z = punchArc * 0.36;
           this.rightArmPivot.position.z = 0;
         }
       } else {

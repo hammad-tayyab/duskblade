@@ -596,6 +596,8 @@ export interface VillagerSharedAssets {
   hpBgMat: THREE.MeshBasicMaterial;
   hpFillMat: THREE.MeshBasicMaterial;
   hpEliteFillMat: THREE.MeshBasicMaterial;
+  shadowGeo: THREE.BufferGeometry;
+  shadowMat: THREE.MeshBasicMaterial;
   dispose: () => void;
 }
 
@@ -708,6 +710,14 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     color: 0xf0a43b,
     side: THREE.DoubleSide,
   });
+  const shadowGeo = new THREE.CircleGeometry(0.46, 12);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x0b0807,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
 
   return {
     legGeo,
@@ -750,6 +760,8 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     hpBgMat,
     hpFillMat,
     hpEliteFillMat,
+    shadowGeo,
+    shadowMat,
     dispose: (): void => {
       legGeo.dispose();
       torsoGeo.dispose();
@@ -791,6 +803,8 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
       hpBgMat.dispose();
       hpFillMat.dispose();
       hpEliteFillMat.dispose();
+      shadowGeo.dispose();
+      shadowMat.dispose();
     },
   };
 }
@@ -808,6 +822,8 @@ export class VillagerVisual {
 
   private stridePhase = Math.random() * Math.PI * 2;
   private deathFall = 0;
+  private hitSquash = 1;
+  private wasFlashing = false;
 
   private readonly baseScale: number;
 
@@ -819,6 +835,9 @@ export class VillagerVisual {
   ) {
     this.root.name = `enemy-${archetypeId}`;
     this.root.add(this.bodyGroup);
+    const contactShadow = new THREE.Mesh(shared.shadowGeo, shared.shadowMat);
+    contactShadow.position.y = 0.025;
+    this.root.add(contactShadow);
 
     const isElite =
       archetypeId === 'weaponized_villager' ||
@@ -1147,6 +1166,21 @@ export class VillagerVisual {
       this.bodyGroup.rotation.x = 0;
       this.bodyGroup.position.y = 0;
 
+      const isFlashing = controller.isHitFlashing();
+      if (isFlashing && !this.wasFlashing) {
+        // Punchy Megabonk squash-pop impact feel when bonked!
+        this.hitSquash = 0.72;
+      }
+      this.wasFlashing = isFlashing;
+      this.hitSquash += (1 - this.hitSquash) * (1 - Math.exp(-16 * deltaSeconds));
+      const invSqrt = 1 / Math.sqrt(Math.max(0.55, this.hitSquash));
+      this.bodyGroup.scale.set(
+        this.baseScale * invSqrt,
+        this.baseScale * this.hitSquash,
+        this.baseScale * invSqrt,
+      );
+
+      let hopY = 0;
       if (state === 'windup') {
         this.leftArmPivot.rotation.x += (-2.2 - this.leftArmPivot.rotation.x) * blend;
         this.rightArmPivot.rotation.x += (-2.2 - this.rightArmPivot.rotation.x) * blend;
@@ -1154,8 +1188,9 @@ export class VillagerVisual {
         this.leftArmPivot.rotation.x += (-0.8 - this.leftArmPivot.rotation.x) * blend;
         this.rightArmPivot.rotation.x += (-0.8 - this.rightArmPivot.rotation.x) * blend;
       } else if (controller.isMoving()) {
-        this.stridePhase += deltaSeconds * 9.5;
-        const swing = Math.sin(this.stridePhase) * 0.55;
+        this.stridePhase += deltaSeconds * 10.5;
+        const swing = Math.sin(this.stridePhase) * 0.58;
+        hopY = Math.abs(Math.sin(this.stridePhase)) * 0.08;
         this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * blend;
         this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * blend;
         this.leftArmPivot.rotation.x += (-swing * 0.7 - this.leftArmPivot.rotation.x) * blend;
@@ -1166,6 +1201,7 @@ export class VillagerVisual {
         this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * blend;
         this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * blend;
       }
+      this.bodyGroup.position.y = hopY;
 
       const ratio = controller.getHp() / controller.getMaxHp();
       if (ratio < 1) {

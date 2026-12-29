@@ -500,3 +500,104 @@ export function addLowPolyHorizonVista(
 
   parent.add(vista);
 }
+
+export interface TerracedPlatformOptions {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+  rampSide: 'north' | 'south' | 'east' | 'west';
+  cliffMat: THREE.Material;
+  topMat: THREE.Material;
+  stepMat: THREE.Material;
+  addCollider: (halfExtents: { x: number; y: number; z: number }, pos: { x: number; y: number; z: number }) => void;
+}
+
+/**
+ * Builds a signature Megabonk-style faceted cliff/terrace plateau with a vibrant grass/snow/stone
+ * cap and walkable stepped ramp so players can sprint up high ground and leap over hordes.
+ */
+export function addTerracedPlatform(
+  parent: THREE.Object3D,
+  opts: TerracedPlatformOptions,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+): void {
+  const g = new THREE.Group();
+  g.position.set(opts.x, 0, opts.z);
+
+  const h = opts.height;
+  const capH = 0.34;
+  const cliffH = Math.max(0.4, h - capH);
+
+  // Tapered faceted cliff base (wider at ground, slightly narrower at top — non-boxy!)
+  const baseGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.68, 0.78, cliffH, 6)));
+  baseGeo.rotateY(Math.PI / 6);
+  baseGeo.scale(opts.width, 1, opts.depth);
+  const cliff = new THREE.Mesh(baseGeo, opts.cliffMat);
+  cliff.position.y = cliffH * 0.5;
+  cliff.castShadow = true;
+  cliff.receiveShadow = true;
+  g.add(cliff);
+
+  // Slightly overhanging faceted vibrant cap slab (grass / snow / stone plaza top)
+  const capGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.71, 0.73, capH, 6)));
+  capGeo.rotateY(Math.PI / 6);
+  capGeo.scale(opts.width * 1.03, 1, opts.depth * 1.03);
+  const cap = new THREE.Mesh(capGeo, opts.topMat);
+  cap.position.y = cliffH + capH * 0.5;
+  cap.castShadow = true;
+  cap.receiveShadow = true;
+  g.add(cap);
+
+  // Main plateau physics collider
+  opts.addCollider(
+    { x: opts.width * 0.56, y: h * 0.5, z: opts.depth * 0.56 },
+    { x: opts.x, y: h * 0.5, z: opts.z },
+  );
+
+  // Walkable stepped ramp (each riser <= 0.44m so Rapier autostep glides smoothly up!)
+  const stepCount = Math.max(3, Math.ceil(h / 0.42));
+  const stepRise = h / stepCount;
+  const stepRun = 0.92;
+  const rampWidth = Math.min(3.2, Math.min(opts.width, opts.depth) * 0.56);
+
+  for (let i = 0; i < stepCount; i += 1) {
+    const stepH = stepRise * (i + 1);
+    const distFromEdge = (stepCount - 1 - i) * stepRun + stepRun * 0.5;
+    let sx = 0;
+    let sz = 0;
+    let sw = rampWidth;
+    let sd = stepRun + 0.12;
+    if (opts.rampSide === 'south') {
+      sz = opts.depth * 0.55 + distFromEdge;
+    } else if (opts.rampSide === 'north') {
+      sz = -(opts.depth * 0.55 + distFromEdge);
+    } else if (opts.rampSide === 'east') {
+      sx = opts.width * 0.55 + distFromEdge;
+      sw = stepRun + 0.12;
+      sd = rampWidth;
+    } else {
+      sx = -(opts.width * 0.55 + distFromEdge);
+      sw = stepRun + 0.12;
+      sd = rampWidth;
+    }
+
+    const stepMesh = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(sw, stepH, sd)),
+      opts.stepMat,
+    );
+    stepMesh.position.set(sx, stepH * 0.5, sz);
+    stepMesh.castShadow = true;
+    stepMesh.receiveShadow = true;
+    g.add(stepMesh);
+
+    opts.addCollider(
+      { x: sw * 0.5, y: stepH * 0.5, z: sd * 0.5 },
+      { x: opts.x + sx, y: stepH * 0.5, z: opts.z + sz },
+    );
+  }
+
+  parent.add(g);
+}
+

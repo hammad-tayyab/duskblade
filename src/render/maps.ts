@@ -5,6 +5,7 @@ import type { PhysicsWorld, Vec3 } from '../systems/physics';
 import { createRadialLightPoolMaterial } from './lights';
 import {
   addLowPolyHorizonVista,
+  addTerracedPlatform,
   buildInstancedMesh,
   createFacetedRockGeometry,
   createGrassTuftGeometry,
@@ -456,6 +457,46 @@ export function buildCountrysideMap(
 
   // Scenic sculpted low-poly hills, distant sunlit peaks & treeline ringing the valley
   addLowPolyHorizonVista(group, 'countryside', bounds, trackGeo, trackMat);
+
+  // Signature Megabonk climbable green-capped faceted cliff terraces with stepped ramps
+  const cliffEarthMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xb56d34, roughness: 0.9, flatShading: true }),
+  );
+  const cliffGrassMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x5ea836, roughness: 0.86, flatShading: true }),
+  );
+  addTerracedPlatform(
+    group,
+    {
+      x: -17.5,
+      z: -6.5,
+      width: 6.2,
+      depth: 5.4,
+      height: 1.65,
+      rampSide: 'east',
+      cliffMat: cliffEarthMat,
+      topMat: cliffGrassMat,
+      stepMat: darkStoneMat,
+      addCollider: (h, p) => staticColliders.push(physics.addStaticCuboid(h, p)),
+    },
+    trackGeo,
+  );
+  addTerracedPlatform(
+    group,
+    {
+      x: 16.5,
+      z: -15.5,
+      width: 6.0,
+      depth: 5.2,
+      height: 1.85,
+      rampSide: 'west',
+      cliffMat: cliffEarthMat,
+      topMat: cliffGrassMat,
+      stepMat: darkStoneMat,
+      addCollider: (h, p) => staticColliders.push(physics.addStaticCuboid(h, p)),
+    },
+    trackGeo,
+  );
 
   // True planar reflection pond in SE quadrant (+ pier, moored rowboat & reeds)
   const pond = createReflectivePond(22, 22, 9.2);
@@ -1386,6 +1427,40 @@ export function buildSnowMap(
 
   // Towering faceted snow-capped alpine peaks ringing the mountain plateau under alpenglow sunset
   addLowPolyHorizonVista(group, 'snow', bounds, trackGeo, trackMat);
+
+  // Climbable snow-capped alpine rock cliff ledges with walkable timber steps
+  addTerracedPlatform(
+    group,
+    {
+      x: -17.5,
+      z: -7.5,
+      width: 6.2,
+      depth: 5.4,
+      height: 1.75,
+      rampSide: 'east',
+      cliffMat: darkStoneMat,
+      topMat: capMat,
+      stepMat: darkLogMat,
+      addCollider: (h, p) => staticColliders.push(physics.addStaticCuboid(h, p)),
+    },
+    trackGeo,
+  );
+  addTerracedPlatform(
+    group,
+    {
+      x: 17.0,
+      z: 10.0,
+      width: 5.8,
+      depth: 5.2,
+      height: 1.65,
+      rampSide: 'west',
+      cliffMat: darkStoneMat,
+      topMat: capMat,
+      stepMat: darkLogMat,
+      addCollider: (h, p) => staticColliders.push(physics.addStaticCuboid(h, p)),
+    },
+    trackGeo,
+  );
 
   // 1. Grand Nordic Timber Mountain Lodge (NW)
   addNordicCabin(

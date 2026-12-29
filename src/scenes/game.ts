@@ -42,6 +42,7 @@ import {
   ChainLightningEffect,
   DamageNumberOverlay,
   HitParticlePool,
+  ImpactRingPool,
   MuzzleFlashEffect,
   PunchArcEffect,
 } from '../render/combat-fx';
@@ -49,6 +50,7 @@ import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, createRadialLightPoolMaterial, type LightingRig } from '../render/lights';
 import {
   addLowPolyHorizonVista,
+  addTerracedPlatform,
   buildInstancedMesh,
   createFacetedRockGeometry,
   createGrassTuftGeometry,
@@ -170,6 +172,7 @@ export class GameScene {
   private deathOverlay: DeathOverlay | null = null;
   private victoryOverlay: VictoryOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
+  private impactRings: ImpactRingPool | null = null;
   private punchArc: PunchArcEffect | null = null;
   private muzzleFlash: MuzzleFlashEffect | null = null;
   private chainLightning: ChainLightningEffect | null = null;
@@ -219,6 +222,11 @@ export class GameScene {
   private restartCount = 0;
   private lastViewportWidth = 1;
   private lastViewportHeight = 1;
+  private comboCount = 0;
+  private comboTimer = 0;
+  private hitStopRemaining = 0;
+  private baseFov = 70;
+  private currentFov = 70;
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -514,6 +522,8 @@ export class GameScene {
 
     const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 360);
     this.camera = camera;
+    this.baseFov = cameraRules.fov;
+    this.currentFov = cameraRules.fov;
 
     this.sky = createSkyAndFog(scene, 'urban');
     this.lights = createLightingRig(scene, renderer, 'urban', {
@@ -578,6 +588,9 @@ export class GameScene {
 
     this.hitParticles = new HitParticlePool();
     scene.add(this.hitParticles.group);
+
+    this.impactRings = new ImpactRingPool();
+    scene.add(this.impactRings.group);
 
     this.punchArc = new PunchArcEffect(fistsEntry.arcDeg);
     scene.add(this.punchArc.mesh);
@@ -756,6 +769,9 @@ export class GameScene {
 
     this.hitParticles?.dispose();
     this.hitParticles = null;
+
+    this.impactRings?.dispose();
+    this.impactRings = null;
 
     this.punchArc?.dispose();
     this.punchArc = null;
@@ -1258,6 +1274,13 @@ export class GameScene {
     this.itemInventory.addMedkit(1);
     if (this.playerController) {
       const pPos = this.playerController.getPosition();
+      this.impactRings?.spawn(pPos, 0x46f7dc, {
+        startScale: 0.4,
+        endScale: 4.5,
+        life: 0.48,
+        opacity: 0.8,
+      });
+      this.hitParticles?.burst({ x: pPos.x, y: pPos.y + 1.2, z: pPos.z }, 0xffd854, 16, 1.2);
       this.damageNumbers?.spawn(
         { x: pPos.x, y: pPos.y + 2.6, z: pPos.z },
         '+1 MEDKIT [M]',
@@ -1446,6 +1469,7 @@ export class GameScene {
       reviveCharges: this.itemInventory.getReviveCharges(),
       godMode: this.godMode,
       stageGateHint: this.getStageGateHint(),
+      comboCount: this.comboCount,
     });
 
     this.touchControls?.sync({
@@ -1471,12 +1495,16 @@ export class GameScene {
     this.godMode = false;
     this.mode = 'playing';
     this.elapsedSeconds = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.hitStopRemaining = 0;
     this.deathOverlay?.hide();
     this.victoryOverlay?.hide();
     this.pauseOverlay?.hide();
     this.mainMenuOverlay?.hide();
     this.hud?.clearBanner();
     this.hitParticles?.clear();
+    this.impactRings?.clear();
     this.punchArc?.clear();
     this.muzzleFlash?.clear();
     this.chainLightning?.clear();
@@ -1826,6 +1854,45 @@ export class GameScene {
     // Creative District Landmarks (shared materials, zero Sprint 3+ gameplay mechanics)
     this.addParkGazebo(scene, physics, -24.5, -24.5);
     this.addUrbanParkNature(scene);
+    // Climbable raised stone viewing terraces (Megabonk verticality in open park & SW lot)
+    const terraceWallMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x7b756d, roughness: 0.9, flatShading: true }),
+    );
+    const terraceTopMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x5f8f47, roughness: 0.88, flatShading: true }),
+    );
+    addTerracedPlatform(
+      scene,
+      {
+        x: -24.5,
+        z: 21.0,
+        width: 6.0,
+        depth: 5.2,
+        height: 1.65,
+        rampSide: 'north',
+        cliffMat: terraceWallMat,
+        topMat: terraceTopMat,
+        stepMat: curbMat,
+        addCollider: (h, p) => physics.addStaticCuboid(h, p),
+      },
+      (g) => this.trackGeometry(g),
+    );
+    addTerracedPlatform(
+      scene,
+      {
+        x: -17.5,
+        z: -17.5,
+        width: 5.2,
+        depth: 4.8,
+        height: 1.45,
+        rampSide: 'east',
+        cliffMat: terraceWallMat,
+        topMat: terraceTopMat,
+        stepMat: curbMat,
+        addCollider: (h, p) => physics.addStaticCuboid(h, p),
+      },
+      (g) => this.trackGeometry(g),
+    );
     this.addMarketSquare(scene, physics, 24.5, -24.5);
     this.addWaterTower(scene, physics, 32.5, 31.5);
     this.addBusStopShelter(scene, physics, 4.9, 17.5);
@@ -2876,15 +2943,32 @@ export class GameScene {
       this.hitParticles?.burst(
         { x: vPos.x, y: 1.05, z: vPos.z },
         hit.blockedByShield ? 0xb8c7d9 : isCrit ? 0xffcf3d : 0xffd27d,
-        hit.blockedByShield ? 5 : isCrit ? 12 : 8,
+        hit.blockedByShield ? 5 : isCrit ? 15 : 9,
+        isCrit ? 1.35 : 1.0,
       );
+      if (!hit.blockedByShield && hit.applied > 0) {
+        this.comboCount += 1;
+        this.comboTimer = 3.8;
+        if (isCrit) {
+          this.impactRings?.spawn(vPos, 0xffcf33, {
+            startScale: 0.3,
+            endScale: 2.15,
+            life: 0.26,
+            opacity: 0.8,
+          });
+          this.cameraRig?.addShake(0.14);
+          if (!this.reducedMotion) {
+            this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.032);
+          }
+        }
+      }
       this.sound.play(hit.blockedByShield ? 'block' : 'hit');
       this.damageNumbers?.spawn(
         { x: vPos.x, y: 1.85, z: vPos.z },
         hit.blockedByShield
           ? `${hit.applied} BLK`
           : isCrit
-            ? `CRIT ${hit.applied}!`
+            ? `★ ${hit.applied}!`
             : `${hit.applied}`,
         hit.blockedByShield ? 'blocked' : isCrit ? 'crit' : 'enemy',
       );
@@ -2908,6 +2992,14 @@ export class GameScene {
       }
       if (hit.died) {
         this.villagersKilled += 1;
+        this.impactRings?.spawn(vPos, 0xff8c42, {
+          startScale: 0.35,
+          endScale: 2.45,
+          life: 0.3,
+          opacity: 0.72,
+        });
+        this.hitParticles?.burst({ x: vPos.x, y: 1.0, z: vPos.z }, 0xffb85c, 12, 1.25);
+        this.cameraRig?.addShake(0.16);
         this.lastKillPosition = { x: vPos.x, y: 0, z: vPos.z };
         if (!v.isMinion) {
           this.waveManager?.notifyEnemyKilled(v.wave);
@@ -2953,11 +3045,26 @@ export class GameScene {
         kbZ,
         combatRules.hitFlashSeconds,
       );
-      this.hitParticles?.burst({ x: bPos.x, y: 1.6, z: bPos.z }, 0xffb35c, 9);
+      this.hitParticles?.burst({ x: bPos.x, y: 1.6, z: bPos.z }, 0xffb35c, 11, 1.15);
+      if (hit.applied > 0) {
+        this.comboCount += 1;
+        this.comboTimer = 3.8;
+      }
       this.sound.play('hit');
       this.damageNumbers?.spawn({ x: bPos.x, y: 3.1, z: bPos.z }, `${hit.applied}`, 'enemy');
       if (hit.died) {
         this.bossDefeatedThisStage = true;
+        this.impactRings?.spawn(bPos, 0xffcf3d, {
+          startScale: 0.6,
+          endScale: 5.5,
+          life: 0.52,
+          opacity: 0.9,
+        });
+        this.hitParticles?.burst({ x: bPos.x, y: 1.8, z: bPos.z }, 0xffd854, 24, 1.5);
+        this.cameraRig?.addShake(0.45);
+        if (!this.reducedMotion) {
+          this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.055);
+        }
         this.lastKillPosition = { x: bPos.x, y: 0, z: bPos.z };
         const curW = this.getActiveWeaponEntry();
         const bossDrops = rollEnemyDrops({
@@ -3060,15 +3167,45 @@ export class GameScene {
 
     const aimDirVec = this.aimDirScratch;
 
+    if (this.hitStopRemaining > 0) {
+      this.hitStopRemaining = Math.max(0, this.hitStopRemaining - deltaSeconds);
+      this.effects.render();
+      this.rafId = requestAnimationFrame((nextTimestamp: number) => {
+        this.renderFrame(nextTimestamp);
+      });
+      return;
+    }
+
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - deltaSeconds);
+      if (this.comboTimer <= 0) {
+        this.comboCount = 0;
+      }
+    }
+
     this.physics.step(deltaSeconds, (fixedDt: number) => {
       if (!this.playerController) {
         return;
       }
       if (jumpPending && this.playerController.isGrounded()) {
         this.sound.play('jump');
+        this.impactRings?.spawn(this.playerController.getPosition(), 0xf2e6d0, {
+          startScale: 0.22,
+          endScale: 1.2,
+          life: 0.22,
+          opacity: 0.48,
+        });
       }
       if (dashPending && this.playerController.getDashCooldownRemaining() <= 0) {
         this.sound.play('dash');
+        const dp = this.playerController.getPosition();
+        this.impactRings?.spawn(dp, 0xffcf6b, {
+          startScale: 0.32,
+          endScale: 1.9,
+          life: 0.26,
+          opacity: 0.68,
+        });
+        this.hitParticles?.burst({ x: dp.x, y: dp.y + 0.45, z: dp.z }, 0xffd27d, 8, 0.85);
       }
       this.playerController.updateFixed(fixedDt, {
         forwardInput: moveInput.forward,
@@ -3618,6 +3755,7 @@ export class GameScene {
     this.chestManager?.update(deltaSeconds);
 
     this.hitParticles?.update(deltaSeconds);
+    this.impactRings?.update(deltaSeconds);
     this.punchArc?.update(deltaSeconds);
     this.muzzleFlash?.update(deltaSeconds);
     this.chainLightning?.update(deltaSeconds);
@@ -3646,6 +3784,16 @@ export class GameScene {
     this.camera.lookAt(camResult.lookAt.x, camResult.lookAt.y, camResult.lookAt.z);
     this.lastCameraDistance = camResult.distance;
     this.lastCameraY = camResult.position.y;
+
+    // Dynamic Megabonk Dash FOV speed kick (70° -> 78.5° during dash, springs back cleanly)
+    const targetFov =
+      !this.reducedMotion && this.playerController.isDashing() ? this.baseFov + 8.5 : this.baseFov;
+    const nextFov = this.currentFov + (targetFov - this.currentFov) * (1 - Math.exp(-14 * deltaSeconds));
+    if (Math.abs(nextFov - this.currentFov) > 0.02) {
+      this.currentFov = nextFov;
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.lights) {
       this.lights.updateSunTarget(playerPos);

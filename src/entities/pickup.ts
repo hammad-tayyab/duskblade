@@ -79,14 +79,14 @@ export class PickupManager {
     this.maxBoundX = Math.max(1, arenaBounds.halfWidth - 0.8);
     this.maxBoundZ = Math.max(1, arenaBounds.halfDepth - 0.8);
 
-    this.goldGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.065, 10);
+    this.goldGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.075, 10);
     this.goldGeo.rotateZ(Math.PI / 2);
-    this.goldInnerGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.085, 8);
+    this.goldInnerGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.095, 8);
     this.goldInnerGeo.rotateZ(Math.PI / 2);
 
-    this.xpGeo = new THREE.OctahedronGeometry(0.22, 0);
-    this.xpGeo.scale(0.85, 1.38, 0.85);
-    this.xpHaloGeo = new THREE.TorusGeometry(0.32, 0.025, 6, 16);
+    this.xpGeo = new THREE.OctahedronGeometry(0.26, 0);
+    this.xpGeo.scale(0.88, 1.44, 0.88);
+    this.xpHaloGeo = new THREE.TorusGeometry(0.36, 0.032, 6, 16);
 
     this.healCaseGeo = new THREE.BoxGeometry(0.42, 0.34, 0.2);
     this.healBarHGeo = new THREE.BoxGeometry(0.26, 0.085, 0.24);
@@ -95,21 +95,21 @@ export class PickupManager {
     this.ammoLidGeo = new THREE.BoxGeometry(0.4, 0.06, 0.26);
     this.ammoShellGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.16, 6);
 
-    // Keep emissiveIntensity well below bloom threshold (1.25) so only street lamps bloom.
+    // Vibrant Megabonk loot visibility (emissive kept under 1.25 bloom threshold)
     this.goldMat = new THREE.MeshStandardMaterial({
-      color: 0xf5c144,
-      metalness: 0.78,
-      roughness: 0.24,
-      emissive: 0x6b4b08,
-      emissiveIntensity: 0.38,
+      color: 0xffd24a,
+      metalness: 0.72,
+      roughness: 0.22,
+      emissive: 0x996b0a,
+      emissiveIntensity: 0.55,
       flatShading: true,
     });
     this.xpMat = new THREE.MeshStandardMaterial({
-      color: 0x46d6b5,
-      metalness: 0.22,
-      roughness: 0.26,
-      emissive: 0x1d8f75,
-      emissiveIntensity: 0.72,
+      color: 0x38f2d4,
+      metalness: 0.18,
+      roughness: 0.2,
+      emissive: 0x18b5a0,
+      emissiveIntensity: 0.98,
       flatShading: true,
     });
     this.healCaseMat = new THREE.MeshStandardMaterial({

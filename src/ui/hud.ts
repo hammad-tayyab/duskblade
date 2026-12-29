@@ -33,6 +33,7 @@ export interface HudState {
   reviveCharges: number;
   godMode: boolean;
   stageGateHint: string | null;
+  comboCount?: number;
 }
 
 export type BannerTone = 'stage' | 'item' | 'boss' | 'weapon' | 'debug';
@@ -115,6 +116,9 @@ export class HudOverlay {
   private readonly weaponSlotEls = new Map<string, HTMLDivElement>();
 
   private readonly itemsStripEl: HTMLDivElement;
+  private readonly comboBadgeEl: HTMLDivElement;
+  private readonly comboCountEl: HTMLSpanElement;
+  private lastComboShown = 0;
   private lastItemsSignature = '';
   private lastMapId = '';
   private lastWeaponId = '';
@@ -370,6 +374,20 @@ export class HudOverlay {
     this.itemsStripEl.className = 'hud-items-strip';
     this.itemsStripEl.dataset.empty = 'true';
 
+    // Megabonk-style arcade combo streak badge
+    this.comboBadgeEl = document.createElement('div');
+    this.comboBadgeEl.id = 'hud-combo-badge';
+    this.comboBadgeEl.className = 'hud-combo-badge';
+    this.comboBadgeEl.dataset.visible = 'false';
+    this.comboBadgeEl.dataset.tier = 'low';
+    this.comboCountEl = document.createElement('span');
+    this.comboCountEl.className = 'hud-combo-count';
+    this.comboCountEl.textContent = '×2';
+    const comboSub = document.createElement('span');
+    comboSub.className = 'hud-combo-label';
+    comboSub.textContent = 'STREAK';
+    this.comboBadgeEl.append(this.comboCountEl, comboSub);
+
     container.append(
       this.stagePanel,
       this.bossBarEl,
@@ -377,6 +395,7 @@ export class HudOverlay {
       this.interactEl,
       this.vitalsPanel,
       this.itemsStripEl,
+      this.comboBadgeEl,
     );
   }
 
@@ -492,6 +511,23 @@ export class HudOverlay {
       this.lastItemsSignature = sig;
       this.renderItemsStrip(state.items, state.godMode, state.slowed, state.reviveCharges);
     }
+
+    // Megabonk arcade combo streak pill
+    const combo = Math.max(0, Math.floor(state.comboCount ?? 0));
+    if (combo >= 2) {
+      this.comboBadgeEl.dataset.visible = 'true';
+      this.comboBadgeEl.dataset.tier = combo >= 20 ? 'max' : combo >= 8 ? 'high' : 'low';
+      if (combo !== this.lastComboShown) {
+        this.lastComboShown = combo;
+        this.comboCountEl.textContent = `×${combo}`;
+        this.comboBadgeEl.classList.remove('combo-pop');
+        void this.comboBadgeEl.offsetWidth;
+        this.comboBadgeEl.classList.add('combo-pop');
+      }
+    } else if (this.lastComboShown !== 0) {
+      this.lastComboShown = 0;
+      this.comboBadgeEl.dataset.visible = 'false';
+    }
   }
 
   public showStageBanner(clearedStage: number, newLevel: number): void {
@@ -538,6 +574,7 @@ export class HudOverlay {
     this.interactEl.remove();
     this.vitalsPanel.remove();
     this.itemsStripEl.remove();
+    this.comboBadgeEl.remove();
   }
 
   private renderItemsStrip(

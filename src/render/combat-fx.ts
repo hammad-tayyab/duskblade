@@ -9,10 +9,11 @@ interface ParticleSlot {
   vz: number;
   age: number;
   life: number;
+  baseScale: number;
   active: boolean;
 }
 
-const MAX_PARTICLES = 48;
+const MAX_PARTICLES = 112;
 
 export class HitParticlePool {
   public readonly group = new THREE.Group();
@@ -22,7 +23,8 @@ export class HitParticlePool {
 
   public constructor() {
     this.group.name = 'hit-particles';
-    this.geometry = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    // Stylized faceted low-poly shard sparks (non-blocky Megabonk impact bursts)
+    this.geometry = new THREE.OctahedronGeometry(0.14, 0);
 
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       const material = new THREE.MeshBasicMaterial({ color: 0xffd27d });
@@ -37,28 +39,30 @@ export class HitParticlePool {
         vz: 0,
         age: 0,
         life: 0.35,
+        baseScale: 1,
         active: false,
       });
     }
   }
 
-  public burst(origin: Vec3, colorHex: number, count = 8): void {
+  public burst(origin: Vec3, colorHex: number, count = 10, scale = 1): void {
     for (let i = 0; i < count; i += 1) {
       const slot = this.slots[this.cursor];
       this.cursor = (this.cursor + 1) % this.slots.length;
 
-      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
-      const speed = 2.6 + Math.random() * 3.8;
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
+      const speed = (3.2 + Math.random() * 4.8) * Math.max(0.7, scale);
       slot.vx = Math.cos(angle) * speed;
-      slot.vy = 2.2 + Math.random() * 3.2;
+      slot.vy = (2.8 + Math.random() * 4.2) * Math.max(0.7, scale);
       slot.vz = Math.sin(angle) * speed;
       slot.age = 0;
-      slot.life = 0.28 + Math.random() * 0.16;
+      slot.life = 0.3 + Math.random() * 0.22;
+      slot.baseScale = (0.75 + Math.random() * 0.65) * scale;
       slot.active = true;
 
       slot.material.color.setHex(colorHex);
       slot.mesh.position.set(origin.x, origin.y, origin.z);
-      slot.mesh.scale.setScalar(1);
+      slot.mesh.scale.setScalar(slot.baseScale);
       slot.mesh.rotation.set(
         Math.random() * Math.PI,
         Math.random() * Math.PI,
@@ -79,14 +83,125 @@ export class HitParticlePool {
         slot.mesh.visible = false;
         continue;
       }
-      slot.vy -= 14 * deltaSeconds;
+      slot.vy -= 16 * deltaSeconds;
       slot.mesh.position.x += slot.vx * deltaSeconds;
-      slot.mesh.position.y = Math.max(0.08, slot.mesh.position.y + slot.vy * deltaSeconds);
+      const nextY = slot.mesh.position.y + slot.vy * deltaSeconds;
+      if (nextY <= 0.08 && slot.vy < 0) {
+        slot.mesh.position.y = 0.08;
+        slot.vy = -slot.vy * 0.38;
+        slot.vx *= 0.76;
+        slot.vz *= 0.76;
+      } else {
+        slot.mesh.position.y = nextY;
+      }
       slot.mesh.position.z += slot.vz * deltaSeconds;
-      slot.mesh.rotation.x += deltaSeconds * 8;
-      slot.mesh.rotation.y += deltaSeconds * 6;
+      slot.mesh.rotation.x += deltaSeconds * 11;
+      slot.mesh.rotation.y += deltaSeconds * 8;
       const remaining = 1 - slot.age / slot.life;
-      slot.mesh.scale.setScalar(Math.max(0.05, remaining));
+      slot.mesh.scale.setScalar(Math.max(0.05, remaining * slot.baseScale));
+    }
+  }
+
+  public clear(): void {
+    for (const slot of this.slots) {
+      slot.active = false;
+      slot.mesh.visible = false;
+    }
+  }
+
+  public dispose(): void {
+    this.clear();
+    for (const slot of this.slots) {
+      slot.material.dispose();
+    }
+    this.geometry.dispose();
+  }
+}
+
+interface ImpactRingSlot {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  startScale: number;
+  endScale: number;
+  peakOpacity: number;
+  active: boolean;
+}
+
+const MAX_IMPACT_RINGS = 16;
+
+/** Reusable 3D ground/air shockwave ring pool for Megabonk crits, kills, jumps, dashes & level-ups. */
+export class ImpactRingPool {
+  public readonly group = new THREE.Group();
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly slots: ImpactRingSlot[] = [];
+  private cursor = 0;
+
+  public constructor() {
+    this.group.name = 'impact-rings';
+    this.geometry = new THREE.RingGeometry(0.68, 1.0, 24);
+    this.geometry.rotateX(-Math.PI / 2);
+
+    for (let i = 0; i < MAX_IMPACT_RINGS; i += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffd27d,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.geometry, material);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.slots.push({
+        mesh,
+        material,
+        age: 0,
+        life: 0.28,
+        startScale: 0.4,
+        endScale: 2.2,
+        peakOpacity: 0.78,
+        active: false,
+      });
+    }
+  }
+
+  public spawn(
+    origin: Vec3,
+    colorHex: number,
+    options?: { startScale?: number; endScale?: number; life?: number; opacity?: number },
+  ): void {
+    const slot = this.slots[this.cursor];
+    this.cursor = (this.cursor + 1) % this.slots.length;
+    slot.age = 0;
+    slot.life = options?.life ?? 0.28;
+    slot.startScale = options?.startScale ?? 0.35;
+    slot.endScale = options?.endScale ?? 2.3;
+    slot.peakOpacity = options?.opacity ?? 0.76;
+    slot.active = true;
+    slot.material.color.setHex(colorHex);
+    slot.material.opacity = slot.peakOpacity;
+    slot.mesh.position.set(origin.x, Math.max(0.06, origin.y), origin.z);
+    slot.mesh.scale.setScalar(slot.startScale);
+    slot.mesh.visible = true;
+  }
+
+  public update(deltaSeconds: number): void {
+    for (const slot of this.slots) {
+      if (!slot.active) {
+        continue;
+      }
+      slot.age += deltaSeconds;
+      if (slot.age >= slot.life) {
+        slot.active = false;
+        slot.mesh.visible = false;
+        continue;
+      }
+      const t = slot.age / slot.life;
+      const easeOut = 1 - (1 - t) * (1 - t) * (1 - t);
+      slot.mesh.scale.setScalar(slot.startScale + (slot.endScale - slot.startScale) * easeOut);
+      slot.material.opacity = slot.peakOpacity * (1 - t);
     }
   }
 
@@ -121,8 +236,10 @@ export type DamageNumberKind =
 interface FloatingNumberEntry {
   el: HTMLDivElement;
   worldPos: THREE.Vector3;
+  vx: number;
   age: number;
   life: number;
+  isBig: boolean;
 }
 
 export class DamageNumberOverlay {
@@ -143,12 +260,14 @@ export class DamageNumberOverlay {
     el.textContent = label;
     this.layer.append(el);
 
-    const jitterX = (Math.random() - 0.5) * 0.45;
+    const jitterX = (Math.random() - 0.5) * 0.55;
     this.entries.push({
       el,
       worldPos: new THREE.Vector3(worldPos.x + jitterX, worldPos.y, worldPos.z),
+      vx: (Math.random() - 0.5) * 1.1,
       age: 0,
-      life: 0.68,
+      life: kind === 'crit' ? 0.82 : 0.68,
+      isBig: kind === 'crit' || kind === 'player',
     });
   }
 
@@ -164,7 +283,10 @@ export class DamageNumberOverlay {
 
       const t = entry.age / entry.life;
       this.projected.copy(entry.worldPos);
-      this.projected.y += t * 1.15;
+      // Punchy arcade hop arc (rises fast, hovers briefly, drifts slightly sideways)
+      const hopY = Math.sin(Math.min(1, t * 1.35) * Math.PI * 0.5) * 1.35;
+      this.projected.x += entry.vx * t * 0.65;
+      this.projected.y += hopY;
       this.projected.project(camera);
 
       if (this.projected.z > 1) {
@@ -174,9 +296,10 @@ export class DamageNumberOverlay {
 
       const screenX = (this.projected.x * 0.5 + 0.5) * width;
       const screenY = (-this.projected.y * 0.5 + 0.5) * height;
-      const scale = t < 0.15 ? 1 + (1 - t / 0.15) * 0.25 : 1;
+      const popPeak = entry.isBig ? 0.65 : 0.42;
+      const scale = t < 0.16 ? 1 + (1 - t / 0.16) * popPeak : 1;
       entry.el.style.transform = `translate(-50%, -50%) translate(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px) scale(${scale.toFixed(2)})`;
-      entry.el.style.opacity = String(Math.max(0, 1 - t * t).toFixed(2));
+      entry.el.style.opacity = String(Math.max(0, 1 - t * t * t).toFixed(2));
     }
   }
 
@@ -195,16 +318,21 @@ export class DamageNumberOverlay {
 
 export class PunchArcEffect {
   public readonly mesh: THREE.Mesh;
+  private readonly innerMesh: THREE.Mesh;
   private readonly geometry: THREE.BufferGeometry;
+  private readonly innerGeometry: THREE.BufferGeometry;
   private readonly material: THREE.MeshBasicMaterial;
+  private readonly innerMaterial: THREE.MeshBasicMaterial;
   private age = 0;
-  private readonly life = 0.18;
+  private readonly life = 0.2;
   private targetScale = 1;
+  private sweepDir = 1;
+  private baseYaw = 0;
   private active = false;
 
-  public constructor(arcDeg = 135) {
+  public constructor(arcDeg = 155) {
     const halfArcRad = ((arcDeg / 2) * Math.PI) / 180;
-    this.geometry = new THREE.RingGeometry(0.68, 1.0, 20, 1, -halfArcRad, halfArcRad * 2);
+    this.geometry = new THREE.RingGeometry(0.56, 1.0, 22, 1, -halfArcRad, halfArcRad * 2);
     // Align ring center arc to point along local +Z when rotated flat onto XZ plane
     this.geometry.rotateX(-Math.PI / 2);
     this.geometry.rotateY(-Math.PI / 2);
@@ -219,6 +347,21 @@ export class PunchArcEffect {
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.name = 'punch-arc-fx';
     this.mesh.visible = false;
+
+    // Hot white-gold leading edge crescent inside the outer slash arc
+    this.innerGeometry = new THREE.RingGeometry(0.84, 1.03, 22, 1, -halfArcRad * 0.85, halfArcRad * 1.7);
+    this.innerGeometry.rotateX(-Math.PI / 2);
+    this.innerGeometry.rotateY(-Math.PI / 2);
+    this.innerMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfff8e6,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.innerMesh = new THREE.Mesh(this.innerGeometry, this.innerMaterial);
+    this.innerMesh.position.y = 0.03;
+    this.mesh.add(this.innerMesh);
   }
 
   public trigger(
@@ -231,12 +374,15 @@ export class PunchArcEffect {
   ): void {
     this.age = 0;
     this.active = true;
-    this.targetScale = range * 0.72;
+    this.targetScale = range * 0.78;
+    this.sweepDir = hand === 'left' ? 1 : -1;
+    this.baseYaw = Math.atan2(dirX, dirZ);
     this.material.color.setHex(colorHex);
-    this.mesh.position.set(origin.x + dirX * 0.25, origin.y + 1.05, origin.z + dirZ * 0.25);
-    this.mesh.rotation.set(0, Math.atan2(dirX, dirZ) + (hand === 'left' ? 0.08 : -0.08), 0);
-    this.mesh.scale.setScalar(this.targetScale * 0.45);
-    this.material.opacity = 0.55;
+    this.mesh.position.set(origin.x + dirX * 0.25, origin.y + 1.06, origin.z + dirZ * 0.25);
+    this.mesh.rotation.set(0, this.baseYaw - this.sweepDir * 0.35, this.sweepDir * 0.14);
+    this.mesh.scale.setScalar(this.targetScale * 0.55);
+    this.material.opacity = 0.72;
+    this.innerMaterial.opacity = 0.92;
     this.mesh.visible = true;
   }
 
@@ -252,8 +398,11 @@ export class PunchArcEffect {
     }
     const t = this.age / this.life;
     const easeOut = 1 - (1 - t) * (1 - t);
-    this.mesh.scale.setScalar(this.targetScale * (0.45 + easeOut * 0.55));
-    this.material.opacity = 0.55 * (1 - t);
+    this.mesh.scale.setScalar(this.targetScale * (0.55 + easeOut * 0.5));
+    // Dynamic rotational cleave sweep across the strike arc
+    this.mesh.rotation.y = this.baseYaw + this.sweepDir * (-0.35 + easeOut * 0.7);
+    this.material.opacity = 0.72 * (1 - t);
+    this.innerMaterial.opacity = 0.92 * Math.max(0, 1 - t * 1.25);
   }
 
   public clear(): void {
@@ -264,7 +413,9 @@ export class PunchArcEffect {
   public dispose(): void {
     this.clear();
     this.geometry.dispose();
+    this.innerGeometry.dispose();
     this.material.dispose();
+    this.innerMaterial.dispose();
   }
 }
 
