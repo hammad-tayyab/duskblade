@@ -5,6 +5,7 @@ import { PlayerController } from '../../src/entities/player';
 import { ProjectileManager } from '../../src/entities/projectile';
 import { PunchArcEffect } from '../../src/render/combat-fx';
 import { ItemInventory } from '../../src/systems/chests';
+import { DesktopInput } from '../../src/systems/input';
 import { initPhysics, PhysicsWorld } from '../../src/systems/physics';
 import { computeCharacterMilestoneBonuses } from '../../src/systems/progression';
 import { computeStageEnemyCounts, WaveManager } from '../../src/systems/waves';
@@ -315,5 +316,54 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
     expect(s31.tier).toBe(6);
     expect(s31.maxHpBonus).toBe(150);
     expect(s31.damageMultiplier).toBeCloseTo(1.9, 5);
+  });
+
+  it('routes mobile touch joystick, camera look, hold-to-attack, and action triggers through DesktopInput', () => {
+    const fakeEl = {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } as unknown as HTMLElement;
+    const prevWindow = globalThis.window;
+    const prevDoc = globalThis.document;
+    const noopTarget = {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    Object.defineProperty(globalThis, 'window', { value: noopTarget, configurable: true });
+    Object.defineProperty(globalThis, 'document', { value: noopTarget, configurable: true });
+
+    try {
+      const input = new DesktopInput(fakeEl);
+      input.setTouchMode(true);
+      input.setTouchMove(0.75, -0.5);
+      expect(input.getRawMoveInput()).toEqual({ forward: 0.75, strafe: -0.5 });
+
+      input.addLookDelta(24, -12);
+      expect(input.consumeMouseDelta()).toEqual({ x: 24, y: -12 });
+
+      input.setTouchAttackHeld(true);
+      expect(input.consumeAttackRequest()).toBe(true);
+      expect(input.isAttackHeld()).toBe(true);
+      input.setTouchAttackHeld(false);
+      expect(input.isAttackHeld()).toBe(false);
+
+      input.triggerJump();
+      input.triggerDash();
+      input.triggerMedkit();
+      input.triggerInteract();
+      input.triggerWeaponSlot(2);
+      expect(input.consumeJumpRequest()).toBe(true);
+      expect(input.consumeDashRequest()).toBe(true);
+      expect(input.consumeMedkitRequest()).toBe(true);
+      expect(input.consumeInteractRequest()).toBe(true);
+      expect(input.consumeWeaponSlotRequest()).toBe(2);
+
+      input.resetTouchState();
+      expect(input.getRawMoveInput()).toEqual({ forward: 0, strafe: 0 });
+      input.dispose();
+    } finally {
+      Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
+      Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true });
+    }
   });
 });

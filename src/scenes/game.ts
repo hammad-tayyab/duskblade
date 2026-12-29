@@ -94,6 +94,7 @@ import { XpTracker } from '../systems/xp';
 import { HudOverlay } from '../ui/hud';
 import { createSvgIcon } from '../ui/icons';
 import { PauseOverlay } from '../ui/pause';
+import { TouchControlsOverlay } from '../ui/touch-controls';
 
 export type GameMode = 'menu' | 'playing' | 'paused' | 'dead' | 'victory';
 
@@ -159,6 +160,7 @@ export class GameScene {
   private crosshairEl: HTMLDivElement | null = null;
   private lockHintEl: HTMLDivElement | null = null;
   private hud: HudOverlay | null = null;
+  private touchControls: TouchControlsOverlay | null = null;
   private pauseButtonEl: HTMLButtonElement | null = null;
   private mainMenuOverlay: MainMenuOverlay | null = null;
   private pauseOverlay: PauseOverlay | null = null;
@@ -637,6 +639,18 @@ export class GameScene {
     this.lastCameraY = initialCam.position.y;
 
     this.input = new DesktopInput(renderer.domElement);
+    this.touchControls = new TouchControlsOverlay(this.container, {
+      onMove: (forward, strafe) => this.input?.setTouchMove(forward, strafe),
+      onLook: (dx, dy) => this.input?.addLookDelta(dx, dy),
+      onAttackHeld: (held) => this.input?.setTouchAttackHeld(held),
+      onJump: () => this.input?.triggerJump(),
+      onDash: () => this.input?.triggerDash(),
+      onMedkit: () => this.input?.triggerMedkit(),
+      onInteract: () => this.input?.triggerInteract(),
+      onSelectWeaponSlot: (slotIndex) => this.input?.triggerWeaponSlot(slotIndex),
+      onTouchModeChange: (enabled) => this.input?.setTouchMode(enabled),
+    });
+    this.input.setTouchMode(this.touchControls.isEnabled());
 
     if (this.autoStart) {
       this.mode = 'playing';
@@ -670,6 +684,9 @@ export class GameScene {
     }
 
     window.removeEventListener('resize', this.onResizeBound);
+
+    this.touchControls?.dispose();
+    this.touchControls = null;
 
     this.input?.dispose();
     this.input = null;
@@ -1266,6 +1283,7 @@ export class GameScene {
     );
     this.sound.play('victory');
     this.input?.releasePointerLock();
+    this.touchControls?.resetAllTouches();
     this.victoryOverlay?.show({
       kills: this.villagersKilled,
       gold: this.gold,
@@ -1299,6 +1317,7 @@ export class GameScene {
     }
     this.mode = 'paused';
     this.input?.releasePointerLock();
+    this.touchControls?.resetAllTouches();
     this.pauseOverlay?.show('pause', this.settings);
     this.syncTelemetry();
   }
@@ -1391,29 +1410,45 @@ export class GameScene {
         : null;
     const mapRange = this.getActiveMapConfig(this.xpTracker.getSnapshot().stage);
 
+    const interactPrompt = this.formatInteractPrompt(nearestChest);
+    const unlockedIds = this.weaponProgression.getUnlockedIds();
+    const curHp = this.playerController.getHp();
+    const maxHp = this.playerController.getMaxHp();
+    const medkitCharges = this.itemInventory.getMedkitCharges();
+    const dashProgress = this.playerController.getDashCooldownProgress();
+
     this.hud.update({
-      hp: this.playerController.getHp(),
-      maxHp: this.playerController.getMaxHp(),
+      hp: curHp,
+      maxHp,
       gold: this.gold,
       mapName: mapRange.name,
       mapId: mapRange.id,
       weaponName: activeWeapon.name,
       activeWeaponId: activeWeapon.id,
-      unlockedWeaponIds: this.weaponProgression.getUnlockedIds(),
+      unlockedWeaponIds: unlockedIds,
       ammoLabel,
       ammoLow,
-      dashCooldownProgress: this.playerController.getDashCooldownProgress(),
-      medkitCharges: this.itemInventory.getMedkitCharges(),
+      dashCooldownProgress: dashProgress,
+      medkitCharges,
       slowed: this.playerController.getSlowMultiplier() < 0.99,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),
       timedChestCountdownSeconds: this.timedChestTimer?.getRemainingSeconds() ?? 0,
-      interactPrompt: this.formatInteractPrompt(nearestChest),
+      interactPrompt,
       boss: bossInfo,
       items: this.itemInventory.getCounts(),
       reviveCharges: this.itemInventory.getReviveCharges(),
       godMode: this.godMode,
       stageGateHint: this.getStageGateHint(),
+    });
+
+    this.touchControls?.sync({
+      activeWeaponId: activeWeapon.id,
+      unlockedWeaponIds: unlockedIds,
+      medkitCharges,
+      lowHp: maxHp > 0 && curHp / maxHp < 0.4,
+      dashCooldownProgress: dashProgress,
+      interactPrompt,
     });
   }
 

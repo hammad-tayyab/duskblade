@@ -45,7 +45,9 @@ export type GameIconId =
   | 'snowflake'
   | 'shield'
   | 'sword_broken'
-  | 'spark';
+  | 'spark'
+  | 'jump'
+  | 'swap';
 
 const ICON_MARKUP: Record<GameIconId, string> = {
   // Weapons
@@ -140,6 +142,10 @@ const ICON_MARKUP: Record<GameIconId, string> = {
     '<path d="m18.5 4.5-6 6-3-1-2.5 2.5m-1.5 7.5 3.5-3.5m-2.5-1.5 4 4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="m14.2 13.8 2.8 2.8-1 2.2-3.2-1.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   spark:
     '<path d="M12 3 14.3 9.7 21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3L12 3Z" fill="currentColor"/>',
+  jump:
+    '<path d="M12 19V5.5m0 0-5 5m5-5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 20.5h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.7"/>',
+  swap:
+    '<path d="M16.5 4.5 20 8l-3.5 3.5M20 8H8.5a4 4 0 0 0-4 4v.5M7.5 19.5 4 16l3.5-3.5M4 16h11.5a4 4 0 0 0 4-4v-.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 
 export function createSvgIcon(id: GameIconId, className = 'ui-icon'): SVGSVGElement {

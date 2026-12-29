@@ -64,6 +64,10 @@ export class DesktopInput {
   private pendingMouseX = 0;
   private pendingMouseY = 0;
   private pointerLocked = false;
+  private touchMode = false;
+  private touchForward = 0;
+  private touchStrafe = 0;
+  private touchAttackHeld = false;
   private disposed = false;
 
   private readonly onKeyDownBound: (event: KeyboardEvent) => void;
@@ -153,7 +157,7 @@ export class DesktopInput {
     };
 
     this.onClickBound = (): void => {
-      if (this.pointerLocked || typeof this.targetElement.requestPointerLock !== 'function') {
+      if (this.touchMode || this.pointerLocked || typeof this.targetElement.requestPointerLock !== 'function') {
         return;
       }
       try {
@@ -206,6 +210,9 @@ export class DesktopInput {
       this.weaponSlotQueued = null;
       this.pendingMouseX = 0;
       this.pendingMouseY = 0;
+      this.touchForward = 0;
+      this.touchStrafe = 0;
+      this.touchAttackHeld = false;
     };
 
     window.addEventListener('keydown', this.onKeyDownBound);
@@ -235,7 +242,70 @@ export class DesktopInput {
       strafe -= 1;
     }
 
+    if (forward === 0 && strafe === 0 && (this.touchForward !== 0 || this.touchStrafe !== 0)) {
+      return {
+        forward: Math.max(-1, Math.min(1, this.touchForward)),
+        strafe: Math.max(-1, Math.min(1, this.touchStrafe)),
+      };
+    }
+
     return { forward, strafe };
+  }
+
+  public setTouchMode(enabled: boolean): void {
+    this.touchMode = enabled;
+    if (enabled && this.pointerLocked) {
+      this.releasePointerLock();
+    }
+  }
+
+  public setTouchMove(forward: number, strafe: number): void {
+    this.touchForward = Number.isFinite(forward) ? Math.max(-1, Math.min(1, forward)) : 0;
+    this.touchStrafe = Number.isFinite(strafe) ? Math.max(-1, Math.min(1, strafe)) : 0;
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    this.pendingMouseX += clampMouseDelta(dx);
+    this.pendingMouseY += clampMouseDelta(dy);
+  }
+
+  public triggerJump(): void {
+    this.jumpQueued = true;
+  }
+
+  public triggerDash(): void {
+    this.dashQueued = true;
+  }
+
+  public setTouchAttackHeld(held: boolean): void {
+    if (held && !this.touchAttackHeld) {
+      this.attackQueued = true;
+    }
+    this.touchAttackHeld = held;
+  }
+
+  public triggerInteract(): void {
+    this.interactQueued = true;
+  }
+
+  public triggerMedkit(): void {
+    this.medkitQueued = true;
+  }
+
+  public triggerPause(): void {
+    this.pauseQueued = true;
+  }
+
+  public triggerWeaponSlot(slotIndex: number): void {
+    if (Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex <= 7) {
+      this.weaponSlotQueued = slotIndex;
+    }
+  }
+
+  public resetTouchState(): void {
+    this.touchForward = 0;
+    this.touchStrafe = 0;
+    this.touchAttackHeld = false;
   }
 
   public consumeJumpRequest(): boolean {
@@ -257,7 +327,7 @@ export class DesktopInput {
   }
 
   public isAttackHeld(): boolean {
-    return this.attackHeld;
+    return this.attackHeld || this.touchAttackHeld;
   }
 
   public consumeRestartRequest(): boolean {
