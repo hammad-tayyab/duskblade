@@ -601,3 +601,371 @@ export function addTerracedPlatform(
   parent.add(g);
 }
 
+const OUTLINE_VERTEX_SHADER = /* glsl */ `
+  attribute vec3 aOutlineNormal;
+  uniform float uThickness;
+  void main() {
+    vec3 displaced = position + aOutlineNormal * uThickness;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+  }
+`;
+
+const OUTLINE_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uColor;
+  void main() {
+    gl_FragColor = vec4(uColor, 1.0);
+  }
+`;
+
+const outlineGeometryCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+
+/**
+ * Builds a crack-free position-averaged smooth-normal outline geometry for flat-faceted
+ * low-poly meshes so inverted-hull cel/ink outlines never split along hard polygon seams.
+ */
+function buildOutlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const cached = outlineGeometryCache.get(source);
+  if (cached) {
+    return cached;
+  }
+
+  const posAttr = source.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr) {
+    return source;
+  }
+
+  const outlineGeo = new THREE.BufferGeometry();
+  outlineGeo.setAttribute('position', posAttr);
+  if (source.index) {
+    outlineGeo.setIndex(source.index);
+  }
+
+  // Average normals across coincident vertex positions so split flat faces extrude seamlessly
+  const count = posAttr.count;
+  const smoothNormals = new Float32Array(count * 3);
+  const accum = new Map<string, [number, number, number]>();
+
+  const normAttr = source.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  const keys: string[] = new Array<string>(count);
+  for (let i = 0; i < count; i += 1) {
+    const qx = Math.round(posAttr.getX(i) * 500);
+    const qy = Math.round(posAttr.getY(i) * 500);
+    const qz = Math.round(posAttr.getZ(i) * 500);
+    const key = `${qx},${qy},${qz}`;
+    keys[i] = key;
+    const nx = normAttr ? normAttr.getX(i) : posAttr.getX(i);
+    const ny = normAttr ? normAttr.getY(i) : posAttr.getY(i);
+    const nz = normAttr ? normAttr.getZ(i) : posAttr.getZ(i);
+    const cur = accum.get(key);
+    if (cur) {
+      cur[0] += nx;
+      cur[1] += ny;
+      cur[2] += nz;
+    } else {
+      accum.set(key, [nx, ny, nz]);
+    }
+  }
+
+  for (let i = 0; i < count; i += 1) {
+    const sum = accum.get(keys[i]);
+    if (!sum) {
+      continue;
+    }
+    const len = Math.hypot(sum[0], sum[1], sum[2]);
+    if (len > 1e-5) {
+      smoothNormals[i * 3] = sum[0] / len;
+      smoothNormals[i * 3 + 1] = sum[1] / len;
+      smoothNormals[i * 3 + 2] = sum[2] / len;
+    } else {
+      smoothNormals[i * 3 + 1] = 1;
+    }
+  }
+
+  outlineGeo.setAttribute('aOutlineNormal', new THREE.BufferAttribute(smoothNormals, 3));
+  outlineGeometryCache.set(source, outlineGeo);
+  return outlineGeo;
+}
+
+/** Creates a shared Megabonk-style dark ink inverted-hull outline ShaderMaterial. */
+export function createCartoonOutlineMaterial(
+  thickness = 0.022,
+  colorHex = 0x16110e,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: true,
+    uniforms: {
+      uThickness: { value: thickness },
+      uColor: { value: new THREE.Color(colorHex) },
+    },
+    vertexShader: OUTLINE_VERTEX_SHADER,
+    fragmentShader: OUTLINE_FRAGMENT_SHADER,
+  });
+}
+
+export interface CartoonOutlineOptions {
+  thickness?: number;
+  colorHex?: number;
+  minRadius?: number;
+  sharedMaterial?: THREE.ShaderMaterial;
+}
+
+/**
+ * Attaches crisp inverted-hull cartoon ink outlines to every solid silhouette mesh
+ * inside a character/enemy/boss group (skipping tiny face details, transparent meshes,
+ * and UI bars) for immediate Megabonk-style readability and punch.
+ */
+export function applyCartoonOutlines(
+  root: THREE.Object3D,
+  options?: CartoonOutlineOptions,
+): THREE.ShaderMaterial | null {
+  const minRadius = options?.minRadius ?? 0.085;
+  const material =
+    options?.sharedMaterial ??
+    createCartoonOutlineMaterial(options?.thickness ?? 0.022, options?.colorHex ?? 0x16110e);
+
+  const targets: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) {
+      return;
+    }
+    if (obj.userData.isOutline || obj.userData.skipOutline) {
+      return;
+    }
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (!mat || mat.transparent || mat.side === THREE.DoubleSide) {
+      return;
+    }
+    // Skip tiny eyes, pupils, rivets, or decorative dots
+    if (!obj.geometry.boundingSphere) {
+      obj.geometry.computeBoundingSphere();
+    }
+    const r = obj.geometry.boundingSphere?.radius ?? 0;
+    if (r < minRadius) {
+      return;
+    }
+    targets.push(obj);
+  });
+
+  for (const mesh of targets) {
+    const outlineGeo = buildOutlineGeometry(mesh.geometry);
+    const outlineMesh = new THREE.Mesh(outlineGeo, material);
+    outlineMesh.name = `${mesh.name || 'mesh'}-outline`;
+    outlineMesh.userData.isOutline = true;
+    outlineMesh.castShadow = false;
+    outlineMesh.receiveShadow = false;
+    mesh.add(outlineMesh);
+  }
+
+  return options?.sharedMaterial ? null : material;
+}
+
+export type StylizedSurfaceKind =
+  | 'grass'
+  | 'urban_grass'
+  | 'cobble'
+  | 'dirt'
+  | 'asphalt'
+  | 'pavement'
+  | 'snow';
+
+/**
+ * Generates deterministic, crisp procedural low-poly stylized ground/road CanvasTextures
+ * so arenas never look like flat sterile untextured slabs. Safe in Node/Vitest (returns null).
+ */
+export function createStylizedSurfaceTexture(
+  kind: StylizedSurfaceKind,
+  repeatX = 12,
+  repeatY = 12,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return null;
+  }
+
+  let s =
+    kind === 'grass'
+      ? 101
+      : kind === 'urban_grass'
+        ? 211
+        : kind === 'cobble'
+          ? 307
+          : kind === 'dirt'
+            ? 409
+            : kind === 'asphalt'
+              ? 503
+              : kind === 'pavement'
+                ? 607
+                : 709;
+  const rand = (): number => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  if (kind === 'grass' || kind === 'urban_grass') {
+    const base = kind === 'grass' ? '#639b3f' : '#5e7a48';
+    const light = kind === 'grass' ? '#79b54c' : '#6f8f54';
+    const dark = kind === 'grass' ? '#4d8232' : '#4d663a';
+    const blade = kind === 'grass' ? '#89c456' : '#7b9c5e';
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, size, size);
+
+    // Painterly low-poly mottled meadow facets
+    for (let i = 0; i < 42; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 18 + rand() * 32;
+      ctx.fillStyle = i % 2 === 0 ? light : dark;
+      ctx.globalAlpha = 0.24 + rand() * 0.16;
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          ctx.beginPath();
+          ctx.moveTo(x + ox, y + oy - r * 0.7);
+          ctx.lineTo(x + ox + r * 0.85, y + oy + r * 0.35);
+          ctx.lineTo(x + ox - r * 0.75, y + oy + r * 0.55);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+    // Stylized crisp grass blade tufts
+    ctx.globalAlpha = 0.45;
+    ctx.strokeStyle = blade;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 90; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const h = 6 + rand() * 9;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 3, y - h);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 3, y - h * 0.85);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  } else if (kind === 'cobble') {
+    // Warm sunlit village cobblestones
+    ctx.fillStyle = '#7c6e5e';
+    ctx.fillRect(0, 0, size, size);
+    const rows = 8;
+    const cols = 6;
+    const cellH = size / rows;
+    const cellW = size / cols;
+    const tones = ['#b9ab96', '#c5b7a2', '#a89a86', '#b3a38e', '#cfc1ab'];
+    for (let r = 0; r < rows; r += 1) {
+      const rowOffset = (r % 2) * (cellW * 0.5);
+      for (let c = -1; c <= cols; c += 1) {
+        const bx = c * cellW + rowOffset + 2.5;
+        const by = r * cellH + 2.5;
+        const bw = cellW - 5;
+        const bh = cellH - 5;
+        ctx.fillStyle = tones[Math.floor(rand() * tones.length)];
+        ctx.fillRect(bx, by, bw, bh);
+        // Subtle chamfer corner notches for handcrafted low-poly flagstones
+        ctx.fillStyle = '#7c6e5e';
+        ctx.fillRect(bx, by, 3, 3);
+        ctx.fillRect(bx + bw - 3, by, 3, 3);
+        ctx.fillRect(bx, by + bh - 3, 3, 3);
+        ctx.fillRect(bx + bw - 3, by + bh - 3, 3, 3);
+        // Top sunlit bevel highlight
+        ctx.fillStyle = 'rgba(255, 248, 232, 0.18)';
+        ctx.fillRect(bx + 3, by + 2, bw - 6, 4);
+      }
+    }
+  } else if (kind === 'dirt') {
+    ctx.fillStyle = '#7d664f';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 60; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 8 + rand() * 20;
+      ctx.fillStyle = i % 2 === 0 ? '#8f765c' : '#6a5541';
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 0.35;
+    for (let i = 0; i < 120; i += 1) {
+      ctx.fillStyle = i % 3 === 0 ? '#b39a7d' : '#574534';
+      ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 3, 2 + rand() * 3);
+    }
+    ctx.globalAlpha = 1;
+  } else if (kind === 'asphalt') {
+    ctx.fillStyle = '#3d4149';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 220; i += 1) {
+      const shade = i % 2 === 0 ? '#4a4f59' : '#31353c';
+      ctx.fillStyle = shade;
+      ctx.globalAlpha = 0.35;
+      const w = 2 + rand() * 6;
+      ctx.fillRect(rand() * size, rand() * size, w, w);
+    }
+    // Subtle road tire wear bands
+    ctx.globalAlpha = 0.12;
+    ctx.fillStyle = '#25282e';
+    ctx.fillRect(0, 46, size, 28);
+    ctx.fillRect(0, 178, size, 28);
+    ctx.globalAlpha = 1;
+  } else if (kind === 'pavement') {
+    ctx.fillStyle = '#c5baaa';
+    ctx.fillRect(0, 0, size, size);
+    const step = 64;
+    for (let y = 0; y < size; y += step) {
+      for (let x = 0; x < size; x += step) {
+        const delta = Math.floor((rand() - 0.5) * 14);
+        const r = Math.min(255, Math.max(0, 197 + delta));
+        const g = Math.min(255, Math.max(0, 186 + delta));
+        const b = Math.min(255, Math.max(0, 170 + delta));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+      }
+    }
+    ctx.strokeStyle = 'rgba(78, 70, 60, 0.32)';
+    ctx.lineWidth = 2;
+    for (let p = 0; p <= size; p += step) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, size);
+      ctx.moveTo(0, p);
+      ctx.lineTo(size, p);
+      ctx.stroke();
+    }
+  } else {
+    // Wind-swept sparkling alpine snow
+    ctx.fillStyle = '#dce7f3';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 28; i += 1) {
+      const y = rand() * size;
+      ctx.fillStyle = i % 2 === 0 ? '#eef5fc' : '#c6d6e8';
+      ctx.globalAlpha = 0.34;
+      ctx.beginPath();
+      ctx.ellipse(rand() * size, y, 36 + rand() * 44, 7 + rand() * 10, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 55; i += 1) {
+      ctx.fillRect(rand() * size, rand() * size, 3, 3);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeatX, repeatY);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+

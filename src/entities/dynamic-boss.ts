@@ -11,6 +11,7 @@ import {
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 import {
+  applyCartoonOutlines,
   createFacetedPauldronGeometry,
   createFacetedRockGeometry,
   createSculptedHeadGeometry,
@@ -789,6 +790,15 @@ export class DynamicBossVisual {
       hR.position.set(0.44, 3.12 * heightScale, 0.05);
       hR.rotation.z = -0.55;
       this.bodyGroup.add(crown, cape, hL, hR);
+    }
+
+    const bossOutline = applyCartoonOutlines(this.bodyGroup, {
+      thickness: 0.036,
+      colorHex: 0x140f0c,
+      minRadius: 0.14,
+    });
+    if (bossOutline) {
+      this.trackMat(bossOutline);
     }
 
     // Telegraphs

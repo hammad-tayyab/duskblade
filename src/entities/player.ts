@@ -11,6 +11,7 @@ import {
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 import {
+  applyCartoonOutlines,
   createFacetedBootGeometry,
   createFacetedPauldronGeometry,
   createSculptedHeadGeometry,
@@ -1356,6 +1357,16 @@ export class PlayerVisual {
       this.visualRoot.add(tuft);
     }
 
+    // Crisp Megabonk-style dark ink silhouette outlines around the hero & weapons
+    const outlineMat = applyCartoonOutlines(this.visualRoot, {
+      thickness: 0.02,
+      colorHex: 0x16110e,
+      minRadius: 0.085,
+    });
+    if (outlineMat) {
+      this.trackMaterial(outlineMat);
+    }
+
     // Subtle diegetic dash-readiness ring projected on the ground beneath player
     const ringGeo = this.trackGeometry(new THREE.RingGeometry(0.54, 0.66, 24));
     ringGeo.rotateX(-Math.PI / 2);
@@ -1387,6 +1398,28 @@ export class PlayerVisual {
     this.shadowBlobMesh = new THREE.Mesh(blobGeo, this.shadowBlobMat);
     this.shadowBlobMesh.position.y = 0.022;
     this.root.add(this.shadowBlobMesh);
+  }
+
+  public setMenuShowcasePose(elapsedSeconds: number, weaponId = 'melee'): void {
+    this.activeWeaponId = weaponId;
+    for (const [id, group] of this.weaponProps.entries()) {
+      group.visible = id === weaponId;
+    }
+    this.root.position.set(0, 0, 0);
+    this.visualRoot.rotation.set(0, -0.32 + Math.sin(elapsedSeconds * 0.6) * 0.08, 0);
+    const breathe = 1 + Math.sin(elapsedSeconds * 2.2) * 0.018;
+    this.visualRoot.scale.set(1 / Math.sqrt(breathe), breathe, 1 / Math.sqrt(breathe));
+    this.visualRoot.position.y = Math.sin(elapsedSeconds * 2.2) * 0.015;
+    this.leftLegPivot.rotation.x = 0.06;
+    this.rightLegPivot.rotation.x = -0.06;
+    this.leftArmPivot.rotation.x = -0.18 + Math.sin(elapsedSeconds * 1.8) * 0.04;
+    this.rightArmPivot.rotation.x = -0.42 + Math.sin(elapsedSeconds * 1.8 + 1.0) * 0.05;
+    this.leftArmPivot.position.z = 0;
+    this.rightArmPivot.position.z = 0;
+    this.dashRingMesh.visible = false;
+    this.shadowBlobMesh.position.y = 0.022;
+    this.shadowBlobMesh.scale.setScalar(1);
+    this.shadowBlobMat.opacity = 0.36;
   }
 
   public sync(

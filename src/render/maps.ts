@@ -10,6 +10,7 @@ import {
   createFacetedRockGeometry,
   createGrassTuftGeometry,
   createJaggedPineTierGeometry,
+  createStylizedSurfaceTexture,
   createWildflowerClusterGeometry,
   perturbGeometry,
   toFlatFaceted,
@@ -329,6 +330,7 @@ export function buildCountrysideMap(
   const staticColliders: RAPIER.Collider[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
 
   const trackGeo: TrackGeo = (g) => {
     geometries.push(g);
@@ -338,13 +340,48 @@ export function buildCountrysideMap(
     materials.push(m);
     return m;
   };
+  const trackTex = (t: THREE.Texture | null): THREE.Texture | undefined => {
+    if (!t) {
+      return undefined;
+    }
+    textures.push(t);
+    return t;
+  };
 
   const width = bounds.halfWidth * 2;
   const depth = bounds.halfDepth * 2;
 
-  // Shared pastoral palette
-  const dirtMat = trackMat(new THREE.MeshStandardMaterial({ color: palette.roadColor, roughness: 0.94, flatShading: true }));
-  const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: palette.pavementColor, roughness: 0.9, flatShading: true }));
+  const grassTex = trackTex(createStylizedSurfaceTexture('grass', 18, 18));
+  const cliffGrassTex = trackTex(createStylizedSurfaceTexture('grass', 3, 3));
+  const dirtTex = trackTex(createStylizedSurfaceTexture('dirt', 16, 16));
+  const cobbleTex = trackTex(createStylizedSurfaceTexture('cobble', 8, 8));
+  const plazaCobbleTex = trackTex(createStylizedSurfaceTexture('cobble', 4, 4));
+
+  // Shared pastoral palette (textured low-poly Megabonk vibrancy)
+  const dirtMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: dirtTex ? 0xf5eadc : palette.roadColor,
+      map: dirtTex,
+      roughness: 0.94,
+      flatShading: true,
+    }),
+  );
+  const stoneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: cobbleTex ? 0xf2ece2 : palette.pavementColor,
+      map: cobbleTex,
+      roughness: 0.9,
+      flatShading: true,
+    }),
+  );
+  const plazaCobbleMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: plazaCobbleTex ? 0xf7efe2 : palette.pavementColor,
+      map: plazaCobbleTex,
+      roughness: 0.88,
+      flatShading: true,
+    }),
+  );
   const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c746c, roughness: 0.92, flatShading: true }));
   const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7d5333, roughness: 0.87, flatShading: true }));
   const darkWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.88, flatShading: true }));
@@ -380,10 +417,17 @@ export function buildCountrysideMap(
   apron.receiveShadow = true;
   group.add(apron);
 
-  // Main playable green meadow
+  // Main playable green meadow (painterly low-poly grass texture)
   const ground = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(width, 1, depth)),
-    trackMat(new THREE.MeshStandardMaterial({ color: palette.groundColor, roughness: 0.92, flatShading: true })),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: grassTex ? 0xf6fff0 : palette.groundColor,
+        map: grassTex,
+        roughness: 0.92,
+        flatShading: true,
+      }),
+    ),
   );
   ground.position.y = -0.5;
   ground.receiveShadow = true;
@@ -411,7 +455,7 @@ export function buildCountrysideMap(
   loopW.receiveShadow = true;
   const courtyard = new THREE.Mesh(
     trackGeo(toFlatFaceted(new THREE.CylinderGeometry(8.8, 9.2, 0.04, 8))),
-    stoneMat,
+    plazaCobbleMat,
   );
   courtyard.position.set(0, 0.02, 0);
   courtyard.rotation.y = Math.PI / 8;
@@ -463,7 +507,12 @@ export function buildCountrysideMap(
     new THREE.MeshStandardMaterial({ color: 0xb56d34, roughness: 0.9, flatShading: true }),
   );
   const cliffGrassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x5ea836, roughness: 0.86, flatShading: true }),
+    new THREE.MeshStandardMaterial({
+      color: cliffGrassTex ? 0xf2ffe8 : 0x5ea836,
+      map: cliffGrassTex,
+      roughness: 0.86,
+      flatShading: true,
+    }),
   );
   addTerracedPlatform(
     group,
@@ -593,9 +642,11 @@ export function buildCountrysideMap(
     arm.rotation.z = (i * Math.PI) / 2;
     const spar = new THREE.Mesh(sparGeo, darkWoodMat);
     spar.position.y = 2.9;
+    spar.castShadow = false;
+    spar.receiveShadow = false;
     const blade = new THREE.Mesh(sailGeo, sailMat);
     blade.position.set(0.35, 3.1, 0.04);
-    blade.castShadow = true;
+    blade.castShadow = false;
     blade.receiveShadow = false;
     arm.add(spar, blade);
     sailPivot.add(arm);
@@ -1155,6 +1206,7 @@ export function buildCountrysideMap(
       pond.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      for (const t of textures) t.dispose();
     },
   };
 }
@@ -1311,6 +1363,7 @@ export function buildSnowMap(
   const staticColliders: RAPIER.Collider[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
 
   const trackGeo: TrackGeo = (g) => {
     geometries.push(g);
@@ -1320,16 +1373,41 @@ export function buildSnowMap(
     materials.push(m);
     return m;
   };
+  const trackTex = (t: THREE.Texture | null): THREE.Texture | undefined => {
+    if (!t) {
+      return undefined;
+    }
+    textures.push(t);
+    return t;
+  };
 
   const width = bounds.halfWidth * 2;
   const depth = bounds.halfDepth * 2;
 
-  const trailMat = trackMat(new THREE.MeshStandardMaterial({ color: palette.roadColor, roughness: 0.86, flatShading: true }));
+  const snowTex = trackTex(createStylizedSurfaceTexture('snow', 16, 16));
+  const snowCapTex = trackTex(createStylizedSurfaceTexture('snow', 3, 3));
+  const snowCobbleTex = trackTex(createStylizedSurfaceTexture('cobble', 8, 8));
+
+  const trailMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: snowCobbleTex ? 0x7b8999 : palette.roadColor,
+      map: snowCobbleTex,
+      roughness: 0.86,
+      flatShading: true,
+    }),
+  );
   const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7b8ea1, roughness: 0.88, flatShading: true }));
   const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x56687a, roughness: 0.9, flatShading: true }));
   const logMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b472d, roughness: 0.88, flatShading: true }));
   const darkLogMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.9, flatShading: true }));
-  const capMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xeaf2fa, roughness: 0.85, flatShading: true }));
+  const capMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: snowCapTex ? 0xf5faff : 0xeaf2fa,
+      map: snowCapTex,
+      roughness: 0.85,
+      flatShading: true,
+    }),
+  );
   const iceMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x9ed2f2,
@@ -1383,7 +1461,14 @@ export function buildSnowMap(
 
   const ground = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(width, 1, depth)),
-    trackMat(new THREE.MeshStandardMaterial({ color: palette.groundColor, roughness: 0.88, flatShading: true })),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: snowTex ? 0xf4f9ff : palette.groundColor,
+        map: snowTex,
+        roughness: 0.88,
+        flatShading: true,
+      }),
+    ),
   );
   ground.position.y = -0.5;
   ground.receiveShadow = true;
@@ -1785,6 +1870,7 @@ export function buildSnowMap(
     dispose: (): void => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      for (const t of textures) t.dispose();
     },
   };
 }

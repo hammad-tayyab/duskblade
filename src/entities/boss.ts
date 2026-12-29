@@ -11,6 +11,7 @@ import {
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 import {
+  applyCartoonOutlines,
   createFacetedPauldronGeometry,
   createFacetedRockGeometry,
   createSculptedHeadGeometry,
@@ -504,6 +505,14 @@ export class IronGolemVisual {
       this.leftArmPivot,
       this.rightArmPivot,
     );
+    const golemOutline = applyCartoonOutlines(this.bodyGroup, {
+      thickness: 0.036,
+      colorHex: 0x140f0c,
+      minRadius: 0.14,
+    });
+    if (golemOutline) {
+      this.trackMat(golemOutline);
+    }
 
     // Slam ground telegraph (outer boundary ring + expanding progress disc)
     const outerGeo = this.trackGeo(new THREE.RingGeometry(slamRadius - 0.22, slamRadius, 40));
@@ -1165,6 +1174,14 @@ export class ButcherVisual {
       this.leftArmPivot,
       this.rightArmPivot,
     );
+    const butcherOutline = applyCartoonOutlines(this.bodyGroup, {
+      thickness: 0.034,
+      colorHex: 0x140f0c,
+      minRadius: 0.13,
+    });
+    if (butcherOutline) {
+      this.trackMat(butcherOutline);
+    }
 
     // Charge lane telegraph along local +Z
     const laneGeo = this.trackGeo(new THREE.PlaneGeometry(1.9, 11.5));

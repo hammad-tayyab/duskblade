@@ -553,3 +553,91 @@ export class ChainLightningEffect {
     this.clear();
   }
 }
+
+interface DashGhostSlot {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  active: boolean;
+}
+
+const MAX_DASH_GHOSTS = 6;
+
+/** Megabonk-style fading golden-amber low-poly silhouette trail behind dashing player. */
+export class DashTrailPool {
+  public readonly group = new THREE.Group();
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly slots: DashGhostSlot[] = [];
+  private cursor = 0;
+
+  public constructor() {
+    this.group.name = 'dash-trail-fx';
+    this.geometry = new THREE.CylinderGeometry(0.28, 0.22, 1.32, 6);
+
+    for (let i = 0; i < MAX_DASH_GHOSTS; i += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffcf6b,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.geometry, material);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.slots.push({
+        mesh,
+        material,
+        age: 0,
+        life: 0.26,
+        active: false,
+      });
+    }
+  }
+
+  public spawn(pos: Vec3, facingYaw: number): void {
+    const slot = this.slots[this.cursor];
+    this.cursor = (this.cursor + 1) % this.slots.length;
+    slot.age = 0;
+    slot.life = 0.26;
+    slot.active = true;
+    slot.mesh.position.set(pos.x, pos.y + 0.92, pos.z);
+    slot.mesh.rotation.set(0.28, facingYaw, 0);
+    slot.mesh.scale.set(1.0, 1.0, 0.85);
+    slot.material.opacity = 0.48;
+    slot.mesh.visible = true;
+  }
+
+  public update(deltaSeconds: number): void {
+    for (const slot of this.slots) {
+      if (!slot.active) {
+        continue;
+      }
+      slot.age += deltaSeconds;
+      if (slot.age >= slot.life) {
+        slot.active = false;
+        slot.mesh.visible = false;
+        continue;
+      }
+      const t = slot.age / slot.life;
+      slot.material.opacity = 0.48 * (1 - t) * (1 - t);
+      const shrink = 1 - t * 0.28;
+      slot.mesh.scale.set(shrink, 1 + t * 0.08, shrink * 0.85);
+    }
+  }
+
+  public clear(): void {
+    for (const slot of this.slots) {
+      slot.active = false;
+      slot.mesh.visible = false;
+    }
+  }
+
+  public dispose(): void {
+    this.clear();
+    for (const slot of this.slots) {
+      slot.material.dispose();
+    }
+    this.geometry.dispose();
+  }
+}

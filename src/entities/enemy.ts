@@ -12,6 +12,8 @@ import {
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 import {
+  applyCartoonOutlines,
+  createCartoonOutlineMaterial,
   createFacetedRockGeometry,
   createKiteShieldGeometry,
   createSculptedHeadGeometry,
@@ -598,6 +600,9 @@ export interface VillagerSharedAssets {
   hpEliteFillMat: THREE.MeshBasicMaterial;
   shadowGeo: THREE.BufferGeometry;
   shadowMat: THREE.MeshBasicMaterial;
+  outlineMat: THREE.ShaderMaterial;
+  alertGeo: THREE.BufferGeometry;
+  alertMat: THREE.MeshBasicMaterial;
   dispose: () => void;
 }
 
@@ -718,6 +723,10 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     opacity: 0.32,
     depthWrite: false,
   });
+  const outlineMat = createCartoonOutlineMaterial(0.023, 0x16110e);
+  const alertGeo = toFlatFaceted(new THREE.OctahedronGeometry(0.16, 0));
+  alertGeo.scale(0.65, 1.45, 0.65);
+  const alertMat = new THREE.MeshBasicMaterial({ color: 0xffd24a });
 
   return {
     legGeo,
@@ -762,6 +771,9 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     hpEliteFillMat,
     shadowGeo,
     shadowMat,
+    outlineMat,
+    alertGeo,
+    alertMat,
     dispose: (): void => {
       legGeo.dispose();
       torsoGeo.dispose();
@@ -805,6 +817,9 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
       hpEliteFillMat.dispose();
       shadowGeo.dispose();
       shadowMat.dispose();
+      outlineMat.dispose();
+      alertGeo.dispose();
+      alertMat.dispose();
     },
   };
 }
@@ -818,6 +833,7 @@ export class VillagerVisual {
   private readonly rightArmPivot = new THREE.Group();
   private readonly hpBarGroup = new THREE.Group();
   private readonly hpFillMesh: THREE.Mesh;
+  private readonly windupAlertMesh: THREE.Mesh;
   private readonly tunicMaterial: THREE.MeshStandardMaterial;
 
   private stridePhase = Math.random() * Math.PI * 2;
@@ -856,22 +872,22 @@ export class VillagerVisual {
             : 1.0;
 
     const colorByArchetype: Partial<Record<EnemyArchetypeId, number>> = {
-      watchman: 0x33475c,
-      weaponized_villager: 0x8f342c,
-      stray_dog: 0x705239,
-      thrower: 0x5c694a,
-      farmhand: 0x8c6d42,
-      wild_boar: 0x523929,
-      poacher: 0x455c3c,
-      hunter: 0x6b472b,
-      scarecrow: 0xc29e4a,
-      mountaineer: 0x4d3c34,
-      snow_wolf: 0xdce6f0,
-      ice_scout: 0x4d82a8,
-      frost_knight: 0x5b95bf,
-      avalanche_bomber: 0x7a424a,
+      watchman: 0x325275,
+      weaponized_villager: 0xb5372d,
+      stray_dog: 0x825a3c,
+      thrower: 0x627d47,
+      farmhand: 0xa87c3e,
+      wild_boar: 0x613f2b,
+      poacher: 0x3e6e3c,
+      hunter: 0x855029,
+      scarecrow: 0xd9ad42,
+      mountaineer: 0x5c4138,
+      snow_wolf: 0xe6f0fa,
+      ice_scout: 0x4392c7,
+      frost_knight: 0x4ba2db,
+      avalanche_bomber: 0x9c4052,
       crow: 0x26242a,
-      bandit_rider: 0x782f2c,
+      bandit_rider: 0x9c322d,
     };
 
     this.tunicMaterial = new THREE.MeshStandardMaterial({
@@ -953,6 +969,11 @@ export class VillagerVisual {
       this.hpFillMesh.position.z = 0.005;
       this.hpBarGroup.add(hpBg, this.hpFillMesh);
       this.root.add(this.hpBarGroup);
+      this.windupAlertMesh = new THREE.Mesh(shared.alertGeo, shared.alertMat);
+      this.windupAlertMesh.position.set(0, 1.65 * quadScale, 0);
+      this.windupAlertMesh.visible = false;
+      this.root.add(this.windupAlertMesh);
+      applyCartoonOutlines(this.bodyGroup, { sharedMaterial: shared.outlineMat, minRadius: 0.085 });
       return;
     }
 
@@ -975,6 +996,11 @@ export class VillagerVisual {
       this.hpFillMesh.position.z = 0.005;
       this.hpBarGroup.add(hpBg, this.hpFillMesh);
       this.root.add(this.hpBarGroup);
+      this.windupAlertMesh = new THREE.Mesh(shared.alertGeo, shared.alertMat);
+      this.windupAlertMesh.position.set(0, 2.5, 0);
+      this.windupAlertMesh.visible = false;
+      this.root.add(this.windupAlertMesh);
+      applyCartoonOutlines(this.bodyGroup, { sharedMaterial: shared.outlineMat, minRadius: 0.085 });
       return;
     }
 
@@ -1138,6 +1164,13 @@ export class VillagerVisual {
     this.hpFillMesh.position.z = 0.005;
     this.hpBarGroup.add(hpBg, this.hpFillMesh);
     this.root.add(this.hpBarGroup);
+
+    this.windupAlertMesh = new THREE.Mesh(shared.alertGeo, shared.alertMat);
+    this.windupAlertMesh.position.set(0, 2.38 * this.baseScale, 0);
+    this.windupAlertMesh.visible = false;
+    this.root.add(this.windupAlertMesh);
+
+    applyCartoonOutlines(this.bodyGroup, { sharedMaterial: shared.outlineMat, minRadius: 0.085 });
   }
 
   public sync(
@@ -1154,6 +1187,7 @@ export class VillagerVisual {
 
     if (state === 'dead') {
       this.hpBarGroup.visible = false;
+      this.windupAlertMesh.visible = false;
       this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-10 * deltaSeconds));
       this.bodyGroup.rotation.x = this.deathFall;
       this.bodyGroup.position.y = Math.max(0.18, 0.28 * (1 - this.deathFall / (Math.PI / 2)));
@@ -1217,12 +1251,18 @@ export class VillagerVisual {
     if (controller.isHitFlashing()) {
       this.tunicMaterial.emissive.setHex(0xffffff);
       this.tunicMaterial.emissiveIntensity = 0.9;
+      this.windupAlertMesh.visible = false;
     } else if (state === 'windup') {
       this.tunicMaterial.emissive.setHex(0xff5a3d);
       this.tunicMaterial.emissiveIntensity = 0.55;
+      this.windupAlertMesh.visible = true;
+      this.windupAlertMesh.rotation.y += deltaSeconds * 9;
+      const pulse = 1 + Math.sin(this.stridePhase * 3 + deltaSeconds * 20) * 0.18;
+      this.windupAlertMesh.scale.setScalar(pulse);
     } else {
       this.tunicMaterial.emissive.setHex(0x000000);
       this.tunicMaterial.emissiveIntensity = 0;
+      this.windupAlertMesh.visible = false;
     }
   }
 

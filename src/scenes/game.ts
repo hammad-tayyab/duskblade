@@ -41,6 +41,7 @@ import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
 import {
   ChainLightningEffect,
   DamageNumberOverlay,
+  DashTrailPool,
   HitParticlePool,
   ImpactRingPool,
   MuzzleFlashEffect,
@@ -54,6 +55,7 @@ import {
   buildInstancedMesh,
   createFacetedRockGeometry,
   createGrassTuftGeometry,
+  createStylizedSurfaceTexture,
   createWildflowerClusterGeometry,
   perturbGeometry,
   toFlatFaceted,
@@ -173,6 +175,8 @@ export class GameScene {
   private victoryOverlay: VictoryOverlay | null = null;
   private hitParticles: HitParticlePool | null = null;
   private impactRings: ImpactRingPool | null = null;
+  private dashTrail: DashTrailPool | null = null;
+  private dashTrailTimer = 0;
   private punchArc: PunchArcEffect | null = null;
   private muzzleFlash: MuzzleFlashEffect | null = null;
   private chainLightning: ChainLightningEffect | null = null;
@@ -239,6 +243,7 @@ export class GameScene {
 
   private disposableGeometries: THREE.BufferGeometry[] = [];
   private disposableMaterials: THREE.Material[] = [];
+  private disposableTextures: THREE.Texture[] = [];
 
   private readonly onResizeBound: () => void;
 
@@ -592,6 +597,9 @@ export class GameScene {
     this.impactRings = new ImpactRingPool();
     scene.add(this.impactRings.group);
 
+    this.dashTrail = new DashTrailPool();
+    scene.add(this.dashTrail.group);
+
     this.punchArc = new PunchArcEffect(fistsEntry.arcDeg);
     scene.add(this.punchArc.mesh);
 
@@ -773,6 +781,9 @@ export class GameScene {
     this.impactRings?.dispose();
     this.impactRings = null;
 
+    this.dashTrail?.dispose();
+    this.dashTrail = null;
+
     this.punchArc?.dispose();
     this.punchArc = null;
 
@@ -791,6 +802,11 @@ export class GameScene {
       material.dispose();
     }
     this.disposableMaterials = [];
+
+    for (const texture of this.disposableTextures) {
+      texture.dispose();
+    }
+    this.disposableTextures = [];
 
     this.modelRegistry?.dispose();
     this.modelRegistry = null;
@@ -1505,6 +1521,8 @@ export class GameScene {
     this.hud?.clearBanner();
     this.hitParticles?.clear();
     this.impactRings?.clear();
+    this.dashTrail?.clear();
+    this.dashTrailTimer = 0;
     this.punchArc?.clear();
     this.muzzleFlash?.clear();
     this.chainLightning?.clear();
@@ -1574,12 +1592,18 @@ export class GameScene {
     apronMesh.receiveShadow = true;
     scene.add(apronMesh);
 
-    // 1. Distinct ground colour (muted urban park turf)
+    // 1. Distinct ground colour (textured urban park turf)
+    const urbanGrassTex = this.trackTexture(createStylizedSurfaceTexture('urban_grass', 22, 22));
+    const urbanAsphaltTex = this.trackTexture(createStylizedSurfaceTexture('asphalt', 16, 16));
+    const urbanPavementTex = this.trackTexture(createStylizedSurfaceTexture('pavement', 14, 14));
+    const urbanTerraceGrassTex = this.trackTexture(createStylizedSurfaceTexture('grass', 3, 3));
+
     const groundMesh = new THREE.Mesh(
       this.trackGeometry(new THREE.BoxGeometry(width, 1, depth)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
-          color: palette.groundColor,
+          color: urbanGrassTex ? 0xf2faec : palette.groundColor,
+          map: urbanGrassTex,
           roughness: 0.92,
           metalness: 0.02,
           flatShading: true,
@@ -1595,10 +1619,11 @@ export class GameScene {
       { x: 0, y: -0.5, z: 0 },
     );
 
-    // 2. Distinct pavement colour (sidewalks flanking central boulevards, ring road, plazas)
+    // 2. Distinct pavement colour (textured sidewalk paving slabs flanking boulevards & plazas)
     const pavementMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: palette.pavementColor,
+        color: urbanPavementTex ? 0xf7f2ea : palette.pavementColor,
+        map: urbanPavementTex,
         roughness: 0.88,
         metalness: 0.03,
         flatShading: true,
@@ -1606,7 +1631,8 @@ export class GameScene {
     );
     const roadMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: palette.roadColor,
+        color: urbanAsphaltTex ? 0xe8ebf0 : palette.roadColor,
+        map: urbanAsphaltTex,
         roughness: 0.9,
         metalness: 0.04,
         flatShading: true,
@@ -1859,7 +1885,12 @@ export class GameScene {
       new THREE.MeshStandardMaterial({ color: 0x7b756d, roughness: 0.9, flatShading: true }),
     );
     const terraceTopMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x5f8f47, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({
+        color: urbanTerraceGrassTex ? 0xf2ffe8 : 0x5f8f47,
+        map: urbanTerraceGrassTex,
+        roughness: 0.88,
+        flatShading: true,
+      }),
     );
     addTerracedPlatform(
       scene,
@@ -2780,10 +2811,13 @@ export class GameScene {
     }
 
     if (this.mode === 'menu' || this.mode === 'paused') {
-      if (this.mode === 'menu' && !this.reducedMotion) {
-        const orbitYaw = Math.sin(this.elapsedSeconds * 0.22) * 0.55;
-        this.camera.position.set(Math.sin(orbitYaw) * 14, 7.2, Math.cos(orbitYaw) * 14);
-        this.camera.lookAt(0, 2.2, -10);
+      if (this.mode === 'menu') {
+        // Heroic Megabonk-style 3/4 close-up showcase of the bearded ranger framed cleanly right of the menu rail
+        this.playerVisual.setMenuShowcasePose(this.elapsedSeconds, 'melee');
+        const swayX = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.42) * 0.48;
+        const swayY = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.3) * 0.07;
+        this.camera.position.set(0.65 + swayX, 1.72 + swayY, 4.15);
+        this.camera.lookAt(-0.92, 1.24, -1.6);
       }
       this.sky?.update(deltaSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
       this.lights?.updateSunTarget({ x: 0, y: 0, z: 0 });
@@ -3756,6 +3790,16 @@ export class GameScene {
 
     this.hitParticles?.update(deltaSeconds);
     this.impactRings?.update(deltaSeconds);
+    if (this.playerController.isDashing() && !this.reducedMotion) {
+      this.dashTrailTimer -= deltaSeconds;
+      if (this.dashTrailTimer <= 0) {
+        this.dashTrail?.spawn(playerPos, this.playerController.getFacingYaw());
+        this.dashTrailTimer = 0.045;
+      }
+    } else {
+      this.dashTrailTimer = 0;
+    }
+    this.dashTrail?.update(deltaSeconds);
     this.punchArc?.update(deltaSeconds);
     this.muzzleFlash?.update(deltaSeconds);
     this.chainLightning?.update(deltaSeconds);
@@ -3906,5 +3950,13 @@ export class GameScene {
   private trackMaterial<T extends THREE.Material>(material: T): T {
     this.disposableMaterials.push(material);
     return material;
+  }
+
+  private trackTexture(texture: THREE.Texture | null): THREE.Texture | undefined {
+    if (!texture) {
+      return undefined;
+    }
+    this.disposableTextures.push(texture);
+    return texture;
   }
 }
