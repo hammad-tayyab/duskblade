@@ -12,9 +12,12 @@ describe('Graphics & lighting configuration (src/render)', () => {
       const palette = MAP_PALETTES[mood];
       const hexFields = [
         palette.zenithColor,
+        palette.midSkyColor,
         palette.horizonColor,
         palette.fogColor,
         palette.sunColor,
+        palette.sunDiscColor,
+        palette.sunHaloColor,
         palette.skyFillColor,
         palette.groundBounceColor,
         palette.roadColor,
@@ -37,6 +40,10 @@ describe('Graphics & lighting configuration (src/render)', () => {
       expect(palette.environmentIntensity).toBeGreaterThan(0);
       expect(palette.environmentIntensity).toBeLessThanOrEqual(0.45);
       expect(palette.sunPosition).toHaveLength(3);
+      // Every map uses a low-angle setting sun for golden-hour shadows
+      const [sx, sy, sz] = palette.sunPosition;
+      expect(sy).toBeGreaterThan(0);
+      expect(Math.hypot(sx, sz)).toBeGreaterThan(sy * 2);
 
       // Road, pavement, and ground must be distinct colors
       expect(palette.roadColor).not.toBe(palette.pavementColor);

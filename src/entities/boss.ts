@@ -10,6 +10,14 @@ import {
   type HealthState,
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
+import {
+  createFacetedPauldronGeometry,
+  createFacetedRockGeometry,
+  createSculptedHeadGeometry,
+  createTaperedLimbGeometry,
+  createTaperedTorsoGeometry,
+  toFlatFaceted,
+} from '../render/lowpoly';
 
 export interface IronGolemStats {
   maxHp: number;
@@ -396,7 +404,7 @@ export class IronGolemVisual {
       }),
     );
 
-    const legGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 1.05, 0.46));
+    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.25, 0.19, 1.06, 6));
     this.leftLegPivot.position.set(-0.42, 1.05, 0);
     const lLeg = new THREE.Mesh(legGeo, this.armorMat);
     lLeg.position.y = -0.525;
@@ -409,38 +417,61 @@ export class IronGolemVisual {
     rLeg.castShadow = true;
     this.rightLegPivot.add(rLeg);
 
-    const pelvis = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.18, 0.42, 0.72)), darkJointMat);
+    const pelvis = new THREE.Mesh(
+      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.56, 0.48, 0.42, 7))),
+      darkJointMat,
+    );
     pelvis.position.set(0, 1.16, 0);
+    pelvis.scale.set(1.08, 1, 0.72);
     pelvis.castShadow = true;
 
-    const torso = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.62, 1.18, 0.94)), this.armorMat);
+    const torso = new THREE.Mesh(
+      this.trackGeo(createTaperedTorsoGeometry(0.88, 0.56, 1.22, 0.76, 7)),
+      this.armorMat,
+    );
     torso.position.set(0, 1.88, 0);
     torso.castShadow = true;
     torso.receiveShadow = true;
 
-    const core = new THREE.Mesh(this.trackGeo(new THREE.OctahedronGeometry(0.28, 0)), this.coreMat);
-    core.position.set(0, 1.9, 0.46);
+    const core = new THREE.Mesh(
+      this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.3, 0))),
+      this.coreMat,
+    );
+    core.position.set(0, 1.92, 0.54);
 
-    const head = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.68, 0.56, 0.62)), this.armorMat);
+    const head = new THREE.Mesh(
+      this.trackGeo(createSculptedHeadGeometry(0.36)),
+      this.armorMat,
+    );
     head.position.set(0, 2.74, 0.08);
     head.castShadow = true;
 
-    const visor = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.52, 0.14, 0.08)), this.coreMat);
-    visor.position.set(0, 2.78, 0.39);
-    const browRidge = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.62, 0.1, 0.14)), darkJointMat);
-    browRidge.position.set(0, 2.88, 0.36);
+    const visor = new THREE.Mesh(
+      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 7))),
+      this.coreMat,
+    );
+    visor.position.set(0, 2.78, 0.16);
+    visor.scale.set(1.0, 1.0, 0.85);
+    const browRidge = new THREE.Mesh(
+      this.trackGeo(createFacetedPauldronGeometry(0.32)),
+      darkJointMat,
+    );
+    browRidge.position.set(0, 2.94, 0.14);
+    browRidge.scale.set(1.1, 0.45, 0.9);
     this.bodyGroup.add(browRidge);
 
-    const pauldronGeo = this.trackGeo(new THREE.BoxGeometry(0.66, 0.52, 0.88));
+    const pauldronGeo = this.trackGeo(createFacetedPauldronGeometry(0.44));
     const lPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
-    lPauldron.position.set(-1.05, 2.36, 0);
+    lPauldron.position.set(-1.02, 2.36, 0);
+    lPauldron.rotation.z = 0.2;
     lPauldron.castShadow = true;
     const rPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
-    rPauldron.position.set(1.05, 2.36, 0);
+    rPauldron.position.set(1.02, 2.36, 0);
+    rPauldron.rotation.z = -0.2;
     rPauldron.castShadow = true;
 
-    const armGeo = this.trackGeo(new THREE.BoxGeometry(0.44, 1.32, 0.44));
-    const fistGeo = this.trackGeo(new THREE.BoxGeometry(0.54, 0.48, 0.54));
+    const armGeo = this.trackGeo(createTaperedLimbGeometry(0.24, 0.19, 1.32, 6));
+    const fistGeo = this.trackGeo(createFacetedRockGeometry(0.32, 0, 12, 0.95));
 
     this.leftArmPivot.position.set(-1.06, 2.22, 0);
     const lArm = new THREE.Mesh(armGeo, this.armorMat);
@@ -1049,7 +1080,7 @@ export class ButcherVisual {
       }),
     );
 
-    const legGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.92, 0.36));
+    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.2, 0.14, 0.92, 6));
     this.leftLegPivot.position.set(-0.3, 0.92, 0);
     const lLeg = new THREE.Mesh(legGeo, pantsMat);
     lLeg.position.y = -0.46;
@@ -1062,50 +1093,65 @@ export class ButcherVisual {
     rLeg.castShadow = true;
     this.rightLegPivot.add(rLeg);
 
-    const torso = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.28, 1.12, 0.82)), this.apronMat);
+    const torso = new THREE.Mesh(
+      this.trackGeo(createTaperedTorsoGeometry(0.66, 0.5, 1.16, 0.78, 7)),
+      this.apronMat,
+    );
     torso.position.set(0, 1.54, 0);
     torso.castShadow = true;
 
-    const head = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.6, 0.56, 0.56)), skinMat);
+    const head = new THREE.Mesh(
+      this.trackGeo(createSculptedHeadGeometry(0.31)),
+      skinMat,
+    );
     head.position.set(0, 2.38, 0);
     head.castShadow = true;
 
-    const mask = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.64, 0.26, 0.6)), pantsMat);
+    const mask = new THREE.Mesh(
+      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.31, 0.28, 0.24, 7))),
+      pantsMat,
+    );
     mask.position.set(0, 2.26, 0.02);
 
     // Glaring Butcher eyes & angry brow ridge
     const bEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffd275 }));
-    for (const ex of [-0.14, 0.14]) {
-      const bEye = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.1, 0.07, 0.05)), bEyeMat);
-      bEye.position.set(ex, 2.46, 0.28);
-      const bBrow = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.16, 0.05, 0.06)), pantsMat);
-      bBrow.position.set(ex, 2.53, 0.29);
-      bBrow.rotation.z = ex < 0 ? -0.3 : 0.3;
+    const bEyeGeo = this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.055, 0)));
+    const bBrowGeo = this.trackGeo(createTaperedLimbGeometry(0.024, 0.018, 0.16, 4));
+    for (const ex of [-0.12, 0.12]) {
+      const bEye = new THREE.Mesh(bEyeGeo, bEyeMat);
+      bEye.position.set(ex, 2.45, 0.27);
+      bEye.scale.set(1.1, 0.75, 0.5);
+      const bBrow = new THREE.Mesh(bBrowGeo, pantsMat);
+      bBrow.position.set(ex, 2.52, 0.28);
+      bBrow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.3 : 0.3);
       this.bodyGroup.add(bEye, bBrow);
     }
 
-    const armGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 0.95, 0.32));
-    this.leftArmPivot.position.set(-0.82, 1.94, 0);
+    const armGeo = this.trackGeo(createTaperedLimbGeometry(0.18, 0.13, 0.96, 6));
+    this.leftArmPivot.position.set(-0.76, 1.94, 0);
     const lArm = new THREE.Mesh(armGeo, skinMat);
     lArm.position.y = -0.42;
     lArm.castShadow = true;
     this.leftArmPivot.add(lArm);
 
-    this.rightArmPivot.position.set(0.82, 1.94, 0);
+    this.rightArmPivot.position.set(0.76, 1.94, 0);
     const rArm = new THREE.Mesh(armGeo, skinMat);
     rArm.position.y = -0.42;
     rArm.castShadow = true;
 
-    // Oversized meat cleaver
+    // Oversized faceted meat cleaver
     const cleaverHandle = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.1, 0.14, 0.42)),
+      this.trackGeo(createTaperedLimbGeometry(0.055, 0.065, 0.44, 6)),
       pantsMat,
     );
+    cleaverHandle.rotation.x = Math.PI / 2;
     cleaverHandle.position.set(0, -0.78, 0.32);
     const cleaverBlade = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.08, 0.48, 1.25)),
+      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.16, 0.26, 1.25, 4))),
       steelMat,
     );
+    cleaverBlade.scale.set(0.24, 1, 1.2);
+    cleaverBlade.rotation.x = Math.PI / 2;
     cleaverBlade.position.set(0, -0.72, 1.05);
     cleaverBlade.castShadow = true;
     this.rightArmPivot.add(rArm, cleaverHandle, cleaverBlade);

@@ -273,7 +273,8 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
 
     player.increaseMaxHp(25);
     expect(player.getMaxHp()).toBe(125);
-    expect(player.getHp()).toBe(125);
+    // Max HP increases total health only, leaving available HP unchanged
+    expect(player.getHp()).toBe(100);
 
     player.updateFixed(1 / 60, {
       forwardInput: 1,

@@ -22,6 +22,7 @@ export interface PostEffects {
   resize: (width: number, height: number, pixelRatio: number) => void;
   setBloomEnabled: (enabled: boolean) => void;
   isBloomEnabled: () => boolean;
+  getLastFrameStats: () => { calls: number; triangles: number };
   dispose: () => void;
 }
 
@@ -32,8 +33,12 @@ export function createPostEffects(
   options: EffectsOptions,
 ): PostEffects {
   let bloomEnabled = options.bloomEnabled;
+  let lastCalls = 0;
+  let lastTriangles = 0;
   const safeWidth = Math.max(1, options.width);
   const safeHeight = Math.max(1, options.height);
+
+  renderer.info.autoReset = false;
 
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(options.pixelRatio);
@@ -55,11 +60,14 @@ export function createPostEffects(
 
   return {
     render: (): void => {
+      renderer.info.reset();
       if (bloomEnabled) {
         composer.render();
       } else {
         renderer.render(scene, camera);
       }
+      lastCalls = renderer.info.render.calls;
+      lastTriangles = renderer.info.render.triangles;
     },
     resize: (width: number, height: number, pixelRatio: number): void => {
       const nextWidth = Math.max(1, width);
@@ -72,7 +80,12 @@ export function createPostEffects(
       bloomEnabled = enabled;
     },
     isBloomEnabled: (): boolean => bloomEnabled,
+    getLastFrameStats: (): { calls: number; triangles: number } => ({
+      calls: lastCalls,
+      triangles: lastTriangles,
+    }),
     dispose: (): void => {
+      renderer.info.autoReset = true;
       renderPass.dispose();
       bloomPass.dispose();
       outputPass.dispose();

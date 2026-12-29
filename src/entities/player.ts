@@ -10,6 +10,14 @@ import {
   type HealthState,
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
+import {
+  createFacetedBootGeometry,
+  createFacetedPauldronGeometry,
+  createSculptedHeadGeometry,
+  createTaperedLimbGeometry,
+  createTaperedTorsoGeometry,
+  toFlatFaceted,
+} from '../render/lowpoly';
 
 export interface PlayerInputFrame {
   forwardInput: number;
@@ -424,10 +432,8 @@ export class PlayerController {
     if (!Number.isFinite(bonus) || bonus <= 0) {
       return;
     }
+    // Add to total max health only; available (current) health is restored via medkits/heals
     this.health.max += bonus;
-    if (this.health.alive) {
-      this.health.current = Math.min(this.health.max, this.health.current + bonus);
-    }
   }
 
   public setArenaBounds(bounds: ArenaBounds): void {
@@ -689,7 +695,7 @@ export class PlayerVisual {
       new THREE.MeshStandardMaterial({ color: 0xe6b84c, metalness: 0.78, roughness: 0.3, flatShading: true }),
     );
     const darkHairMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x5c3c28, roughness: 0.86, flatShading: true }),
     );
     const eyeWhiteMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.4, flatShading: true }),
@@ -704,85 +710,126 @@ export class PlayerVisual {
       new THREE.MeshStandardMaterial({ color: 0x9aa6b5, metalness: 0.52, roughness: 0.38, flatShading: true }),
     );
 
-    const torsoGeo = this.trackGeometry(new THREE.BoxGeometry(0.6, 0.68, 0.36));
+    // Sculpted faceted low-poly torso (tapered athletic chest-to-waist, non-blocky)
+    const torsoGeo = this.trackGeometry(createTaperedTorsoGeometry(0.32, 0.22, 0.68, 0.68, 7));
     const torso = new THREE.Mesh(torsoGeo, this.torsoMaterial);
     torso.position.set(0, 1.0, 0);
     torso.castShadow = true;
     torso.receiveShadow = true;
     this.visualRoot.add(torso);
 
-    // Jacket front placket strip & collar trim
-    const placket = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.66, 0.04)), leatherMat);
-    placket.position.set(0, 1.0, 0.185);
-    this.visualRoot.add(placket);
+    // Tapered jacket placket & hip tunic skirt flares
+    const placket = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.055, 0.04, 0.64, 5)),
+      leatherMat,
+    );
+    placket.position.set(0, 1.0, 0.19);
+    placket.scale.set(1.1, 1, 0.45);
+    const hipTunic = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.24, 0.3, 0.22, 7))),
+      this.torsoMaterial,
+    );
+    hipTunic.position.set(0, 0.64, 0);
+    hipTunic.scale.set(1.04, 1, 0.72);
+    hipTunic.castShadow = true;
+    this.visualRoot.add(placket, hipTunic);
 
-    // Warm crimson adventurer scarf + trailing scarf tail on -Z
-    const scarfRing = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.56, 0.13, 0.48)), scarfMat);
+    // Sculpted crimson adventurer shawl collar + windswept trailing scarf tail on -Z
+    const scarfRing = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.24, 0.35, 0.18, 7))),
+      scarfMat,
+    );
     scarfRing.position.set(0, 1.32, 0.01);
+    scarfRing.scale.set(1.06, 1, 0.86);
     scarfRing.castShadow = true;
-    const scarfTail = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.18, 0.42, 0.07)), scarfMat);
-    scarfTail.position.set(-0.14, 1.15, -0.24);
-    scarfTail.rotation.x = 0.28;
-    scarfTail.rotation.z = 0.12;
+    const scarfTail = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.14, 0.52, 5))),
+      scarfMat,
+    );
+    scarfTail.position.set(-0.15, 1.06, -0.25);
+    scarfTail.rotation.x = Math.PI + 0.32;
+    scarfTail.rotation.z = 0.16;
+    scarfTail.scale.set(1.15, 1, 0.36);
     this.visualRoot.add(scarfRing, scarfTail);
 
-    // Leather belt, brass buckle & side utility pouch
-    const beltGeo = this.trackGeometry(new THREE.BoxGeometry(0.64, 0.12, 0.4));
+    // Contoured leather belt, faceted diamond brass buckle & rounded satchel pouch
+    const beltGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.245, 0.26, 0.12, 7)));
     const belt = new THREE.Mesh(beltGeo, leatherMat);
-    belt.position.set(0, 0.72, 0);
+    belt.position.set(0, 0.73, 0);
+    belt.scale.set(1.06, 1, 0.76);
     belt.castShadow = true;
-    const buckle = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.18, 0.14, 0.06)), brassMat);
-    buckle.position.set(0, 0.72, 0.2);
-    const pouch = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.16, 0.2, 0.18)), leatherMat);
-    pouch.position.set(0.32, 0.72, -0.05);
+    const buckle = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.085, 0))),
+      brassMat,
+    );
+    buckle.position.set(0, 0.73, 0.2);
+    buckle.scale.set(1.15, 0.9, 0.45);
+    const pouch = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.11, 0))),
+      leatherMat,
+    );
+    pouch.position.set(0.27, 0.72, -0.04);
+    pouch.scale.set(0.85, 1.05, 0.95);
     this.visualRoot.add(belt, buckle, pouch);
 
-    // Shoulder pads
-    const padGeo = this.trackGeometry(new THREE.BoxGeometry(0.24, 0.14, 0.3));
+    // Sculpted domed shoulder pauldrons
+    const padGeo = this.trackGeometry(createFacetedPauldronGeometry(0.155));
     const lPad = new THREE.Mesh(padGeo, leatherMat);
-    lPad.position.set(-0.4, 1.32, 0);
+    lPad.position.set(-0.36, 1.28, 0);
+    lPad.rotation.z = 0.22;
+    lPad.castShadow = true;
     const rPad = new THREE.Mesh(padGeo, leatherMat);
-    rPad.position.set(0.4, 1.32, 0);
+    rPad.position.set(0.36, 1.28, 0);
+    rPad.rotation.z = -0.22;
+    rPad.castShadow = true;
     this.visualRoot.add(lPad, rPad);
 
-    // Knee guards
-    const kneeGeo = this.trackGeometry(new THREE.BoxGeometry(0.22, 0.12, 0.06));
+    // Contoured faceted knee guards
+    const kneeGeo = this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.085, 0)));
     const lKnee = new THREE.Mesh(kneeGeo, leatherMat);
-    lKnee.position.set(0, -0.34, 0.11);
+    lKnee.position.set(0, -0.34, 0.085);
+    lKnee.scale.set(1.1, 0.85, 0.6);
     const rKnee = new THREE.Mesh(kneeGeo, leatherMat);
-    rKnee.position.set(0, -0.34, 0.11);
+    rKnee.position.set(0, -0.34, 0.085);
+    rKnee.scale.set(1.1, 0.85, 0.6);
     this.leftLegPivot.add(lKnee);
     this.rightLegPivot.add(rKnee);
 
-    // Detailed adventurer backpack on -Z with top flap, brass clasps, canteen & bedroll
-    const packGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.46, 0.24));
+    // Rounded faceted adventurer pack on -Z with contoured flap, brass clasps, canteen & bedroll
+    const packGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.2, 0.23, 0.44, 6)));
     const pack = new THREE.Mesh(packGeo, leatherMat);
-    pack.position.set(0, 1.01, -0.28);
+    pack.position.set(0, 1.0, -0.25);
+    pack.scale.set(1.15, 1, 0.66);
     pack.castShadow = true;
     pack.receiveShadow = true;
-    const packFlap = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.46, 0.16, 0.26)), this.visorMaterial);
-    packFlap.position.set(0, 1.18, -0.28);
-    const claspGeo = this.trackGeometry(new THREE.BoxGeometry(0.06, 0.1, 0.04));
+    const packFlap = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.22, 0))),
+      this.visorMaterial,
+    );
+    packFlap.position.set(0, 1.18, -0.25);
+    packFlap.scale.set(1.15, 0.48, 0.72);
+    const claspGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.04, 0)));
     const cL = new THREE.Mesh(claspGeo, brassMat);
-    cL.position.set(-0.12, 1.08, -0.41);
+    cL.position.set(-0.11, 1.08, -0.39);
     const cR = new THREE.Mesh(claspGeo, brassMat);
-    cR.position.set(0.12, 1.08, -0.41);
+    cR.position.set(0.11, 1.08, -0.39);
     const bedroll = new THREE.Mesh(
-      this.trackGeometry(new THREE.CylinderGeometry(0.1, 0.1, 0.48, 8)),
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.095, 0.095, 0.48, 7))),
       bedrollMat,
     );
     bedroll.rotation.z = Math.PI / 2;
-    bedroll.position.set(0, 1.3, -0.28);
+    bedroll.position.set(0, 1.29, -0.25);
     const canteen = new THREE.Mesh(
-      this.trackGeometry(new THREE.CylinderGeometry(0.08, 0.08, 0.18, 7)),
+      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.095, 0))),
       canteenMat,
     );
-    canteen.position.set(0.28, 0.96, -0.28);
+    canteen.position.set(0.24, 0.95, -0.26);
+    canteen.scale.set(0.82, 1.05, 0.78);
     this.visualRoot.add(pack, packFlap, cL, cR, bedroll, canteen);
 
     // Arms pivoted at shoulder (y = 1.24)
-    this.leftArmPivot = this.createArm(-0.41, 1.24, this.torsoMaterial, skinMat);
-    this.rightArmPivot = this.createArm(0.41, 1.24, this.torsoMaterial, skinMat);
+    this.leftArmPivot = this.createArm(-0.37, 1.24, this.torsoMaterial, skinMat);
+    this.rightArmPivot = this.createArm(0.37, 1.24, this.torsoMaterial, skinMat);
     this.visualRoot.add(this.leftArmPivot, this.rightArmPivot);
 
     // Low-poly 3D weapon props for all 7 non-fists melee + bow weapons mounted on right hand
@@ -847,103 +894,200 @@ export class PlayerVisual {
       this.weaponProps.set(id, group);
     };
 
-    // 2. Steel Blade (refined sword with fuller, crossguard & brass pommel)
+    // 2. Steel Blade (faceted beveled sword with fuller, winged crossguard & diamond pommel)
     const meleeG = new THREE.Group();
-    const hilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.24, 0.08)), hiltMat);
+    const hilt = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.044, 0.04, 0.25, 6)),
+      hiltMat,
+    );
     hilt.rotation.x = Math.PI / 2;
-    const pommel = new THREE.Mesh(this.trackGeometry(new THREE.OctahedronGeometry(0.075, 0)), goldMat);
+    const pommel = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.078, 0))),
+      goldMat,
+    );
     pommel.position.set(0, 0, -0.14);
-    const guard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.32, 0.08, 0.09)), goldMat);
+    const guard = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.048, 0.036, 0.36, 5)),
+      goldMat,
+    );
+    guard.rotation.z = Math.PI / 2;
     guard.position.set(0, 0, 0.13);
-    const blade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.14, 0.96)), steelMat);
+    const blade = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.055, 0.072, 0.96, 4))),
+      steelMat,
+    );
+    blade.scale.set(0.45, 1, 1.25);
+    blade.rotation.x = Math.PI / 2;
     blade.position.set(0, 0, 0.62);
     blade.castShadow = true;
-    const tip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.08, 0.22, 4)), steelMat);
+    const tip = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.08, 0.24, 4))),
+      steelMat,
+    );
+    tip.scale.set(0.45, 1, 1.2);
     tip.rotation.x = Math.PI / 2;
-    tip.position.set(0, 0, 1.2);
+    tip.position.set(0, 0, 1.21);
     meleeG.add(hilt, pommel, guard, blade, tip);
     mountProp('melee', meleeG);
 
-    // 3. Warbow (curved recurve bow with wrapped grip & nocked arrow)
+    // 3. Warbow (tapered recurve bow with wrapped grip & nocked arrow)
     const bowG = new THREE.Group();
-    const bGrip = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.26, 0.1)), hiltMat);
+    const bGrip = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.05, 0.05, 0.28, 6)),
+      hiltMat,
+    );
     bGrip.position.set(0, 0.06, 0.22);
-    const bUpper = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.56, 0.08)), woodMat);
-    bUpper.position.set(0, 0.42, 0.18);
-    bUpper.rotation.x = 0.2;
-    const bLower = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.56, 0.08)), woodMat);
-    bLower.position.set(0, -0.3, 0.18);
-    bLower.rotation.x = -0.2;
-    const bowString = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.02, 1.18, 0.02)), steelMat);
+    const bUpper = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.028, 0.045, 0.58, 6)),
+      woodMat,
+    );
+    bUpper.position.set(0, 0.42, 0.17);
+    bUpper.rotation.x = 0.24;
+    const bLower = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.045, 0.028, 0.58, 6)),
+      woodMat,
+    );
+    bLower.position.set(0, -0.3, 0.17);
+    bLower.rotation.x = -0.24;
+    const bowString = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.01, 0.01, 1.18, 4)),
+      steelMat,
+    );
     bowString.position.set(0, 0.06, 0.06);
-    const arrowShaft = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.035, 0.035, 0.78)), woodMat);
+    const arrowShaft = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.018, 0.018, 0.78, 5)),
+      woodMat,
+    );
+    arrowShaft.rotation.x = Math.PI / 2;
     arrowShaft.position.set(0, 0.06, 0.42);
-    const arrowHead = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.055, 0.14, 4)), steelMat);
+    const arrowHead = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.055, 0.15, 4))),
+      steelMat,
+    );
     arrowHead.rotation.x = Math.PI / 2;
     arrowHead.position.set(0, 0.06, 0.85);
     bowG.add(bGrip, bUpper, bLower, bowString, arrowShaft, arrowHead);
     mountProp('bow', bowG);
 
-    // 4. Twin War Axe (double-bearded steel axe heads + brass collar)
+    // 4. Twin War Axe (tapered shaft + double-bearded faceted steel axe heads + brass collar)
     const axeG = new THREE.Group();
-    const axeHaft = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.09, 1.48)), woodMat);
+    const axeHaft = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.048, 0.042, 1.48, 6)),
+      woodMat,
+    );
+    axeHaft.rotation.x = Math.PI / 2;
     axeHaft.position.set(0, 0, 0.62);
     axeHaft.castShadow = true;
-    const axeCollar = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.16, 0.16, 0.24)), goldMat);
+    const axeCollar = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.085, 0.085, 0.24, 6))),
+      goldMat,
+    );
+    axeCollar.rotation.x = Math.PI / 2;
     axeCollar.position.set(0, 0, 1.1);
-    const axeHeadL = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.36, 0.42)), steelMat);
-    axeHeadL.position.set(0, 0.24, 1.1);
+    const axeHeadGeo = this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.24, 0.42, 4)));
+    axeHeadGeo.scale(0.22, 1, 1.15);
+    const axeHeadL = new THREE.Mesh(axeHeadGeo, steelMat);
+    axeHeadL.position.set(0, 0.22, 1.1);
+    axeHeadL.rotation.z = Math.PI;
     axeHeadL.castShadow = true;
-    const axeHeadR = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.36, 0.42)), steelMat);
-    axeHeadR.position.set(0, -0.24, 1.1);
+    const axeHeadR = new THREE.Mesh(axeHeadGeo, steelMat);
+    axeHeadR.position.set(0, -0.22, 1.1);
     axeHeadR.castShadow = true;
     axeG.add(axeHaft, axeCollar, axeHeadL, axeHeadR);
     mountProp('battle_axe', axeG);
 
     // 5. Vanguard Halberd (long polearm, spear tip, crescent blade & crimson tassel)
     const halbG = new THREE.Group();
-    const hShaft = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.045, 0.05, 1.95, 6)), darkIronMat);
+    const hShaft = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.046, 0.042, 1.95, 6)),
+      darkIronMat,
+    );
     hShaft.rotation.x = Math.PI / 2;
     hShaft.position.set(0, 0, 0.82);
-    const hTassel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.14, 0.16, 0.18)), crimsonMat);
-    hTassel.position.set(0, -0.06, 1.38);
-    const hBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.46, 0.46)), steelMat);
-    hBlade.position.set(0, 0.22, 1.48);
+    const hTassel = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.09, 0.24, 5))),
+      crimsonMat,
+    );
+    hTassel.position.set(0, -0.1, 1.38);
+    const hBlade = new THREE.Mesh(axeHeadGeo, steelMat);
+    hBlade.scale.set(1, 1.15, 1.15);
+    hBlade.position.set(0, 0.24, 1.48);
+    hBlade.rotation.z = Math.PI;
     hBlade.castShadow = true;
-    const hSpear = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.085, 0.46, 4)), goldMat);
+    const hSpear = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.088, 0.48, 4))),
+      goldMat,
+    );
     hSpear.rotation.x = Math.PI / 2;
     hSpear.position.set(0, 0, 1.98);
     halbG.add(hShaft, hTassel, hBlade, hSpear);
     mountProp('halberd', halbG);
 
-    // 6. Runed Greatsword (broad claymore, winged gold guard & glowing cyan rune spine)
+    // 6. Runed Greatsword (faceted broad claymore, winged gold guard & glowing cyan rune spine)
     const gsG = new THREE.Group();
-    const gsHilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.09, 0.42)), hiltMat);
+    const gsHilt = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.05, 0.045, 0.42, 6)),
+      hiltMat,
+    );
+    gsHilt.rotation.x = Math.PI / 2;
     gsHilt.position.set(0, 0, 0.05);
-    const gsGuard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.56, 0.12, 0.14)), goldMat);
+    const gsGuard = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.065, 0.048, 0.62, 5)),
+      goldMat,
+    );
+    gsGuard.rotation.z = Math.PI / 2;
     gsGuard.position.set(0, 0, 0.28);
-    const gsBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.18, 0.11, 1.55)), steelMat);
+    const gsBlade = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.085, 0.125, 1.56, 4))),
+      steelMat,
+    );
+    gsBlade.scale.set(1.1, 1, 0.42);
+    gsBlade.rotation.x = Math.PI / 2;
     gsBlade.position.set(0, 0, 1.1);
     gsBlade.castShadow = true;
-    const gsRune = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.13, 1.25)), runeMat);
+    const gsRune = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.04, 0.055, 1.26, 4))),
+      runeMat,
+    );
+    gsRune.scale.set(1.0, 1, 0.68);
+    gsRune.rotation.x = Math.PI / 2;
     gsRune.position.set(0, 0, 1.08);
-    const gsTip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.13, 0.34, 4)), steelMat);
+    const gsTip = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.13, 0.36, 4))),
+      steelMat,
+    );
+    gsTip.scale.set(1.0, 1, 0.45);
     gsTip.rotation.x = Math.PI / 2;
     gsTip.position.set(0, 0, 2.02);
     gsG.add(gsHilt, gsGuard, gsBlade, gsRune, gsTip);
     mountProp('greatsword', gsG);
 
-    // 7. Glacier Glaive (sweeping curved ice-cyan crystal blade on silver pole)
+    // 7. Glacier Glaive (sweeping crystal blade on tapered silver pole)
     const fgG = new THREE.Group();
-    const fgShaft = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.05, 0.055, 1.85, 6)), steelMat);
+    const fgShaft = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.05, 0.046, 1.85, 6)),
+      steelMat,
+    );
     fgShaft.rotation.x = Math.PI / 2;
     fgShaft.position.set(0, 0, 0.78);
-    const fgCollar = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.22, 0.18, 0.22)), goldMat);
+    const fgCollar = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.13, 0))),
+      goldMat,
+    );
     fgCollar.position.set(0, 0, 1.48);
-    const fgBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.34, 1.05)), runeMat);
+    const fgBlade = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.11, 0.16, 1.06, 4))),
+      runeMat,
+    );
+    fgBlade.scale.set(0.32, 1, 1.25);
+    fgBlade.rotation.x = Math.PI / 2;
     fgBlade.position.set(0, 0.12, 1.98);
     fgBlade.castShadow = true;
-    const fgPoint = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.15, 0.42, 4)), runeMat);
+    const fgPoint = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.15, 0.44, 4))),
+      runeMat,
+    );
+    fgPoint.scale.set(0.4, 1, 1.25);
     fgPoint.rotation.x = Math.PI / 2;
     fgPoint.position.set(0, 0.12, 2.66);
     fgG.add(fgShaft, fgCollar, fgBlade, fgPoint);
@@ -951,69 +1095,126 @@ export class PlayerVisual {
 
     // 8. The Duskblade (colossal obsidian & gold solar claymore with ember core)
     const sbG = new THREE.Group();
-    const sbHilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.1, 0.46)), hiltMat);
+    const sbHilt = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.055, 0.048, 0.48, 6)),
+      hiltMat,
+    );
+    sbHilt.rotation.x = Math.PI / 2;
     sbHilt.position.set(0, 0, 0.05);
-    const sbGuard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.72, 0.16, 0.18)), goldMat);
+    const sbPommel = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.11, 0))),
+      goldMat,
+    );
+    sbPommel.position.set(0, 0, -0.2);
+    const sbGuard = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.085, 0.06, 0.78, 5)),
+      goldMat,
+    );
+    sbGuard.rotation.z = Math.PI / 2;
     sbGuard.position.set(0, 0, 0.3);
-    const sbBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.28, 0.12, 1.92)), darkIronMat);
+    const sbBlade = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.13, 0.19, 1.92, 4))),
+      darkIronMat,
+    );
+    sbBlade.scale.set(1.15, 1, 0.38);
+    sbBlade.rotation.x = Math.PI / 2;
     sbBlade.position.set(0, 0, 1.32);
     sbBlade.castShadow = true;
-    const sbCore = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.12, 0.15, 1.72)), sunEmberMat);
+    const sbCore = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.055, 0.085, 1.72, 4))),
+      sunEmberMat,
+    );
+    sbCore.scale.set(1.0, 1, 0.65);
+    sbCore.rotation.x = Math.PI / 2;
     sbCore.position.set(0, 0, 1.3);
-    const sbTip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.2, 0.48, 4)), goldMat);
+    const sbTip = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.2, 0.5, 4))),
+      goldMat,
+    );
+    sbTip.scale.set(1.1, 1, 0.42);
     sbTip.rotation.x = Math.PI / 2;
     sbTip.position.set(0, 0, 2.48);
-    sbG.add(sbHilt, sbGuard, sbBlade, sbCore, sbTip);
+    sbG.add(sbHilt, sbPommel, sbGuard, sbBlade, sbCore, sbTip);
     mountProp('sunblade', sbG);
 
-    // Head + Expressive low-poly face on +Z + detailed cap with badge
-    const headGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.44, 0.44));
+    // Sculpted faceted low-poly head (tapered chin & cheekbones) + expressive face + domed cap
+    const headGeo = this.trackGeometry(createSculptedHeadGeometry(0.235));
     const head = new THREE.Mesh(headGeo, skinMat);
-    head.position.set(0, 1.58, 0);
+    head.position.set(0, 1.59, 0);
     head.castShadow = true;
     head.receiveShadow = true;
     this.visualRoot.add(head);
 
-    // Side & back hair tufts under cap
-    const hairBack = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.46, 0.2, 0.22)), darkHairMat);
-    hairBack.position.set(0, 1.56, -0.14);
+    // Smooth sculpted rear hair crown wrapping cleanly from cap rim down to scarf collar
+    const hairBack = new THREE.Mesh(
+      this.trackGeometry(
+        toFlatFaceted(new THREE.SphereGeometry(0.248, 8, 5, Math.PI * 0.72, Math.PI * 1.56, 0.16, Math.PI * 0.72)),
+      ),
+      darkHairMat,
+    );
+    hairBack.position.set(0, 1.585, -0.015);
+    hairBack.castShadow = true;
     this.visualRoot.add(hairBack);
 
-    // Eyes with crisp white highlights, determined brows, nose & mouth on +Z
-    const eyeBgGeo = this.trackGeometry(new THREE.BoxGeometry(0.08, 0.085, 0.03));
-    const pupilGeo = this.trackGeometry(new THREE.BoxGeometry(0.05, 0.06, 0.035));
-    const browGeo = this.trackGeometry(new THREE.BoxGeometry(0.11, 0.035, 0.04));
-    for (const ex of [-0.1, 0.1]) {
+    // Crisp faceted eyes, determined brows, sculpted nose & mouth on +Z
+    const eyeBgGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.044, 0)));
+    const pupilGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.028, 0)));
+    const browGeo = this.trackGeometry(createTaperedLimbGeometry(0.018, 0.014, 0.1, 4));
+    for (const ex of [-0.088, 0.088]) {
       const eWhite = new THREE.Mesh(eyeBgGeo, eyeWhiteMat);
-      eWhite.position.set(ex, 1.6, 0.215);
+      eWhite.position.set(ex, 1.605, 0.21);
+      eWhite.scale.set(1.0, 1.0, 0.4);
       const pupil = new THREE.Mesh(pupilGeo, eyeDarkMat);
-      pupil.position.set(ex, 1.595, 0.222);
+      pupil.position.set(ex, 1.6, 0.224);
+      pupil.scale.set(1.0, 1.0, 0.45);
       const brow = new THREE.Mesh(browGeo, darkHairMat);
-      brow.position.set(ex, 1.665, 0.224);
-      brow.rotation.z = ex < 0 ? -0.16 : 0.16;
+      brow.position.set(ex, 1.665, 0.22);
+      brow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.16 : 0.16);
       this.visualRoot.add(eWhite, pupil, brow);
     }
-    const nose = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.06, 0.07, 0.06)), skinMat);
-    nose.position.set(0, 1.545, 0.235);
-    const mouth = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.14, 0.028, 0.03)), darkHairMat);
-    mouth.position.set(0, 1.47, 0.218);
+    const nose = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.032, 0.075, 4))),
+      skinMat,
+    );
+    nose.position.set(0, 1.555, 0.24);
+    nose.rotation.x = Math.PI / 2;
+    const mouth = new THREE.Mesh(
+      this.trackGeometry(createTaperedLimbGeometry(0.014, 0.014, 0.11, 4)),
+      darkHairMat,
+    );
+    mouth.position.set(0, 1.48, 0.212);
+    mouth.rotation.z = Math.PI / 2;
     this.visualRoot.add(nose, mouth);
 
-    const capGeo = this.trackGeometry(new THREE.BoxGeometry(0.48, 0.16, 0.48));
+    // Domed faceted explorer cap with leather band, curved visor & brass diamond crest
+    const capGeo = this.trackGeometry(
+      toFlatFaceted(new THREE.SphereGeometry(0.262, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    );
     const cap = new THREE.Mesh(capGeo, this.visorMaterial);
-    cap.position.set(0, 1.8, 0);
+    cap.position.set(0, 1.655, -0.01);
     cap.castShadow = true;
     this.visualRoot.add(cap);
 
-    const capStripe = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.5, 0.055, 0.5)), leatherMat);
-    capStripe.position.set(0, 1.74, 0);
-    const capBadge = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.12, 0.1, 0.05)), brassMat);
-    capBadge.position.set(0, 1.82, 0.245);
+    const capStripe = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.26, 0.266, 0.058, 7))),
+      leatherMat,
+    );
+    capStripe.position.set(0, 1.685, -0.01);
+    const capBadge = new THREE.Mesh(
+      this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.055, 0))),
+      brassMat,
+    );
+    capBadge.position.set(0, 1.76, 0.24);
+    capBadge.scale.set(1.0, 1.15, 0.45);
     this.visualRoot.add(capStripe, capBadge);
 
-    const brimGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.06, 0.26));
+    const brimGeo = this.trackGeometry(
+      toFlatFaceted(new THREE.CylinderGeometry(0.22, 0.24, 0.045, 7, 1, false, -Math.PI * 0.45, Math.PI * 0.9)),
+    );
     const brim = new THREE.Mesh(brimGeo, this.visorMaterial);
-    brim.position.set(0, 1.73, 0.31);
+    brim.position.set(0, 1.675, 0.14);
+    brim.scale.set(1.05, 1, 1.25);
+    brim.rotation.x = 0.08;
     brim.castShadow = true;
     this.visualRoot.add(brim);
 
@@ -1177,7 +1378,7 @@ export class PlayerVisual {
     bootMat: THREE.Material,
     upperW: number,
     upperH: number,
-    upperD: number,
+    _upperD: number,
     bootW: number,
     bootH: number,
     bootD: number,
@@ -1185,16 +1386,18 @@ export class PlayerVisual {
     const pivot = new THREE.Group();
     pivot.position.set(offsetX, hipY, 0);
 
-    const legGeo = this.trackGeometry(new THREE.BoxGeometry(upperW, upperH, upperD));
+    const legGeo = this.trackGeometry(
+      createTaperedLimbGeometry(upperW * 0.54, upperW * 0.39, upperH, 6),
+    );
     const leg = new THREE.Mesh(legGeo, upperMat);
     leg.position.y = -upperH / 2;
     leg.castShadow = true;
     leg.receiveShadow = true;
     pivot.add(leg);
 
-    const bootGeo = this.trackGeometry(new THREE.BoxGeometry(bootW, bootH, bootD));
+    const bootGeo = this.trackGeometry(createFacetedBootGeometry(bootW * 0.48, bootH, bootD));
     const boot = new THREE.Mesh(bootGeo, bootMat);
-    boot.position.set(0, -upperH - bootH / 2 + 0.02, 0.04);
+    boot.position.set(0, -upperH - bootH / 2 + 0.02, 0.03);
     boot.castShadow = true;
     boot.receiveShadow = true;
     pivot.add(boot);
@@ -1211,16 +1414,17 @@ export class PlayerVisual {
     const pivot = new THREE.Group();
     pivot.position.set(offsetX, shoulderY, 0);
 
-    const sleeveGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.34, 0.18));
+    const sleeveGeo = this.trackGeometry(createTaperedLimbGeometry(0.092, 0.068, 0.34, 6));
     const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
     sleeve.position.y = -0.17;
     sleeve.castShadow = true;
     sleeve.receiveShadow = true;
     pivot.add(sleeve);
 
-    const handGeo = this.trackGeometry(new THREE.BoxGeometry(0.16, 0.18, 0.16));
+    const handGeo = this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.082, 0)));
     const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.y = -0.42;
+    hand.position.y = -0.41;
+    hand.scale.set(0.92, 1.08, 0.92);
     hand.castShadow = true;
     pivot.add(hand);
 

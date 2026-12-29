@@ -11,6 +11,14 @@ import {
   type HealthState,
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
+import {
+  createFacetedRockGeometry,
+  createKiteShieldGeometry,
+  createSculptedHeadGeometry,
+  createTaperedLimbGeometry,
+  createTaperedTorsoGeometry,
+  toFlatFaceted,
+} from '../render/lowpoly';
 
 export type EnemyArchetypeId =
   | 'villager'
@@ -592,30 +600,46 @@ export interface VillagerSharedAssets {
 }
 
 export function createVillagerSharedAssets(): VillagerSharedAssets {
-  const legGeo = new THREE.BoxGeometry(0.2, 0.62, 0.2);
-  const torsoGeo = new THREE.BoxGeometry(0.56, 0.64, 0.34);
-  const armGeo = new THREE.BoxGeometry(0.16, 0.5, 0.16);
-  const headGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
-  const hairGeo = new THREE.BoxGeometry(0.45, 0.14, 0.45);
+  // Sculpted faceted low-poly enemy limbs, torsos, heads, headgear, shields & quadruped parts
+  const legGeo = createTaperedLimbGeometry(0.105, 0.07, 0.62, 6);
+  const torsoGeo = createTaperedTorsoGeometry(0.3, 0.205, 0.64, 0.68, 7);
+  const armGeo = createTaperedLimbGeometry(0.082, 0.058, 0.5, 6);
+  const headGeo = createSculptedHeadGeometry(0.22);
+  const hairGeo = toFlatFaceted(
+    new THREE.SphereGeometry(0.235, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.54),
+  );
   const hpBgGeo = new THREE.PlaneGeometry(0.95, 0.12);
   const hpFillGeo = new THREE.PlaneGeometry(0.89, 0.08);
-  const stickGeo = new THREE.BoxGeometry(0.1, 0.1, 0.85);
-  const bladeGeo = new THREE.BoxGeometry(0.06, 0.12, 0.92);
-  const shieldGeo = new THREE.BoxGeometry(0.66, 0.84, 0.1);
-  const helmetGeo = new THREE.BoxGeometry(0.48, 0.18, 0.48);
-  const dogBodyGeo = new THREE.BoxGeometry(0.4, 0.34, 0.78);
-  const dogHeadGeo = new THREE.BoxGeometry(0.32, 0.28, 0.32);
-  const dogSnoutGeo = new THREE.BoxGeometry(0.18, 0.14, 0.2);
-  const dogLegGeo = new THREE.BoxGeometry(0.12, 0.34, 0.12);
-  const dogTailGeo = new THREE.BoxGeometry(0.09, 0.09, 0.3);
-  const rockGeo = new THREE.IcosahedronGeometry(0.18, 0);
-  const eyeGeo = new THREE.BoxGeometry(0.07, 0.065, 0.035);
-  const browGeo = new THREE.BoxGeometry(0.11, 0.032, 0.04);
-  const mouthGeo = new THREE.BoxGeometry(0.14, 0.032, 0.035);
-  const earGeo = new THREE.ConeGeometry(0.065, 0.14, 4);
-  const tuskGeo = new THREE.ConeGeometry(0.035, 0.16, 4);
-  const hatBrimGeo = new THREE.BoxGeometry(0.68, 0.06, 0.68);
-  const beardGeo = new THREE.BoxGeometry(0.36, 0.2, 0.12);
+  const stickGeo = createTaperedLimbGeometry(0.048, 0.036, 0.88, 6);
+  stickGeo.rotateX(Math.PI / 2);
+  const bladeGeo = toFlatFaceted(new THREE.CylinderGeometry(0.035, 0.068, 0.94, 4));
+  bladeGeo.scale(0.55, 1, 1.35);
+  bladeGeo.rotateX(Math.PI / 2);
+  const shieldGeo = createKiteShieldGeometry(0.64, 0.88);
+  const helmetGeo = toFlatFaceted(
+    new THREE.SphereGeometry(0.255, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.62),
+  );
+  const dogBodyGeo = createTaperedTorsoGeometry(0.22, 0.16, 0.78, 0.86, 7);
+  dogBodyGeo.rotateX(Math.PI / 2);
+  const dogHeadGeo = toFlatFaceted(new THREE.IcosahedronGeometry(0.185, 0));
+  dogHeadGeo.scale(0.95, 0.86, 1.15);
+  const dogSnoutGeo = toFlatFaceted(new THREE.CylinderGeometry(0.062, 0.105, 0.24, 6));
+  dogSnoutGeo.rotateX(Math.PI / 2);
+  const dogLegGeo = createTaperedLimbGeometry(0.062, 0.042, 0.36, 6);
+  const dogTailGeo = toFlatFaceted(new THREE.ConeGeometry(0.058, 0.34, 5));
+  dogTailGeo.rotateX(-Math.PI / 2);
+  const rockGeo = createFacetedRockGeometry(0.19, 0, 9, 0.9);
+  const eyeGeo = toFlatFaceted(new THREE.OctahedronGeometry(0.038, 0));
+  eyeGeo.scale(1.0, 0.9, 0.45);
+  const browGeo = createTaperedLimbGeometry(0.017, 0.013, 0.105, 4);
+  browGeo.rotateZ(Math.PI / 2);
+  const mouthGeo = createTaperedLimbGeometry(0.015, 0.015, 0.12, 4);
+  mouthGeo.rotateZ(Math.PI / 2);
+  const earGeo = toFlatFaceted(new THREE.ConeGeometry(0.062, 0.15, 4));
+  const tuskGeo = toFlatFaceted(new THREE.ConeGeometry(0.035, 0.17, 4));
+  const hatBrimGeo = toFlatFaceted(new THREE.CylinderGeometry(0.35, 0.4, 0.055, 8));
+  const beardGeo = toFlatFaceted(new THREE.ConeGeometry(0.16, 0.24, 5));
+  beardGeo.rotateX(Math.PI);
 
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xdfb190,
@@ -982,7 +1006,7 @@ export class VillagerVisual {
           ? shared.strawMat
           : shared.hairMat,
     );
-    hair.position.set(0, 1.69, 0);
+    hair.position.set(0, 1.56, 0);
     hair.castShadow = true;
 
     // Expressive enemy face on +Z (slanted angry brows, eyes, mouth + archetype headgear)
@@ -1024,15 +1048,15 @@ export class VillagerVisual {
       this.bodyGroup.add(beard);
     }
     if (archetypeId === 'weaponized_villager' || archetypeId === 'thrower') {
-      const band = new THREE.Mesh(shared.browGeo, shared.bandanaMat);
-      band.scale.set(4.1, 1.8, 11.2);
-      band.position.set(0, 1.6, 0);
+      const band = new THREE.Mesh(shared.hatBrimGeo, shared.bandanaMat);
+      band.scale.set(0.66, 1.15, 0.66);
+      band.position.set(0, 1.58, 0);
       this.bodyGroup.add(band);
     }
     if (archetypeId === 'poacher' || archetypeId === 'bandit_rider') {
       const bandana = new THREE.Mesh(shared.beardGeo, shared.bandanaMat);
-      bandana.scale.set(1.2, 0.85, 1.3);
-      bandana.position.set(0, 1.38, 0.16);
+      bandana.scale.set(1.15, 0.85, 1.1);
+      bandana.position.set(0, 1.38, 0.15);
       this.bodyGroup.add(bandana);
     }
 

@@ -10,6 +10,14 @@ import {
   type HealthState,
 } from '../systems/combat';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
+import {
+  createFacetedPauldronGeometry,
+  createFacetedRockGeometry,
+  createSculptedHeadGeometry,
+  createTaperedLimbGeometry,
+  createTaperedTorsoGeometry,
+  toFlatFaceted,
+} from '../render/lowpoly';
 import type { WaveArchetypeId } from '../systems/waves';
 
 export type DynamicBossId =
@@ -645,7 +653,7 @@ export class DynamicBossVisual {
 
     const heightScale = bossId === 'bandit_chief' ? 0.88 : 1.05;
     const torso = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(1.55, 1.35 * heightScale, 0.96)),
+      this.trackGeo(createTaperedTorsoGeometry(0.82, 0.54, 1.38 * heightScale, 0.74, 7)),
       this.primaryMat,
     );
     torso.position.y = 1.75 * heightScale;
@@ -653,37 +661,49 @@ export class DynamicBossVisual {
 
     const head = new THREE.Mesh(
       bossId === 'harvest_golem'
-        ? this.trackGeo(new THREE.DodecahedronGeometry(0.55, 0))
-        : this.trackGeo(new THREE.BoxGeometry(0.68, 0.62, 0.64)),
+        ? this.trackGeo(createFacetedRockGeometry(0.54, 0, 5, 0.92))
+        : bossId === 'frost_golem'
+          ? this.trackGeo(createFacetedRockGeometry(0.46, 0, 8, 1.05))
+          : this.trackGeo(createSculptedHeadGeometry(0.38)),
       bossId === 'harvest_golem' ? accentMat : this.primaryMat,
     );
     head.position.y = 2.75 * heightScale;
     head.castShadow = true;
 
-    const legGeo = this.trackGeo(new THREE.BoxGeometry(0.42, 1.05 * heightScale, 0.42));
+    const pauldronGeo = this.trackGeo(createFacetedPauldronGeometry(0.36));
+    const lPauldron = new THREE.Mesh(pauldronGeo, accentMat);
+    lPauldron.position.set(-0.92, 2.25 * heightScale, 0);
+    lPauldron.rotation.z = 0.25;
+    lPauldron.castShadow = true;
+    const rPauldron = new THREE.Mesh(pauldronGeo, accentMat);
+    rPauldron.position.set(0.92, 2.25 * heightScale, 0);
+    rPauldron.rotation.z = -0.25;
+    rPauldron.castShadow = true;
+
+    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.24, 0.17, 1.05 * heightScale, 6));
     const lLeg = new THREE.Mesh(legGeo, accentMat);
-    lLeg.position.set(-0.42, 0.52 * heightScale, 0);
+    lLeg.position.set(-0.4, 0.52 * heightScale, 0);
     lLeg.castShadow = true;
     const rLeg = new THREE.Mesh(legGeo, accentMat);
-    rLeg.position.set(0.42, 0.52 * heightScale, 0);
+    rLeg.position.set(0.4, 0.52 * heightScale, 0);
     rLeg.castShadow = true;
 
-    const armGeo = this.trackGeo(new THREE.BoxGeometry(0.4, 1.25 * heightScale, 0.4));
+    const armGeo = this.trackGeo(createTaperedLimbGeometry(0.22, 0.16, 1.25 * heightScale, 6));
     const lArm = new THREE.Mesh(armGeo, this.primaryMat);
-    lArm.position.set(-1.02, 1.65 * heightScale, 0);
+    lArm.position.set(-0.96, 1.65 * heightScale, 0);
     lArm.castShadow = true;
     const rArm = new THREE.Mesh(armGeo, this.primaryMat);
-    rArm.position.set(1.02, 1.65 * heightScale, 0);
+    rArm.position.set(0.96, 1.65 * heightScale, 0);
     rArm.castShadow = true;
 
-    const weapon = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(0.14, 0.42, 1.65)),
-      accentMat,
-    );
-    weapon.position.set(1.05, 1.2 * heightScale, 0.75);
+    const weaponGeo = this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.08, 0.18, 1.72, 4)));
+    weaponGeo.scale(0.42, 1, 1.3);
+    weaponGeo.rotateX(Math.PI / 2);
+    const weapon = new THREE.Mesh(weaponGeo, accentMat);
+    weapon.position.set(1.0, 1.2 * heightScale, 0.78);
     weapon.castShadow = true;
 
-    this.bodyGroup.add(torso, head, lLeg, rLeg, lArm, rArm, weapon);
+    this.bodyGroup.add(torso, head, lPauldron, rPauldron, lLeg, rLeg, lArm, rArm, weapon);
 
     // Expressive boss faces & signature silhouettes
     const faceEyeColor =
@@ -698,40 +718,44 @@ export class DynamicBossVisual {
     const darkTrimMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: 0x1c181a, roughness: 0.72, flatShading: true }),
     );
-    const faceZ = bossId === 'harvest_golem' ? 0.5 : 0.34;
-    for (const ex of [-0.16, 0.16]) {
-      const eye = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.13, 0.08, 0.05)),
-        faceEyeMat,
-      );
+    const faceZ = bossId === 'harvest_golem' ? 0.48 : 0.34;
+    const eyeGeo = this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.072, 0)));
+    const browGeo = this.trackGeo(createTaperedLimbGeometry(0.025, 0.02, 0.19, 4));
+    for (const ex of [-0.15, 0.15]) {
+      const eye = new THREE.Mesh(eyeGeo, faceEyeMat);
       eye.position.set(ex, 2.8 * heightScale, faceZ);
-      const brow = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.18, 0.05, 0.06)),
-        darkTrimMat,
-      );
+      eye.scale.set(1.15, 0.75, 0.5);
+      const brow = new THREE.Mesh(browGeo, darkTrimMat);
       brow.position.set(ex, 2.89 * heightScale, faceZ + 0.01);
-      brow.rotation.z = ex < 0 ? -0.28 : 0.28;
+      brow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.28 : 0.28);
       this.bodyGroup.add(eye, brow);
     }
     if (bossId === 'harvest_golem') {
       const grin = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.42, 0.09, 0.06)),
+        this.trackGeo(createTaperedLimbGeometry(0.04, 0.04, 0.38, 4)),
         faceEyeMat,
       );
-      grin.position.set(0, 2.6 * heightScale, 0.5);
+      grin.rotation.z = Math.PI / 2;
+      grin.position.set(0, 2.6 * heightScale, 0.48);
       this.bodyGroup.add(grin);
     } else if (bossId === 'bandit_chief') {
       const brim = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.1, 0.08, 1.1)),
+        this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.64, 0.72, 0.08, 8))),
         darkTrimMat,
       );
-      brim.position.set(0, 3.08 * heightScale, 0);
+      brim.position.set(0, 3.04 * heightScale, 0);
+      const hatTop = new THREE.Mesh(
+        this.trackGeo(toFlatFaceted(new THREE.ConeGeometry(0.38, 0.42, 7))),
+        darkTrimMat,
+      );
+      hatTop.position.set(0, 3.26 * heightScale, 0);
       const stache = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.42, 0.09, 0.08)),
+        this.trackGeo(createTaperedLimbGeometry(0.04, 0.025, 0.42, 4)),
         darkTrimMat,
       );
+      stache.rotation.z = Math.PI / 2;
       stache.position.set(0, 2.62 * heightScale, 0.34);
-      this.bodyGroup.add(brim, stache);
+      this.bodyGroup.add(brim, hatTop, stache);
     } else if (bossId === 'yeti') {
       const fangMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xf0f5fa }));
       for (const fx of [-0.12, 0.12]) {
@@ -748,20 +772,21 @@ export class DynamicBossVisual {
         this.bodyGroup.add(sp);
       }
     } else if (bossId === 'warlord') {
-      const crown = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.58, 0.55, 6)), accentMat);
+      const crown = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.54, 0.55, 6)), accentMat);
       crown.position.y = 3.35 * heightScale;
       const cape = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.38, 1.75 * heightScale, 0.14)),
+        this.trackGeo(toFlatFaceted(new THREE.ConeGeometry(0.92, 1.85 * heightScale, 5))),
         darkTrimMat,
       );
       cape.position.set(0, 1.55 * heightScale, -0.58);
-      cape.rotation.x = 0.12;
+      cape.scale.set(1.0, 1.0, 0.18);
+      cape.rotation.x = 0.14;
       const hornGeo = this.trackGeo(new THREE.ConeGeometry(0.12, 0.52, 5));
       const hL = new THREE.Mesh(hornGeo, accentMat);
-      hL.position.set(-0.46, 3.12 * heightScale, 0.05);
+      hL.position.set(-0.44, 3.12 * heightScale, 0.05);
       hL.rotation.z = 0.55;
       const hR = new THREE.Mesh(hornGeo, accentMat);
-      hR.position.set(0.46, 3.12 * heightScale, 0.05);
+      hR.position.set(0.44, 3.12 * heightScale, 0.05);
       hR.rotation.z = -0.55;
       this.bodyGroup.add(crown, cape, hL, hR);
     }

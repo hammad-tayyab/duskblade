@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import type { Vec3 } from '../systems/physics';
 import { MAP_PALETTES, type MapMood } from './sky';
 
 export interface LightingOptions {
@@ -10,8 +11,31 @@ export interface LightingRig {
   sunLight: THREE.DirectionalLight;
   fillLight: THREE.HemisphereLight;
   envMapTexture: THREE.Texture;
+  sunDirection: THREE.Vector3;
+  updateSunTarget: (focusPos: Vec3) => void;
   setShadowsEnabled: (enabled: boolean) => void;
   dispose: () => void;
+}
+
+// Cache RoomEnvironment PMREM texture per renderer so switching maps is instant
+const pmremCache = new WeakMap<THREE.WebGLRenderer, THREE.WebGLRenderTarget>();
+
+const SHADOW_FRUSTUM_HALF = 34;
+const SHADOW_MAP_SIZE = 2048;
+const SUN_RIG_DISTANCE = 52;
+
+function getOrCreateEnvTarget(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const existing = pmremCache.get(renderer);
+  if (existing) {
+    return existing;
+  }
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  const roomEnvironment = new RoomEnvironment();
+  const envTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+  roomEnvironment.dispose();
+  pmremGenerator.dispose();
+  pmremCache.set(renderer, envTarget);
+  return envTarget;
 }
 
 export function createLightingRig(
@@ -21,29 +45,31 @@ export function createLightingRig(
   options: LightingOptions,
 ): LightingRig {
   const palette = MAP_PALETTES[mood];
+  const sunDirection = new THREE.Vector3(...palette.sunPosition).normalize();
+  const sunOffset = sunDirection.clone().multiplyScalar(SUN_RIG_DISTANCE);
 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = palette.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = options.shadowsEnabled;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const sunLight = new THREE.DirectionalLight(palette.sunColor, palette.sunIntensity);
   sunLight.name = 'sun-light';
-  sunLight.position.set(...palette.sunPosition);
+  sunLight.position.copy(sunOffset);
   sunLight.castShadow = options.shadowsEnabled;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 90;
-  sunLight.shadow.camera.left = -34;
-  sunLight.shadow.camera.right = 34;
-  sunLight.shadow.camera.top = 34;
-  sunLight.shadow.camera.bottom = -34;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.032;
-  sunLight.shadow.radius = 6;
-  sunLight.shadow.blurSamples = 16;
+  sunLight.shadow.camera.far = 128;
+  sunLight.shadow.camera.left = -SHADOW_FRUSTUM_HALF;
+  sunLight.shadow.camera.right = SHADOW_FRUSTUM_HALF;
+  sunLight.shadow.camera.top = SHADOW_FRUSTUM_HALF;
+  sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_HALF;
+  sunLight.shadow.bias = -0.00055;
+  sunLight.shadow.normalBias = 0.048;
+  sunLight.shadow.radius = 4.5;
   scene.add(sunLight);
+  scene.add(sunLight.target);
 
   const fillLight = new THREE.HemisphereLight(
     palette.skyFillColor,
@@ -53,20 +79,30 @@ export function createLightingRig(
   fillLight.name = 'sky-fill-light';
   scene.add(fillLight);
 
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const roomEnvironment = new RoomEnvironment();
-  const envTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+  const envTarget = getOrCreateEnvTarget(renderer);
   const envMapTexture = envTarget.texture;
   scene.environment = envMapTexture;
   scene.environmentIntensity = palette.environmentIntensity;
 
-  roomEnvironment.dispose();
-  pmremGenerator.dispose();
+  // World-space texel snap step to eliminate shadow edge shimmer when camera/player moves
+  const texelSnap = (SHADOW_FRUSTUM_HALF * 2) / SHADOW_MAP_SIZE;
 
   return {
     sunLight,
     fillLight,
     envMapTexture,
+    sunDirection,
+    updateSunTarget: (focusPos: Vec3): void => {
+      const snappedX = Math.round(focusPos.x / texelSnap) * texelSnap;
+      const snappedZ = Math.round(focusPos.z / texelSnap) * texelSnap;
+      sunLight.target.position.set(snappedX, 0, snappedZ);
+      sunLight.position.set(
+        snappedX + sunOffset.x,
+        sunOffset.y,
+        snappedZ + sunOffset.z,
+      );
+      sunLight.target.updateMatrixWorld();
+    },
     setShadowsEnabled: (enabled: boolean): void => {
       renderer.shadowMap.enabled = enabled;
       sunLight.castShadow = enabled;
@@ -74,11 +110,11 @@ export function createLightingRig(
     },
     dispose: (): void => {
       scene.remove(sunLight);
+      scene.remove(sunLight.target);
       scene.remove(fillLight);
       if (scene.environment === envMapTexture) {
         scene.environment = null;
       }
-      envTarget.dispose();
       sunLight.dispose();
       fillLight.dispose();
     },

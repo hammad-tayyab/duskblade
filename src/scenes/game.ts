@@ -47,6 +47,16 @@ import {
 } from '../render/combat-fx';
 import { createPostEffects, type PostEffects } from '../render/effects';
 import { createLightingRig, createRadialLightPoolMaterial, type LightingRig } from '../render/lights';
+import {
+  addLowPolyHorizonVista,
+  buildInstancedMesh,
+  createFacetedRockGeometry,
+  createGrassTuftGeometry,
+  createWildflowerClusterGeometry,
+  perturbGeometry,
+  toFlatFaceted,
+  type InstancedPlacement,
+} from '../render/lowpoly';
 import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
 import { DeathOverlay } from './death';
@@ -204,8 +214,6 @@ export class GameScene {
   private restartCount = 0;
   private lastViewportWidth = 1;
   private lastViewportHeight = 1;
-
-  private sunOffset = new THREE.Vector3(...MAP_PALETTES.urban.sunPosition);
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -418,9 +426,9 @@ export class GameScene {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
     this.container.replaceChildren(renderer.domElement);
@@ -499,21 +507,14 @@ export class GameScene {
     const scene = new THREE.Scene();
     this.scene = scene;
 
-    const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 280);
+    const camera = new THREE.PerspectiveCamera(cameraRules.fov, width / height, 0.1, 360);
     this.camera = camera;
 
     this.sky = createSkyAndFog(scene, 'urban');
     this.lights = createLightingRig(scene, renderer, 'urban', {
       shadowsEnabled: this.settings.shadows,
     });
-    // Track player with wide soft shadow frustum across the 120x120 town
-    this.lights.sunLight.shadow.camera.left = -34;
-    this.lights.sunLight.shadow.camera.right = 34;
-    this.lights.sunLight.shadow.camera.top = 34;
-    this.lights.sunLight.shadow.camera.bottom = -34;
-    this.lights.sunLight.shadow.camera.far = 90;
-    this.lights.sunLight.shadow.camera.updateProjectionMatrix();
-    scene.add(this.lights.sunLight.target);
+    this.lights.updateSunTarget({ x: 0, y: 0, z: 0 });
 
     this.effects = createPostEffects(renderer, scene, camera, {
       bloomEnabled: this.settings.bloom,
@@ -861,14 +862,7 @@ export class GameScene {
     this.lights = createLightingRig(this.scene, this.renderer, targetMap.id, {
       shadowsEnabled: this.settings.shadows,
     });
-    this.lights.sunLight.shadow.camera.left = -34;
-    this.lights.sunLight.shadow.camera.right = 34;
-    this.lights.sunLight.shadow.camera.top = 34;
-    this.lights.sunLight.shadow.camera.bottom = -34;
-    this.lights.sunLight.shadow.camera.far = 90;
-    this.lights.sunLight.shadow.camera.updateProjectionMatrix();
-    this.scene.add(this.lights.sunLight.target);
-    this.sunOffset.set(...MAP_PALETTES[targetMap.id].sunPosition);
+    this.lights.updateSunTarget({ x: 0, y: 0, z: 0 });
 
     const bounds = targetMap.arenaBounds;
     if (targetMap.id === 'urban' && this.urbanStreetLayout) {
@@ -1240,6 +1234,16 @@ export class GameScene {
       this.isBossStage(stage),
     );
     this.stagesCleared += 1;
+    // Award +1 Pocket Medkit after every cleared level so players can heal into their larger HP pool
+    this.itemInventory.addMedkit(1);
+    if (this.playerController) {
+      const pPos = this.playerController.getPosition();
+      this.damageNumbers?.spawn(
+        { x: pPos.x, y: pPos.y + 2.6, z: pPos.z },
+        '+1 MEDKIT [M]',
+        'heal',
+      );
+    }
     this.savedProgress = recordRunProgress(cleared.stage, this.villagersKilled, false);
     this.sound.play('stage_clear');
     this.startStage(cleared.stage);
@@ -1769,40 +1773,121 @@ export class GameScene {
     scene.add(finialOrb);
     this.finialOrbMesh = finialOrb;
 
+    // Distant sculpted low-poly dusk hills, skyline ridges & treeline framing the town horizon
+    addLowPolyHorizonVista(
+      scene,
+      'urban',
+      bounds,
+      (g) => this.trackGeometry(g),
+      (m) => this.trackMaterial(m),
+    );
+
     // Creative District Landmarks (shared materials, zero Sprint 3+ gameplay mechanics)
     this.addParkGazebo(scene, physics, -24.5, -24.5);
+    this.addUrbanParkNature(scene);
     this.addMarketSquare(scene, physics, 24.5, -24.5);
     this.addWaterTower(scene, physics, 32.5, 31.5);
     this.addBusStopShelter(scene, physics, 4.9, 17.5);
     this.addParkedCars(scene, physics);
     this.addUrbanStreetDetails(scene, physics);
 
-    // Street lamps with shared GPU resources & HDR amber lanterns (lamp-only bloom)
+    // Street lamps batched via InstancedMesh & HDR amber lanterns (lamp-only bloom)
     this.addStreetLamps(scene, physics, layout.streetLamps);
 
-    // Street furniture (jumpable benches, planters, stepped crate stacks, barricades)
+    // Styled low-poly street furniture (slatted benches, stone planters w/ shrubs, trimmed crates)
+    const furnitureTrimMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x3b3530, roughness: 0.78, flatShading: true }),
+    );
+    const furnitureBushMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x4c8742, roughness: 0.88, flatShading: true }),
+    );
+    const planterBushGeo = this.trackGeometry(
+      perturbGeometry(new THREE.DodecahedronGeometry(0.42, 0), 0.16, 15, 0.82),
+    );
+    const furnitureMatCache = new Map<string, THREE.MeshStandardMaterial>();
     for (const item of layout.streetFurniture) {
-      const mesh = new THREE.Mesh(
-        this.trackGeometry(new THREE.BoxGeometry(...item.size)),
-        this.trackMaterial(
+      let mat = furnitureMatCache.get(item.color);
+      if (!mat) {
+        mat = this.trackMaterial(
           new THREE.MeshStandardMaterial({
             color: item.color,
             roughness: 0.84,
             metalness: 0.04,
             flatShading: true,
           }),
-        ),
-      );
-      mesh.position.set(item.position[0], item.size[1] / 2, item.position[1]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.name = item.id;
-      scene.add(mesh);
+        );
+        furnitureMatCache.set(item.color, mat);
+      }
+
+      const [w, h, d] = item.size;
+      const [fx, fz] = item.position;
+      const fg = new THREE.Group();
+      fg.position.set(fx, 0, fz);
+      fg.name = item.id;
+
+      if (item.id.includes('bench')) {
+        // Slatted low-poly park bench with dark iron legs & backrest
+        const seat = new THREE.Mesh(
+          this.trackGeometry(new THREE.BoxGeometry(w, h * 0.24, d)),
+          mat,
+        );
+        seat.position.y = h * 0.72;
+        seat.castShadow = true;
+        seat.receiveShadow = true;
+        const legGeo = this.trackGeometry(
+          toFlatFaceted(new THREE.CylinderGeometry(0.06, 0.08, h * 0.7, 5)),
+        );
+        const legOffset = (w >= d ? w : d) * 0.36;
+        for (const s of [-1, 1]) {
+          const leg = new THREE.Mesh(legGeo, furnitureTrimMat);
+          leg.position.set(w >= d ? s * legOffset : 0, h * 0.35, w >= d ? 0 : s * legOffset);
+          leg.castShadow = true;
+          fg.add(leg);
+        }
+        fg.add(seat);
+      } else if (item.id.includes('planter')) {
+        // Tapered stone planter rim with organic faceted shrubs
+        const rim = new THREE.Mesh(
+          this.trackGeometry(new THREE.BoxGeometry(w, h * 0.78, d)),
+          mat,
+        );
+        rim.position.y = h * 0.39;
+        rim.castShadow = true;
+        rim.receiveShadow = true;
+        const cap = new THREE.Mesh(
+          this.trackGeometry(new THREE.BoxGeometry(w + 0.14, h * 0.16, d + 0.14)),
+          furnitureTrimMat,
+        );
+        cap.position.y = h * 0.82;
+        const bush = new THREE.Mesh(planterBushGeo, furnitureBushMat);
+        bush.position.y = h + 0.22;
+        bush.scale.set(Math.max(0.75, w * 0.42), 0.9, Math.max(0.75, d * 0.42));
+        bush.castShadow = true;
+        fg.add(rim, cap, bush);
+      } else {
+        // Chamfered timber crate / barrel cluster with dark trim rim
+        const body = new THREE.Mesh(
+          this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(Math.min(w, d) * 0.52, Math.min(w, d) * 0.56, h, 6))),
+          mat,
+        );
+        body.scale.set(w / Math.min(w, d) * 0.92, 1, d / Math.min(w, d) * 0.92);
+        body.position.y = h * 0.5;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        const band = new THREE.Mesh(
+          this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(Math.min(w, d) * 0.55, Math.min(w, d) * 0.55, h * 0.16, 6))),
+          furnitureTrimMat,
+        );
+        band.scale.copy(body.scale);
+        band.position.y = h * 0.74;
+        fg.add(body, band);
+      }
+      scene.add(fg);
 
       if (item.collider) {
         physics.addStaticCuboid(
-          { x: item.size[0] / 2, y: item.size[1] / 2, z: item.size[2] / 2 },
-          { x: item.position[0], y: item.size[1] / 2, z: item.position[1] },
+          { x: w / 2, y: h / 2, z: d / 2 },
+          { x: fx, y: h / 2, z: fz },
         );
       }
     }
@@ -1944,6 +2029,93 @@ export class GameScene {
     group.add(gPool);
 
     scene.add(group);
+  }
+
+  private addUrbanParkNature(scene: THREE.Scene): void {
+    // Lush faceted park grass tufts, wildflowers, mossy boulders & branching trees in NW Park (Instanced)
+    const grassGeo = this.trackGeometry(createGrassTuftGeometry(0.55, 0.2));
+    const grassMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x628c45, roughness: 0.9, flatShading: true }),
+    );
+    const grassSpots: InstancedPlacement[] = [];
+    for (let i = 0; i < 120; i += 1) {
+      const seed = (i * 89 + 29) % 997;
+      const gx = -34 + ((seed * 31) % 21);
+      const gz = -34 + ((seed * 47 + i * 13) % 21);
+      // Keep park paths and gazebo clear
+      if (Math.abs(gx + 24.5) < 2.2 || Math.abs(gz + 24.5) < 2.2) continue;
+      if (Math.hypot(gx + 24.5, gz + 24.5) < 4.4) continue;
+      const sc = 0.78 + (seed % 4) * 0.14;
+      grassSpots.push({ x: gx, y: 0, z: gz, rotY: seed * 0.6, scaleX: sc, scaleY: sc, scaleZ: sc });
+    }
+    scene.add(buildInstancedMesh(grassGeo, grassMat, grassSpots, { name: 'urban-park-grass' }));
+
+    const wfGeo = this.trackGeometry(createWildflowerClusterGeometry());
+    const wfPalette = [0xa27be8, 0xf6f4ee, 0xf2c84b];
+    for (let c = 0; c < wfPalette.length; c += 1) {
+      const mat = this.trackMaterial(
+        new THREE.MeshStandardMaterial({ color: wfPalette[c], roughness: 0.8, flatShading: true }),
+      );
+      const spots: InstancedPlacement[] = [];
+      for (let i = 0; i < 18; i += 1) {
+        const seed = (c * 211 + i * 67 + 11) % 997;
+        const fx = -34 + ((seed * 29) % 20);
+        const fz = -34 + ((seed * 53 + c * 17) % 20);
+        if (Math.abs(fx + 24.5) < 2.3 || Math.abs(fz + 24.5) < 2.3) continue;
+        if (Math.hypot(fx + 24.5, fz + 24.5) < 4.5) continue;
+        spots.push({ x: fx, y: 0, z: fz, rotY: seed * 0.8, scaleX: 0.9, scaleY: 0.9, scaleZ: 0.9 });
+      }
+      scene.add(buildInstancedMesh(wfGeo, mat, spots));
+    }
+
+    const rockGeo = this.trackGeometry(createFacetedRockGeometry(0.68, 0, 23, 0.72));
+    const rockMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x7b8075, roughness: 0.92, flatShading: true }),
+    );
+    const parkRocks: InstancedPlacement[] = [
+      { x: -31.5, y: 0.34, z: -18.5, rotY: 0.5, scaleX: 1.2, scaleY: 0.85, scaleZ: 1.0 },
+      { x: -18.2, y: 0.32, z: -31.2, rotY: 1.4, scaleX: 1.05, scaleY: 0.8, scaleZ: 1.15 },
+      { x: -31.8, y: 0.3, z: -30.5, rotY: 2.1, scaleX: 0.95, scaleY: 0.78, scaleZ: 0.95 },
+      { x: -18.6, y: 0.3, z: -18.8, rotY: 0.9, scaleX: 1.1, scaleY: 0.75, scaleZ: 1.0 },
+    ];
+    scene.add(buildInstancedMesh(rockGeo, rockMat, parkRocks, { castShadow: true, receiveShadow: true }));
+
+    // Sculpted branching low-poly trees framing the park corners
+    const trunkGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.22, 0.38, 2.7, 6)));
+    const foliageGeo = this.trackGeometry(
+      perturbGeometry(new THREE.DodecahedronGeometry(1.55, 0), 0.16, 11, 0.88),
+    );
+    const barkMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x6f4a2d, roughness: 0.88, flatShading: true }),
+    );
+    const leafMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x4d823b, roughness: 0.88, flatShading: true }),
+    );
+    const leafAutumnMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xd4943f, roughness: 0.86, flatShading: true }),
+    );
+    const parkTrees: Array<[number, number, boolean]> = [
+      [-32.5, -17.0, false],
+      [-17.2, -32.2, true],
+      [-32.4, -32.2, false],
+      [-17.2, -17.4, true],
+    ];
+    const tSpots: InstancedPlacement[] = [];
+    const gLeafSpots: InstancedPlacement[] = [];
+    const aLeafSpots: InstancedPlacement[] = [];
+    for (let i = 0; i < parkTrees.length; i += 1) {
+      const [tx, tz, autumn] = parkTrees[i];
+      tSpots.push({ x: tx, y: 1.35, z: tz, rotY: i * 1.2 });
+      const target = autumn ? aLeafSpots : gLeafSpots;
+      target.push({ x: tx, y: 3.65, z: tz, rotY: i * 0.8 });
+      target.push({ x: tx + 0.85, y: 3.1, z: tz + 0.55, rotY: i + 1.1, scaleX: 0.68, scaleY: 0.68, scaleZ: 0.68 });
+      target.push({ x: tx - 0.8, y: 3.0, z: tz - 0.5, rotY: i + 2.2, scaleX: 0.64, scaleY: 0.64, scaleZ: 0.64 });
+    }
+    scene.add(
+      buildInstancedMesh(trunkGeo, barkMat, tSpots, { castShadow: true, receiveShadow: true }),
+      buildInstancedMesh(foliageGeo, leafMat, gLeafSpots, { castShadow: true, receiveShadow: true }),
+      buildInstancedMesh(foliageGeo, leafAutumnMat, aLeafSpots, { castShadow: true, receiveShadow: true }),
+    );
   }
 
   private addUrbanStreetDetails(scene: THREE.Scene, physics: PhysicsWorld): void {
@@ -2286,12 +2458,47 @@ export class GameScene {
       new THREE.MeshStandardMaterial({ color: 0x222326, roughness: 0.9, flatShading: true }),
     );
     const glassMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x7da4be, roughness: 0.25, metalness: 0.35, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x6f97b3, roughness: 0.22, metalness: 0.38, flatShading: true }),
+    );
+    const bumperMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x383c42, roughness: 0.65, metalness: 0.35, flatShading: true }),
+    );
+    const headLightMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff0c2,
+        emissive: 0xffd27a,
+        emissiveIntensity: 0.9,
+        roughness: 0.3,
+        flatShading: true,
+      }),
+    );
+    const tailLightMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xff5a4a,
+        emissive: 0xd9362b,
+        emissiveIntensity: 0.85,
+        roughness: 0.3,
+        flatShading: true,
+      }),
     );
 
-    const bodyGeo = this.trackGeometry(new THREE.BoxGeometry(1.9, 0.72, 3.8));
-    const cabinGeo = this.trackGeometry(new THREE.BoxGeometry(1.65, 0.58, 2.0));
-    const wheelGeo = this.trackGeometry(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 8));
+    // Tapered low-poly sloped car chassis & angled-windshield cabin (non-blocky!)
+    const chassisGeo = this.trackGeometry(
+      toFlatFaceted(new THREE.CylinderGeometry(0.95, 1.08, 3.85, 6)),
+    );
+    chassisGeo.rotateX(Math.PI / 2);
+    chassisGeo.scale(0.92, 0.38, 1.0);
+
+    const cabinGeo = this.trackGeometry(
+      toFlatFaceted(new THREE.CylinderGeometry(0.68, 0.92, 1.95, 6)),
+    );
+    cabinGeo.rotateX(Math.PI / 2);
+    cabinGeo.scale(0.86, 0.38, 1.0);
+
+    const bumperGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.14, 0.16, 1.72, 6)));
+    bumperGeo.rotateZ(Math.PI / 2);
+    const lampGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.12, 0)));
+    const wheelGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.35, 0.35, 0.26, 8)));
     wheelGeo.rotateZ(Math.PI / 2);
 
     const cars: Array<{ x: number; z: number; rotY: number; color: number }> = [
@@ -2307,23 +2514,43 @@ export class GameScene {
       group.rotation.y = car.rotY;
 
       const bodyMat = this.trackMaterial(
-        new THREE.MeshStandardMaterial({ color: car.color, roughness: 0.58, metalness: 0.12, flatShading: true }),
+        new THREE.MeshStandardMaterial({ color: car.color, roughness: 0.56, metalness: 0.14, flatShading: true }),
       );
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      body.position.y = 0.66;
+      const body = new THREE.Mesh(chassisGeo, bodyMat);
+      body.position.y = 0.64;
       body.castShadow = true;
       body.receiveShadow = true;
       group.add(body);
 
       const cabin = new THREE.Mesh(cabinGeo, glassMat);
-      cabin.position.set(0, 1.28, -0.15);
+      cabin.position.set(0, 1.15, -0.18);
       cabin.castShadow = true;
       group.add(cabin);
 
-      for (const wx of [-0.92, 0.92]) {
+      const roofCap = new THREE.Mesh(cabinGeo, bodyMat);
+      roofCap.position.set(0, 1.38, -0.2);
+      roofCap.scale.set(0.84, 0.24, 0.84);
+      roofCap.castShadow = true;
+      group.add(roofCap);
+
+      const frontBump = new THREE.Mesh(bumperGeo, bumperMat);
+      frontBump.position.set(0, 0.44, 1.92);
+      const rearBump = new THREE.Mesh(bumperGeo, bumperMat);
+      rearBump.position.set(0, 0.44, -1.92);
+      group.add(frontBump, rearBump);
+
+      for (const lx of [-0.62, 0.62]) {
+        const hl = new THREE.Mesh(lampGeo, headLightMat);
+        hl.position.set(lx, 0.68, 1.88);
+        const tl = new THREE.Mesh(lampGeo, tailLightMat);
+        tl.position.set(lx, 0.68, -1.88);
+        group.add(hl, tl);
+      }
+
+      for (const wx of [-0.9, 0.9]) {
         for (const wz of [-1.18, 1.18]) {
           const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-          wheel.position.set(wx, 0.34, wz);
+          wheel.position.set(wx, 0.35, wz);
           wheel.castShadow = true;
           group.add(wheel);
         }
@@ -2366,46 +2593,37 @@ export class GameScene {
     );
     const poolMat = this.trackMaterial(createRadialLightPoolMaterial(0xffb45a, 0.28));
 
-    const baseGeo = this.trackGeometry(new THREE.CylinderGeometry(0.18, 0.24, 0.52, 6));
-    const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.075, 0.1, 3.6, 6));
-    const lanternGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.32, 0));
-    const capGeo = this.trackGeometry(new THREE.ConeGeometry(0.42, 0.28, 6));
+    const baseGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.18, 0.24, 0.52, 6)));
+    const poleGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.075, 0.1, 3.6, 6)));
+    const lanternGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.32, 0)));
+    const capGeo = this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.42, 0.28, 6)));
     const poolGeo = this.trackGeometry(new THREE.PlaneGeometry(9.2, 9.2));
     poolGeo.rotateX(-Math.PI / 2);
 
+    // Batch all 16+ street lamps into 5 InstancedMeshes (saves 75+ draw calls!)
+    const baseSpots: InstancedPlacement[] = [];
+    const poleSpots: InstancedPlacement[] = [];
+    const lanternSpots: InstancedPlacement[] = [];
+    const capSpots: InstancedPlacement[] = [];
+    const poolSpots: InstancedPlacement[] = [];
+
     for (const lamp of lamps) {
       const [x, z] = lamp.position;
-      const group = new THREE.Group();
-      group.position.set(x, 0, z);
-
-      const base = new THREE.Mesh(baseGeo, poleMat);
-      base.position.y = 0.26;
-      base.castShadow = true;
-      base.receiveShadow = true;
-      group.add(base);
-
-      const pole = new THREE.Mesh(poleGeo, poleMat);
-      pole.position.y = 2.05;
-      pole.castShadow = true;
-      group.add(pole);
-
-      const lantern = new THREE.Mesh(lanternGeo, lanternMat);
-      lantern.position.y = 4.05;
-      group.add(lantern);
-
-      const cap = new THREE.Mesh(capGeo, poleMat);
-      cap.position.y = 4.42;
-      cap.castShadow = true;
-      group.add(cap);
-
-      const pool = new THREE.Mesh(poolGeo, poolMat);
-      pool.position.y = 0.04;
-      group.add(pool);
-
-      scene.add(group);
-      // Tight collider matching actual pole radius
+      baseSpots.push({ x, y: 0.26, z });
+      poleSpots.push({ x, y: 2.05, z });
+      lanternSpots.push({ x, y: 4.05, z });
+      capSpots.push({ x, y: 4.42, z });
+      poolSpots.push({ x, y: 0.04, z });
       physics.addStaticCuboid({ x: 0.2, y: 2.0, z: 0.2 }, { x, y: 2.0, z });
     }
+
+    scene.add(
+      buildInstancedMesh(baseGeo, poleMat, baseSpots, { castShadow: true, receiveShadow: true }),
+      buildInstancedMesh(poleGeo, poleMat, poleSpots, { castShadow: true }),
+      buildInstancedMesh(lanternGeo, lanternMat, lanternSpots),
+      buildInstancedMesh(capGeo, poleMat, capSpots, { castShadow: true }),
+      buildInstancedMesh(poolGeo, poolMat, poolSpots),
+    );
   }
 
   private renderFrame(timestamp: number): void {
@@ -2457,8 +2675,10 @@ export class GameScene {
       if (this.mode === 'menu' && !this.reducedMotion) {
         const orbitYaw = Math.sin(this.elapsedSeconds * 0.22) * 0.55;
         this.camera.position.set(Math.sin(orbitYaw) * 14, 7.2, Math.cos(orbitYaw) * 14);
-        this.camera.lookAt(0, 1.8, -6);
+        this.camera.lookAt(0, 2.2, -10);
       }
+      this.sky?.update(deltaSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
+      this.lights?.updateSunTarget({ x: 0, y: 0, z: 0 });
       this.syncTelemetry();
       this.effects.render();
       this.rafId = requestAnimationFrame((nextTimestamp: number) => {
@@ -2715,7 +2935,6 @@ export class GameScene {
           this.rng,
         );
         this.spawnChestAt('boss', bPos);
-        this.itemInventory.addMedkit(1);
         const stage = this.xpTracker?.getSnapshot().stage ?? 5;
         const unlock = this.weaponProgression.unlockAfterBossStage(
           stage,
@@ -3388,12 +3607,7 @@ export class GameScene {
     this.lastCameraY = camResult.position.y;
 
     if (this.lights) {
-      this.lights.sunLight.target.position.set(playerPos.x, 0, playerPos.z);
-      this.lights.sunLight.position.set(
-        playerPos.x + this.sunOffset.x,
-        this.sunOffset.y,
-        playerPos.z + this.sunOffset.z,
-      );
+      this.lights.updateSunTarget(playerPos);
     }
 
     this.syncTelemetry();
@@ -3471,6 +3685,11 @@ export class GameScene {
     this.container.dataset.screenShakeEnabled = String(this.settings.screenShake);
     this.container.dataset.soundEnabled = String(this.settings.sound);
     this.container.dataset.restartCount = String(this.restartCount);
+    if (this.effects) {
+      const stats = this.effects.getLastFrameStats();
+      this.container.dataset.drawCalls = String(stats.calls);
+      this.container.dataset.triangles = String(stats.triangles);
+    }
   }
 
   private handleResize(): void {
@@ -3481,7 +3700,7 @@ export class GameScene {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
 
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

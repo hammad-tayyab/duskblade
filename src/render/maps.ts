@@ -3,6 +3,17 @@ import * as THREE from 'three';
 import type { ArenaBounds, MapId } from '../data';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 import { createRadialLightPoolMaterial } from './lights';
+import {
+  addLowPolyHorizonVista,
+  buildInstancedMesh,
+  createFacetedRockGeometry,
+  createGrassTuftGeometry,
+  createJaggedPineTierGeometry,
+  createWildflowerClusterGeometry,
+  perturbGeometry,
+  toFlatFaceted,
+  type InstancedPlacement,
+} from './lowpoly';
 import { MAP_PALETTES } from './sky';
 import { createReflectivePond } from './water';
 
@@ -397,10 +408,22 @@ export function buildCountrysideMap(
   const loopW = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.6, 0.024, 36)), stoneMat);
   loopW.position.set(-28, 0.012, 0);
   loopW.receiveShadow = true;
-  const courtyard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(15.5, 0.04, 15.5)), stoneMat);
+  const courtyard = new THREE.Mesh(
+    trackGeo(toFlatFaceted(new THREE.CylinderGeometry(8.8, 9.2, 0.04, 8))),
+    stoneMat,
+  );
   courtyard.position.set(0, 0.02, 0);
+  courtyard.rotation.y = Math.PI / 8;
   courtyard.receiveShadow = true;
-  group.add(roadNS, roadEW, loopN, loopS, loopW, courtyard);
+  const plazaRing = new THREE.Mesh(
+    trackGeo(toFlatFaceted(new THREE.RingGeometry(4.2, 4.9, 8))),
+    darkStoneMat,
+  );
+  plazaRing.rotation.x = -Math.PI / 2;
+  plazaRing.rotation.z = Math.PI / 8;
+  plazaRing.position.set(0, 0.044, 0);
+  plazaRing.receiveShadow = true;
+  group.add(roadNS, roadEW, loopN, loopS, loopW, courtyard, plazaRing);
 
   // Central Stone Wishing Well landmark (keep plaza open around it!)
   const wellGroup = new THREE.Group();
@@ -431,17 +454,8 @@ export function buildCountrysideMap(
   // Perimeter wooden fence curb + colliders
   addPerimeterWalls(group, physics, staticColliders, bounds, woodMat, 0.85, trackGeo);
 
-  // Scenic rolling green hills ringing the valley outside bounds
-  const hillGeo = trackGeo(new THREE.ConeGeometry(24, 20, 9));
-  const hillMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4c7838, roughness: 0.94, flatShading: true }));
-  for (let i = 0; i < 18; i += 1) {
-    const a = (i / 18) * Math.PI * 2;
-    const dist = bounds.halfWidth + 28 + (i % 3) * 10;
-    const hill = new THREE.Mesh(hillGeo, hillMat);
-    hill.position.set(Math.cos(a) * dist, 6 + (i % 2) * 3.5, Math.sin(a) * dist);
-    hill.scale.set(1.3 + (i % 3) * 0.22, 0.72 + (i % 2) * 0.35, 1.25);
-    group.add(hill);
-  }
+  // Scenic sculpted low-poly hills, distant sunlit peaks & treeline ringing the valley
+  addLowPolyHorizonVista(group, 'countryside', bounds, trackGeo, trackMat);
 
   // True planar reflection pond in SE quadrant (+ pier, moored rowboat & reeds)
   const pond = createReflectivePond(22, 22, 9.2);
@@ -541,6 +555,7 @@ export function buildCountrysideMap(
     const blade = new THREE.Mesh(sailGeo, sailMat);
     blade.position.set(0.35, 3.1, 0.04);
     blade.castShadow = true;
+    blade.receiveShadow = false;
     arm.add(spar, blade);
     sailPivot.add(arm);
   }
@@ -713,50 +728,288 @@ export function buildCountrysideMap(
     group.add(pk);
   }
 
-  // 6. Jumpable Hay Bale stacks across the meadow
+  // 6. Rolled Low-Poly Hay Bales across the meadow (non-blocky cylindrical bales)
   const haySpots: Array<[number, number, number]> = [
     [-10, 11.5, 0.9], [-12.2, 11.5, 0.9], [-11.1, 11.5, 2.0],
     [13, 21.5, 0.9],
     [-34, -22, 0.9], [-36.2, -22, 0.9],
     [34, 8, 0.9], [36.2, 8, 0.9],
   ];
-  const hayGeo = trackGeo(new THREE.BoxGeometry(2.1, 1.0, 1.5));
-  for (const [hx, hz, hy] of haySpots) {
-    const bale = new THREE.Mesh(hayGeo, hayMat);
-    bale.position.set(hx, hy - 0.4, hz);
-    bale.castShadow = true;
-    bale.receiveShadow = true;
-    group.add(bale);
-    staticColliders.push(physics.addStaticCuboid({ x: 1.05, y: 0.5, z: 0.75 }, { x: hx, y: hy - 0.4, z: hz }));
+  const hayGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.68, 0.68, 1.55, 8)));
+  hayGeo.rotateZ(Math.PI / 2);
+  const hayPlacements: InstancedPlacement[] = [];
+  for (let i = 0; i < haySpots.length; i += 1) {
+    const [hx, hz, hy] = haySpots[i];
+    hayPlacements.push({ x: hx, y: hy - 0.22, z: hz, rotY: (i % 3) * 0.22 });
+    staticColliders.push(
+      physics.addStaticCuboid({ x: 0.9, y: 0.58, z: 0.72 }, { x: hx, y: hy - 0.32, z: hz }),
+    );
   }
+  group.add(
+    buildInstancedMesh(hayGeo, hayMat, hayPlacements, {
+      castShadow: true,
+      receiveShadow: true,
+      name: 'countryside-hay-bales',
+    }),
+  );
 
-  // 7. Apple Orchard & Lush Shade Trees
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.46, 2.8, 6));
-  const crownGeo = trackGeo(new THREE.DodecahedronGeometry(2.2, 0));
-  const appleGeo = trackGeo(new THREE.SphereGeometry(0.22, 5, 4));
+  // 7. Sculpted Branching Deciduous Trees (multi-lobe canopies) & Jagged Pine Groves (Instanced)
+  const leafGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xc99c3e, roughness: 0.86, flatShading: true }),
+  );
+  const pineLeafMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x355e36, roughness: 0.9, flatShading: true }),
+  );
+  const trunkGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.24, 0.44, 2.9, 6)));
+  const branchGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.11, 0.2, 1.65, 5)));
+  const crownMainGeo = trackGeo(perturbGeometry(new THREE.DodecahedronGeometry(1.75, 0), 0.16, 3, 0.88));
+  const crownSideGeo = trackGeo(perturbGeometry(new THREE.DodecahedronGeometry(1.22, 0), 0.18, 7, 0.86));
+  const appleGeo = trackGeo(toFlatFaceted(new THREE.IcosahedronGeometry(0.21, 0)));
+
   const treeSpots: Array<[number, number, boolean]> = [
     [-38, 12, true], [-38, 26, true], [-38, -28, false],
     [36, -26, true], [38, -4, true], [38, 24, false],
     [14, 38, true], [-10, 38, false], [-22, -38, false], [26, -38, true],
     [-12, -36, false], [35, 36, false],
   ];
-  for (const [tx, tz, hasApples] of treeSpots) {
-    const trunk = new THREE.Mesh(trunkGeo, woodMat);
-    trunk.position.set(tx, 1.4, tz);
-    trunk.castShadow = true;
-    const crown = new THREE.Mesh(crownGeo, hasApples ? leafLightMat : leafMat);
-    crown.position.set(tx, 3.8, tz);
-    crown.castShadow = true;
-    group.add(trunk, crown);
+  const trunkPlacements: InstancedPlacement[] = [];
+  const branchPlacements: InstancedPlacement[] = [];
+  const greenCrownPlacements: InstancedPlacement[] = [];
+  const lightCrownPlacements: InstancedPlacement[] = [];
+  const goldCrownPlacements: InstancedPlacement[] = [];
+  const applePlacements: InstancedPlacement[] = [];
+
+  for (let i = 0; i < treeSpots.length; i += 1) {
+    const [tx, tz, hasApples] = treeSpots[i];
+    const yaw = i * 1.17;
+    const s = 0.92 + (i % 3) * 0.12;
+    trunkPlacements.push({ x: tx, y: 1.45 * s, z: tz, rotY: yaw, scaleX: s, scaleY: s, scaleZ: s });
+    // Two organic branching forks per deciduous tree
+    branchPlacements.push({
+      x: tx + Math.cos(yaw) * 0.55 * s,
+      y: 2.75 * s,
+      z: tz + Math.sin(yaw) * 0.55 * s,
+      rotY: yaw,
+      rotZ: -0.58,
+      scaleX: s,
+      scaleY: s,
+      scaleZ: s,
+    });
+    branchPlacements.push({
+      x: tx - Math.cos(yaw + 0.5) * 0.5 * s,
+      y: 2.6 * s,
+      z: tz - Math.sin(yaw + 0.5) * 0.5 * s,
+      rotY: yaw + 0.5,
+      rotZ: 0.62,
+      scaleX: s,
+      scaleY: s,
+      scaleZ: s,
+    });
+
+    const targetList = hasApples
+      ? lightCrownPlacements
+      : i % 3 === 0
+        ? goldCrownPlacements
+        : greenCrownPlacements;
+    targetList.push({ x: tx, y: 4.15 * s, z: tz, rotY: yaw, scaleX: s, scaleY: s, scaleZ: s });
+    // Side lobe foliage clusters
+    const sideList = i % 2 === 0 ? greenCrownPlacements : lightCrownPlacements;
+    sideList.push({
+      x: tx + Math.cos(yaw) * 1.18 * s,
+      y: 3.5 * s,
+      z: tz + Math.sin(yaw) * 1.18 * s,
+      rotY: yaw + 1.2,
+      scaleX: s * 0.72,
+      scaleY: s * 0.72,
+      scaleZ: s * 0.72,
+    });
+    sideList.push({
+      x: tx - Math.cos(yaw + 0.6) * 1.1 * s,
+      y: 3.35 * s,
+      z: tz - Math.sin(yaw + 0.6) * 1.1 * s,
+      rotY: yaw + 2.4,
+      scaleX: s * 0.68,
+      scaleY: s * 0.68,
+      scaleZ: s * 0.68,
+    });
+
     if (hasApples) {
-      for (const [ax, ay, az] of [[-1.1, 3.1, 1.2], [1.2, 3.8, 1.1], [0.2, 4.4, -1.3]]) {
-        const apple = new THREE.Mesh(appleGeo, appleMat);
-        apple.position.set(tx + ax, ay, tz + az);
-        group.add(apple);
+      for (const [ax, ay, az] of [[-1.05, 3.3, 1.05], [1.15, 3.7, 0.95], [0.2, 4.35, -1.1]]) {
+        applePlacements.push({ x: tx + ax * s, y: ay * s, z: tz + az * s });
       }
     }
     staticColliders.push(physics.addStaticCuboid({ x: 0.55, y: 1.6, z: 0.55 }, { x: tx, y: 1.6, z: tz }));
   }
+
+  group.add(
+    buildInstancedMesh(trunkGeo, woodMat, trunkPlacements, { castShadow: true, receiveShadow: true }),
+    buildInstancedMesh(branchGeo, woodMat, branchPlacements, { castShadow: true }),
+    buildInstancedMesh(crownMainGeo, leafMat, greenCrownPlacements, { castShadow: true, receiveShadow: true }),
+    buildInstancedMesh(crownMainGeo, leafLightMat, lightCrownPlacements, { castShadow: true, receiveShadow: true }),
+  );
+  if (goldCrownPlacements.length > 0) {
+    group.add(
+      buildInstancedMesh(crownSideGeo, leafGoldMat, goldCrownPlacements, {
+        castShadow: true,
+        receiveShadow: true,
+      }),
+    );
+  }
+  if (applePlacements.length > 0) {
+    group.add(buildInstancedMesh(appleGeo, appleMat, applePlacements));
+  }
+
+  // Jagged tiered low-poly pine clusters framing the outer glade (Reference Image 1)
+  const csPineT1 = trackGeo(createJaggedPineTierGeometry(2.0, 3.1, 7, 13));
+  const csPineT2 = trackGeo(createJaggedPineTierGeometry(1.5, 2.5, 7, 29));
+  const csPineT3 = trackGeo(createJaggedPineTierGeometry(1.0, 1.9, 7, 41));
+  const csPineSpots: Array<[number, number, number]> = [
+    [-41, -18, 1.1], [-40, 2, 0.95], [-40, 35, 1.15],
+    [40, -35, 1.1], [41, -14, 1.0], [40, 12, 1.05],
+    [-4, -40, 0.95], [22, -40, 1.08], [-34, 40, 1.0], [32, 40, 1.12],
+  ];
+  const cpTrunk: InstancedPlacement[] = [];
+  const cp1: InstancedPlacement[] = [];
+  const cp2: InstancedPlacement[] = [];
+  const cp3: InstancedPlacement[] = [];
+  for (let i = 0; i < csPineSpots.length; i += 1) {
+    const [px, pz, s] = csPineSpots[i];
+    const r = i * 0.9;
+    cpTrunk.push({ x: px, y: 0.9 * s, z: pz, rotY: r, scaleX: s * 0.75, scaleY: s * 0.65, scaleZ: s * 0.75 });
+    cp1.push({ x: px, y: 2.35 * s, z: pz, rotY: r, scaleX: s, scaleY: s, scaleZ: s });
+    cp2.push({ x: px, y: 3.95 * s, z: pz, rotY: r + 0.5, scaleX: s, scaleY: s, scaleZ: s });
+    cp3.push({ x: px, y: 5.25 * s, z: pz, rotY: r + 1.1, scaleX: s, scaleY: s, scaleZ: s });
+  }
+  group.add(
+    buildInstancedMesh(trunkGeo, darkWoodMat, cpTrunk, { castShadow: true }),
+    buildInstancedMesh(csPineT1, pineLeafMat, cp1, { castShadow: true, receiveShadow: true }),
+    buildInstancedMesh(csPineT2, pineLeafMat, cp2, { castShadow: true, receiveShadow: true }),
+    buildInstancedMesh(csPineT3, leafMat, cp3, { castShadow: true, receiveShadow: true }),
+  );
+
+  // Sculpted Explorer Camp Clearing (Canvas Tent + Stone-Ring Campfire + Bench — Reference Image 2!)
+  const campX = -15.5;
+  const campZ = 10.5;
+  const tentMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xe6d3b0, roughness: 0.88, side: THREE.DoubleSide, flatShading: true }),
+  );
+  const tentGroup = new THREE.Group();
+  tentGroup.position.set(campX - 2.6, 0, campZ - 1.2);
+  tentGroup.rotation.y = 0.52;
+  const tentShape = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.05, 1.85, 2.2, 3)));
+  tentShape.scale(1.0, 1.0, 1.35);
+  const tentMesh = new THREE.Mesh(tentShape, tentMat);
+  tentMesh.position.y = 1.08;
+  tentMesh.castShadow = true;
+  tentMesh.receiveShadow = true;
+  const ridgePole = new THREE.Mesh(
+    trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.06, 0.06, 2.9, 5))),
+    darkWoodMat,
+  );
+  ridgePole.rotation.x = Math.PI / 2;
+  ridgePole.position.y = 2.15;
+  tentGroup.add(tentMesh, ridgePole);
+  group.add(tentGroup);
+  staticColliders.push(
+    physics.addStaticCuboid({ x: 1.5, y: 1.0, z: 1.5 }, { x: campX - 2.6, y: 1.0, z: campZ - 1.2 }),
+  );
+
+  // Stone-ring glowing campfire & warm radial light pool next to tent
+  const campFlameMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd28a,
+      emissive: 0xff7b24,
+      emissiveIntensity: 2.9,
+      roughness: 0.3,
+      flatShading: true,
+    }),
+  );
+  const campStoneGeo = trackGeo(createFacetedRockGeometry(0.28, 0, 17, 0.72));
+  const campStonePlacements: InstancedPlacement[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    campStonePlacements.push({
+      x: campX + Math.cos(a) * 0.92,
+      y: 0.16,
+      z: campZ + Math.sin(a) * 0.92,
+      rotY: i * 0.8,
+      scaleX: 0.9 + (i % 3) * 0.14,
+      scaleY: 0.85,
+      scaleZ: 0.95,
+    });
+  }
+  group.add(buildInstancedMesh(campStoneGeo, darkStoneMat, campStonePlacements, { receiveShadow: true }));
+  const campFlame = new THREE.Mesh(
+    trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.42, 0))),
+    campFlameMat,
+  );
+  campFlame.position.set(campX, 0.56, campZ);
+  const campPoolGeo = trackGeo(new THREE.PlaneGeometry(9.6, 9.6));
+  campPoolGeo.rotateX(-Math.PI / 2);
+  const campPool = new THREE.Mesh(campPoolGeo, trackMat(createRadialLightPoolMaterial(0xff8f3d, 0.32)));
+  campPool.position.set(campX, 0.04, campZ);
+  group.add(campFlame, campPool);
+
+  // Faceted Mossy Boulders, Stepping Stones & Fallen Mossy Logs (Reference Image 1!)
+  const rockGeo = trackGeo(createFacetedRockGeometry(0.95, 0, 21, 0.72));
+  const mossyRockMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x7c8674, roughness: 0.92, flatShading: true }),
+  );
+  const boulderPlacements: InstancedPlacement[] = [
+    { x: -16, y: 0.45, z: -13, rotY: 0.5, scaleX: 1.15, scaleY: 0.85, scaleZ: 1.0 },
+    { x: 16, y: 0.42, z: 14, rotY: 1.4, scaleX: 1.05, scaleY: 0.78, scaleZ: 1.2 },
+    { x: -29, y: 0.5, z: 8, rotY: 2.2, scaleX: 1.25, scaleY: 0.9, scaleZ: 1.1 },
+    { x: 29, y: 0.48, z: -12, rotY: 0.9, scaleX: 1.1, scaleY: 0.82, scaleZ: 0.95 },
+    { x: -8, y: 0.38, z: -27, rotY: 1.9, scaleX: 0.95, scaleY: 0.74, scaleZ: 1.15 },
+    { x: 18, y: 0.42, z: 32, rotY: 0.4, scaleX: 1.2, scaleY: 0.8, scaleZ: 1.0 },
+  ];
+  group.add(
+    buildInstancedMesh(rockGeo, mossyRockMat, boulderPlacements, {
+      castShadow: true,
+      receiveShadow: true,
+      name: 'countryside-boulders',
+    }),
+  );
+
+  // Flat faceted stepping stones along village trails (castShadow = false for speed)
+  const stepStoneGeo = trackGeo(createFacetedRockGeometry(0.62, 0, 33, 0.16));
+  const stepPlacements: InstancedPlacement[] = [];
+  for (let i = 0; i < 28; i += 1) {
+    const seed = (i * 97 + 13) % 101;
+    const alongX = i % 2 === 0;
+    const t = -34 + (i * 2.5);
+    const sx = alongX ? t : ((seed % 5) - 2) * 1.1;
+    const sz = alongX ? ((seed % 5) - 2) * 1.1 : t;
+    if (Math.hypot(sx, sz) < 7.5) continue;
+    stepPlacements.push({
+      x: sx,
+      y: 0.03,
+      z: sz,
+      rotY: seed * 0.6,
+      scaleX: 0.75 + (seed % 4) * 0.18,
+      scaleY: 1,
+      scaleZ: 0.7 + ((seed + 2) % 4) * 0.16,
+    });
+  }
+  group.add(buildInstancedMesh(stepStoneGeo, stoneMat, stepPlacements, { receiveShadow: true }));
+
+  // Fallen warm-bark logs nestled in meadow grass (Reference Image 1!)
+  const logGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.32, 0.38, 3.2, 7)));
+  logGeo.rotateZ(Math.PI / 2);
+  const fallenLogMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x9c5a28, roughness: 0.88, flatShading: true }),
+  );
+  const logPlacements: InstancedPlacement[] = [
+    { x: -18, y: 0.28, z: -2, rotY: 0.65 },
+    { x: 18, y: 0.28, z: -6, rotY: -0.85 },
+    { x: -6, y: 0.28, z: 22, rotY: 0.35 },
+  ];
+  group.add(
+    buildInstancedMesh(logGeo, fallenLogMat, logPlacements, {
+      castShadow: true,
+      receiveShadow: true,
+    }),
+  );
 
   // Warm wooden lantern posts lining the crossroads with smooth radial light pools
   const lampPoolGeo = trackGeo(new THREE.PlaneGeometry(8.4, 8.4));
@@ -780,18 +1033,17 @@ export function buildCountrysideMap(
     group.add(wp);
   }
 
-  // Moving grass tufts (3 InstancedMesh wind-phase sway groups)
-  const grassGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.72, 4));
-  grassGeo.translate(0, 0.36, 0);
+  // Multi-blade crossed low-poly grass tufts (3 InstancedMesh wind-phase sway groups)
+  const grassGeo = trackGeo(createGrassTuftGeometry(0.62, 0.24));
   const grassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6ba147, roughness: 0.88, flatShading: true }));
   const swayGroups: THREE.InstancedMesh[] = [];
   const dummy = new THREE.Object3D();
-  const perGroup = 110;
+  const perGroup = 135;
   for (let g = 0; g < 3; g += 1) {
     const inst = new THREE.InstancedMesh(grassGeo, grassMat, perGroup);
     let placed = 0;
     let attempt = 0;
-    while (placed < perGroup && attempt < 480) {
+    while (placed < perGroup && attempt < 560) {
       attempt += 1;
       const seed = (g * 1000 + attempt * 73) % 997;
       const gx = (((seed * 37) % 88) - 44);
@@ -811,6 +1063,28 @@ export function buildCountrysideMap(
     inst.instanceMatrix.needsUpdate = true;
     group.add(inst);
     swayGroups.push(inst);
+  }
+
+  // Stylized low-poly wildflower clusters (lavender, white, gold — Reference Image 1, Instanced)
+  const wildflowerGeo = trackGeo(createWildflowerClusterGeometry());
+  const wfColors: readonly number[] = [0x9c72e8, 0xf7f5ef, 0xf5cf45];
+  for (let c = 0; c < wfColors.length; c += 1) {
+    const wfMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: wfColors[c], roughness: 0.78, flatShading: true }),
+    );
+    const placements: InstancedPlacement[] = [];
+    for (let i = 0; i < 42; i += 1) {
+      const seed = (c * 313 + i * 83 + 19) % 997;
+      const fx = ((seed * 41) % 84) - 42;
+      const fz = ((seed * 67 + c * 29) % 84) - 42;
+      if (Math.hypot(fx - 22, fz - 22) < 11.2) continue;
+      if (Math.abs(fx) < 5.0 || Math.abs(fz) < 5.0) continue;
+      if (Math.hypot(fx + 24, fz + 26) < 9.5) continue;
+      if (Math.hypot(fx - 24, fz + 26) < 7.5) continue;
+      const sc = 0.8 + (seed % 4) * 0.16;
+      placements.push({ x: fx, y: 0, z: fz, rotY: seed * 0.7, scaleX: sc, scaleY: sc, scaleZ: sc });
+    }
+    group.add(buildInstancedMesh(wildflowerGeo, wfMat, placements));
   }
 
   // 16 verified clear spawn points along crossroads, village loops, and open fields
@@ -1110,20 +1384,8 @@ export function buildSnowMap(
   // Stone wall rim + boundary colliders
   addPerimeterWalls(group, physics, staticColliders, bounds, stoneMat, 0.9, trackGeo);
 
-  // Towering snow-capped peaks ringing the mountain plateau
-  const peakGeo = trackGeo(new THREE.ConeGeometry(24, 34, 7));
-  const peakMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c728a, roughness: 0.92, flatShading: true }));
-  const pCapGeo = trackGeo(new THREE.ConeGeometry(10.5, 14, 7));
-  for (let i = 0; i < 16; i += 1) {
-    const a = (i / 16) * Math.PI * 2;
-    const dist = bounds.halfWidth + 28 + (i % 3) * 8;
-    const peak = new THREE.Mesh(peakGeo, peakMat);
-    peak.position.set(Math.cos(a) * dist, 14 + (i % 3) * 5, Math.sin(a) * dist);
-    const cap = new THREE.Mesh(pCapGeo, capMat);
-    cap.position.y = 10.5;
-    peak.add(cap);
-    group.add(peak);
-  }
+  // Towering faceted snow-capped alpine peaks ringing the mountain plateau under alpenglow sunset
+  addLowPolyHorizonVista(group, 'snow', bounds, trackGeo, trackMat);
 
   // 1. Grand Nordic Timber Mountain Lodge (NW)
   addNordicCabin(
@@ -1259,31 +1521,52 @@ export function buildSnowMap(
     staticColliders.push(physics.addStaticCuboid({ x: 0.9, y: 0.55, z: 1.4 }, { x: sx, y: 0.55, z: sz }));
   }
 
-  // Warm glowing campfires with smooth radial firelight gradients
-  const flameGeo = trackGeo(new THREE.OctahedronGeometry(0.48, 0));
+  // Warm glowing campfires with faceted stone rings & smooth radial firelight gradients
+  const flameGeo = trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.48, 0)));
+  const fireRockGeo = trackGeo(createFacetedRockGeometry(0.28, 0, 27, 0.72));
   const firePoolGeo = trackGeo(new THREE.PlaneGeometry(10.5, 10.5));
   firePoolGeo.rotateX(-Math.PI / 2);
   const firePoolMat = trackMat(createRadialLightPoolMaterial(0xff8f3d, 0.34));
   const campfireSpots: Array<[number, number]> = [
     [-7.5, -7.5], [7.5, 7.5], [-16, 4.5], [16, -9.5],
   ];
+  const fireRingStones: InstancedPlacement[] = [];
   for (const [fx, fz] of campfireSpots) {
     const flame = new THREE.Mesh(flameGeo, flameMat);
     flame.position.set(fx, 0.62, fz);
     group.add(flame);
-    const ring = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.0, 1.1, 0.28, 8)), darkStoneMat);
-    ring.position.set(fx, 0.14, fz);
-    const logA = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.18, 0.18)), darkLogMat);
-    logA.position.set(fx, 0.28, fz);
+    for (let s = 0; s < 8; s += 1) {
+      const a = (s / 8) * Math.PI * 2;
+      fireRingStones.push({
+        x: fx + Math.cos(a) * 0.96,
+        y: 0.16,
+        z: fz + Math.sin(a) * 0.96,
+        rotY: s * 0.9,
+        scaleX: 0.9 + (s % 3) * 0.12,
+        scaleY: 0.82,
+        scaleZ: 0.95,
+      });
+    }
+    const logA = new THREE.Mesh(
+      trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.085, 0.095, 1.15, 6))),
+      darkLogMat,
+    );
+    logA.rotation.z = Math.PI / 2;
+    logA.position.set(fx, 0.25, fz);
     logA.rotation.y = 0.6;
-    const logB = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.18, 0.18)), darkLogMat);
-    logB.position.set(fx, 0.28, fz);
+    const logB = new THREE.Mesh(
+      trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.085, 0.095, 1.15, 6))),
+      darkLogMat,
+    );
+    logB.rotation.z = Math.PI / 2;
+    logB.position.set(fx, 0.25, fz);
     logB.rotation.y = -0.6;
     const fp = new THREE.Mesh(firePoolGeo, firePoolMat);
     fp.position.set(fx, 0.04, fz);
-    group.add(ring, logA, logB, fp);
+    group.add(logA, logB, fp);
     staticColliders.push(physics.addStaticCuboid({ x: 0.85, y: 0.35, z: 0.85 }, { x: fx, y: 0.35, z: fz }));
   }
+  group.add(buildInstancedMesh(fireRockGeo, darkStoneMat, fireRingStones, { receiveShadow: true }));
 
   // Charming low-poly snowmen guarding cabins & trails
   addSnowman(group, -17.5, -18.5, 0.6, capMat, carrotMat, coalMat, bannerMat, trackGeo);
@@ -1308,43 +1591,68 @@ export function buildSnowMap(
     group.add(lp);
   }
 
-  // Dense multi-tiered snow-laden pine groves
-  const pineTier1 = trackGeo(new THREE.ConeGeometry(2.2, 3.2, 6));
-  const pineTier2 = trackGeo(new THREE.ConeGeometry(1.7, 2.7, 6));
-  const pineTier3 = trackGeo(new THREE.ConeGeometry(1.2, 2.1, 6));
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.38, 1.8, 6));
+  // Dense multi-tiered jagged snow-laden pine groves (batched into 4 InstancedMeshes!)
+  const pineTier1 = trackGeo(createJaggedPineTierGeometry(2.3, 3.3, 7, 17));
+  const pineTier2 = trackGeo(createJaggedPineTierGeometry(1.75, 2.75, 7, 31));
+  const pineTier3 = trackGeo(createJaggedPineTierGeometry(1.22, 2.15, 7, 47));
+  const trunkGeo = trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.24, 0.38, 1.85, 6)));
   const pineSpots: Array<[number, number]> = [
     [-35, -10], [-36, 12], [-34, 28], [34, -18], [36, 12], [35, 30],
     [10, 34], [-22, 36], [-12, -35], [14, -35], [-34, -34], [34, -34],
   ];
-  for (const [px, pz] of pineSpots) {
-    const trunk = new THREE.Mesh(trunkGeo, darkLogMat);
-    trunk.position.set(px, 0.9, pz);
-    const t1 = new THREE.Mesh(pineTier1, pineMat);
-    t1.position.set(px, 2.5, pz);
-    t1.castShadow = true;
-    const t2 = new THREE.Mesh(pineTier2, pineMat);
-    t2.position.set(px, 4.1, pz);
-    t2.castShadow = true;
-    const t3 = new THREE.Mesh(pineTier3, capMat);
-    t3.position.set(px, 5.5, pz);
-    t3.castShadow = true;
-    group.add(trunk, t1, t2, t3);
+  const spTrunk: InstancedPlacement[] = [];
+  const sp1: InstancedPlacement[] = [];
+  const sp2: InstancedPlacement[] = [];
+  const sp3: InstancedPlacement[] = [];
+  for (let i = 0; i < pineSpots.length; i += 1) {
+    const [px, pz] = pineSpots[i];
+    const s = 0.92 + (i % 3) * 0.12;
+    const r = i * 1.1;
+    spTrunk.push({ x: px, y: 0.92 * s, z: pz, rotY: r, scaleX: s, scaleY: s, scaleZ: s });
+    sp1.push({ x: px, y: 2.55 * s, z: pz, rotY: r, scaleX: s, scaleY: s, scaleZ: s });
+    sp2.push({ x: px, y: 4.18 * s, z: pz, rotY: r + 0.6, scaleX: s, scaleY: s, scaleZ: s });
+    sp3.push({ x: px, y: 5.58 * s, z: pz, rotY: r + 1.2, scaleX: s, scaleY: s, scaleZ: s });
     staticColliders.push(physics.addStaticCuboid({ x: 0.65, y: 1.8, z: 0.65 }, { x: px, y: 1.8, z: pz }));
   }
+  group.add(
+    buildInstancedMesh(trunkGeo, darkLogMat, spTrunk, { castShadow: true }),
+    buildInstancedMesh(pineTier1, pineMat, sp1, { castShadow: true, receiveShadow: true }),
+    buildInstancedMesh(pineTier2, pineMat, sp2, { castShadow: true, receiveShadow: true }),
+    buildInstancedMesh(pineTier3, capMat, sp3, { castShadow: true, receiveShadow: true }),
+  );
 
-  // Crystalline ice boulders (jumpable cover)
-  const boulderGeo = trackGeo(new THREE.DodecahedronGeometry(1.15, 0));
+  // Sculpted crystalline glacier boulders (jumpable cover, Instanced)
+  const boulderGeo = trackGeo(createFacetedRockGeometry(1.18, 0, 19, 0.78));
   const boulderSpots: Array<[number, number]> = [
     [10, -10], [-10, 10], [26, -12], [-28, 8], [6, 26], [-8, -24],
   ];
-  for (const [bx, bz] of boulderSpots) {
-    const rock = new THREE.Mesh(boulderGeo, iceMat);
-    rock.position.set(bx, 0.72, bz);
-    rock.castShadow = true;
-    group.add(rock);
+  const snowBoulders: InstancedPlacement[] = [];
+  for (let i = 0; i < boulderSpots.length; i += 1) {
+    const [bx, bz] = boulderSpots[i];
+    snowBoulders.push({ x: bx, y: 0.7, z: bz, rotY: i * 1.1 });
     staticColliders.push(physics.addStaticCuboid({ x: 0.9, y: 0.72, z: 0.9 }, { x: bx, y: 0.72, z: bz }));
   }
+  group.add(
+    buildInstancedMesh(boulderGeo, iceMat, snowBoulders, {
+      castShadow: true,
+      receiveShadow: true,
+      name: 'snow-boulders',
+    }),
+  );
+
+  // Sculpted organic snowdrift mounds softening ground transitions (castShadow = false)
+  const driftGeo = trackGeo(createFacetedRockGeometry(2.6, 1, 53, 0.24));
+  const driftSpots: InstancedPlacement[] = [
+    { x: -16, y: 0.14, z: -29, rotY: 0.4, scaleX: 1.4, scaleY: 1, scaleZ: 0.9 },
+    { x: 14, y: 0.14, z: -29, rotY: -0.6, scaleX: 1.3, scaleY: 1, scaleZ: 1.0 },
+    { x: -31, y: 0.14, z: -18, rotY: 1.2, scaleX: 1.5, scaleY: 1, scaleZ: 0.85 },
+    { x: 31, y: 0.14, z: 10, rotY: 2.1, scaleX: 1.35, scaleY: 1, scaleZ: 0.9 },
+    { x: -30, y: 0.14, z: 18, rotY: 0.8, scaleX: 1.25, scaleY: 1, scaleZ: 1.0 },
+    { x: 4, y: 0.14, z: 32, rotY: 0.3, scaleX: 1.6, scaleY: 1, scaleZ: 0.85 },
+    { x: -18, y: 0.14, z: 36, rotY: -0.5, scaleX: 1.4, scaleY: 1, scaleZ: 0.95 },
+    { x: 26, y: 0.14, z: -30, rotY: 1.5, scaleX: 1.3, scaleY: 1, scaleZ: 0.9 },
+  ];
+  group.add(buildInstancedMesh(driftGeo, capMat, driftSpots, { receiveShadow: true }));
 
   // Falling snow particle system centered around the player
   const flakeCount = 460;
