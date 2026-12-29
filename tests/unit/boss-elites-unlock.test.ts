@@ -154,19 +154,33 @@ describe('Elites, Watchman shield, Iron Golem boss, and weapon unlock (Sprint 6)
     expect(golem.getState()).toBe('dead');
   });
 
-  it('unlocks Melee after Stage 5 Iron Golem strictly once', () => {
+  it('unlocks Steel Blade and Warbow together after Stage 5 Iron Golem strictly once', () => {
     const prog = new WeaponProgression();
     expect(prog.getActiveWeaponId()).toBe('fists');
     expect(prog.isUnlocked('melee')).toBe(false);
+    expect(prog.isUnlocked('bow')).toBe(false);
 
     const first = prog.unlockAfterBossStage(5, data.weapons.weapons);
-    expect(first).toEqual({ unlocked: true, weaponId: 'melee', weaponName: 'Melee' });
+    expect(first).toEqual({
+      unlocked: true,
+      weaponId: 'melee',
+      weaponName: 'Steel Blade',
+      unlockedWeaponIds: ['melee', 'bow'],
+      unlockedWeaponNames: ['Steel Blade', 'Warbow'],
+    });
     expect(prog.getActiveWeaponId()).toBe('melee');
     expect(prog.isUnlocked('melee')).toBe(true);
+    expect(prog.isUnlocked('bow')).toBe(true);
 
     // Calling again for Stage 5 must not unlock or re-trigger
     const second = prog.unlockAfterBossStage(5, data.weapons.weapons);
-    expect(second).toEqual({ unlocked: false, weaponId: null, weaponName: null });
+    expect(second).toEqual({
+      unlocked: false,
+      weaponId: null,
+      weaponName: null,
+      unlockedWeaponIds: [],
+      unlockedWeaponNames: [],
+    });
 
     prog.reset();
     expect(prog.getActiveWeaponId()).toBe('fists');

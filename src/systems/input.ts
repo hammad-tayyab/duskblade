@@ -36,6 +36,7 @@ const WEAPON_SLOT_CODES = new Map<string, number>([
   ['Digit5', 4],
   ['Digit6', 5],
   ['Digit7', 6],
+  ['Digit8', 7],
 ]);
 
 function clampMouseDelta(value: number): number {

@@ -785,7 +785,7 @@ export class PlayerVisual {
     this.rightArmPivot = this.createArm(0.41, 1.24, this.torsoMaterial, skinMat);
     this.visualRoot.add(this.leftArmPivot, this.rightArmPivot);
 
-    // Low-poly weapon props for all 6 non-fists weapons mounted on right hand
+    // Low-poly 3D weapon props for all 7 non-fists melee + bow weapons mounted on right hand
     const hiltMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.85, flatShading: true }),
     );
@@ -800,19 +800,44 @@ export class PlayerVisual {
         flatShading: true,
       }),
     );
-    const gunMat = this.trackMaterial(
+    const darkIronMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x3a404a,
-        metalness: 0.72,
-        roughness: 0.36,
+        color: 0x383e48,
+        metalness: 0.78,
+        roughness: 0.34,
         flatShading: true,
       }),
     );
-    const oliveMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x566843, roughness: 0.68, flatShading: true }),
+    const goldMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xebc052,
+        metalness: 0.82,
+        roughness: 0.26,
+        flatShading: true,
+      }),
     );
-    const warheadMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xd65e33, roughness: 0.55, flatShading: true }),
+    const crimsonMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xb83834, roughness: 0.72, flatShading: true }),
+    );
+    const runeMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x7fd8ff,
+        emissive: 0x3ca8e0,
+        emissiveIntensity: 0.9,
+        roughness: 0.22,
+        metalness: 0.35,
+        flatShading: true,
+      }),
+    );
+    const sunEmberMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffb347,
+        emissive: 0xe66a28,
+        emissiveIntensity: 1.0,
+        roughness: 0.24,
+        metalness: 0.35,
+        flatShading: true,
+      }),
     );
 
     const mountProp = (id: string, group: THREE.Group): void => {
@@ -822,66 +847,124 @@ export class PlayerVisual {
       this.weaponProps.set(id, group);
     };
 
-    // Melee blade
+    // 2. Steel Blade (refined sword with fuller, crossguard & brass pommel)
     const meleeG = new THREE.Group();
-    const hilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.22, 0.08)), hiltMat);
+    const hilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.24, 0.08)), hiltMat);
     hilt.rotation.x = Math.PI / 2;
-    const guard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.24, 0.06, 0.08)), hiltMat);
-    guard.position.set(0, 0, 0.12);
-    const blade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.12, 0.82)), steelMat);
-    blade.position.set(0, 0, 0.54);
+    const pommel = new THREE.Mesh(this.trackGeometry(new THREE.OctahedronGeometry(0.075, 0)), goldMat);
+    pommel.position.set(0, 0, -0.14);
+    const guard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.32, 0.08, 0.09)), goldMat);
+    guard.position.set(0, 0, 0.13);
+    const blade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.14, 0.96)), steelMat);
+    blade.position.set(0, 0, 0.62);
     blade.castShadow = true;
-    meleeG.add(hilt, guard, blade);
+    const tip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.08, 0.22, 4)), steelMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(0, 0, 1.2);
+    meleeG.add(hilt, pommel, guard, blade, tip);
     mountProp('melee', meleeG);
 
-    // Bow
+    // 3. Warbow (curved recurve bow with wrapped grip & nocked arrow)
     const bowG = new THREE.Group();
-    const bowLimb = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.96, 0.08)), woodMat);
-    bowLimb.position.set(0, 0.08, 0.24);
-    const bowString = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.02, 0.92, 0.02)), steelMat);
-    bowString.position.set(0, 0.08, 0.08);
-    bowG.add(bowLimb, bowString);
+    const bGrip = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.26, 0.1)), hiltMat);
+    bGrip.position.set(0, 0.06, 0.22);
+    const bUpper = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.56, 0.08)), woodMat);
+    bUpper.position.set(0, 0.42, 0.18);
+    bUpper.rotation.x = 0.2;
+    const bLower = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.56, 0.08)), woodMat);
+    bLower.position.set(0, -0.3, 0.18);
+    bLower.rotation.x = -0.2;
+    const bowString = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.02, 1.18, 0.02)), steelMat);
+    bowString.position.set(0, 0.06, 0.06);
+    const arrowShaft = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.035, 0.035, 0.78)), woodMat);
+    arrowShaft.position.set(0, 0.06, 0.42);
+    const arrowHead = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.055, 0.14, 4)), steelMat);
+    arrowHead.rotation.x = Math.PI / 2;
+    arrowHead.position.set(0, 0.06, 0.85);
+    bowG.add(bGrip, bUpper, bLower, bowString, arrowShaft, arrowHead);
     mountProp('bow', bowG);
 
-    // Pistol
-    const pistolG = new THREE.Group();
-    const pSlide = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.11, 0.34)), gunMat);
-    pSlide.position.set(0, 0.04, 0.2);
-    const pGrip = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.18, 0.1)), hiltMat);
-    pGrip.position.set(0, -0.06, 0.08);
-    pistolG.add(pSlide, pGrip);
-    mountProp('pistol', pistolG);
+    // 4. Twin War Axe (double-bearded steel axe heads + brass collar)
+    const axeG = new THREE.Group();
+    const axeHaft = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.09, 1.48)), woodMat);
+    axeHaft.position.set(0, 0, 0.62);
+    axeHaft.castShadow = true;
+    const axeCollar = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.16, 0.16, 0.24)), goldMat);
+    axeCollar.position.set(0, 0, 1.1);
+    const axeHeadL = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.36, 0.42)), steelMat);
+    axeHeadL.position.set(0, 0.24, 1.1);
+    axeHeadL.castShadow = true;
+    const axeHeadR = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.36, 0.42)), steelMat);
+    axeHeadR.position.set(0, -0.24, 1.1);
+    axeHeadR.castShadow = true;
+    axeG.add(axeHaft, axeCollar, axeHeadL, axeHeadR);
+    mountProp('battle_axe', axeG);
 
-    // Shotgun
-    const shotG = new THREE.Group();
-    const sStock = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.12, 0.38)), woodMat);
-    sStock.position.set(0, 0, 0.04);
-    const sBarrel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.12, 0.1, 0.62)), gunMat);
-    sBarrel.position.set(0, 0.05, 0.44);
-    shotG.add(sStock, sBarrel);
-    mountProp('shotgun', shotG);
+    // 5. Vanguard Halberd (long polearm, spear tip, crescent blade & crimson tassel)
+    const halbG = new THREE.Group();
+    const hShaft = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.045, 0.05, 1.95, 6)), darkIronMat);
+    hShaft.rotation.x = Math.PI / 2;
+    hShaft.position.set(0, 0, 0.82);
+    const hTassel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.14, 0.16, 0.18)), crimsonMat);
+    hTassel.position.set(0, -0.06, 1.38);
+    const hBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, 0.46, 0.46)), steelMat);
+    hBlade.position.set(0, 0.22, 1.48);
+    hBlade.castShadow = true;
+    const hSpear = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.085, 0.46, 4)), goldMat);
+    hSpear.rotation.x = Math.PI / 2;
+    hSpear.position.set(0, 0, 1.98);
+    halbG.add(hShaft, hTassel, hBlade, hSpear);
+    mountProp('halberd', halbG);
 
-    // AR
-    const arG = new THREE.Group();
-    const arBody = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.14, 0.62)), gunMat);
-    arBody.position.set(0, 0.04, 0.28);
-    const arBarrel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.05, 0.05, 0.38)), steelMat);
-    arBarrel.position.set(0, 0.06, 0.72);
-    const arMag = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.06, 0.22, 0.1)), gunMat);
-    arMag.position.set(0, -0.1, 0.3);
-    arG.add(arBody, arBarrel, arMag);
-    mountProp('ar', arG);
+    // 6. Runed Greatsword (broad claymore, winged gold guard & glowing cyan rune spine)
+    const gsG = new THREE.Group();
+    const gsHilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.09, 0.42)), hiltMat);
+    gsHilt.position.set(0, 0, 0.05);
+    const gsGuard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.56, 0.12, 0.14)), goldMat);
+    gsGuard.position.set(0, 0, 0.28);
+    const gsBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.18, 0.11, 1.55)), steelMat);
+    gsBlade.position.set(0, 0, 1.1);
+    gsBlade.castShadow = true;
+    const gsRune = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.13, 1.25)), runeMat);
+    gsRune.position.set(0, 0, 1.08);
+    const gsTip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.13, 0.34, 4)), steelMat);
+    gsTip.rotation.x = Math.PI / 2;
+    gsTip.position.set(0, 0, 2.02);
+    gsG.add(gsHilt, gsGuard, gsBlade, gsRune, gsTip);
+    mountProp('greatsword', gsG);
 
-    // RPG
-    const rpgG = new THREE.Group();
-    const rpgTube = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.1, 0.1, 1.05, 7)), oliveMat);
-    rpgTube.rotation.x = Math.PI / 2;
-    rpgTube.position.set(0, 0.16, 0.3);
-    const rpgTip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.14, 0.32, 6)), warheadMat);
-    rpgTip.rotation.x = Math.PI / 2;
-    rpgTip.position.set(0, 0.16, 0.92);
-    rpgG.add(rpgTube, rpgTip);
-    mountProp('rpg', rpgG);
+    // 7. Glacier Glaive (sweeping curved ice-cyan crystal blade on silver pole)
+    const fgG = new THREE.Group();
+    const fgShaft = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.05, 0.055, 1.85, 6)), steelMat);
+    fgShaft.rotation.x = Math.PI / 2;
+    fgShaft.position.set(0, 0, 0.78);
+    const fgCollar = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.22, 0.18, 0.22)), goldMat);
+    fgCollar.position.set(0, 0, 1.48);
+    const fgBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.09, 0.34, 1.05)), runeMat);
+    fgBlade.position.set(0, 0.12, 1.98);
+    fgBlade.castShadow = true;
+    const fgPoint = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.15, 0.42, 4)), runeMat);
+    fgPoint.rotation.x = Math.PI / 2;
+    fgPoint.position.set(0, 0.12, 2.66);
+    fgG.add(fgShaft, fgCollar, fgBlade, fgPoint);
+    mountProp('frost_glaive', fgG);
+
+    // 8. Sundown Sunblade (colossal obsidian & gold solar claymore with ember core)
+    const sbG = new THREE.Group();
+    const sbHilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.1, 0.46)), hiltMat);
+    sbHilt.position.set(0, 0, 0.05);
+    const sbGuard = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.72, 0.16, 0.18)), goldMat);
+    sbGuard.position.set(0, 0, 0.3);
+    const sbBlade = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.28, 0.12, 1.92)), darkIronMat);
+    sbBlade.position.set(0, 0, 1.32);
+    sbBlade.castShadow = true;
+    const sbCore = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.12, 0.15, 1.72)), sunEmberMat);
+    sbCore.position.set(0, 0, 1.3);
+    const sbTip = new THREE.Mesh(this.trackGeometry(new THREE.ConeGeometry(0.2, 0.48, 4)), goldMat);
+    sbTip.rotation.x = Math.PI / 2;
+    sbTip.position.set(0, 0, 2.48);
+    sbG.add(sbHilt, sbGuard, sbBlade, sbCore, sbTip);
+    mountProp('sunblade', sbG);
 
     // Head + Expressive low-poly face on +Z + detailed cap with badge
     const headGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.44, 0.44));
@@ -1012,8 +1095,8 @@ export class PlayerVisual {
         this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * swingBlend;
       }
 
-      // Crisp alternating fists/melee swing or ranged aim-and-recoil animation
-      const isRanged = this.activeWeaponId !== 'fists' && this.activeWeaponId !== 'melee';
+      // Crisp alternating fists/melee swing or bow aim-and-recoil animation
+      const isRanged = this.activeWeaponId === 'bow';
       if (isRanged) {
         const recoil = attackProgress > 0 ? Math.sin(attackProgress * Math.PI) * 0.28 : 0;
         this.rightArmPivot.rotation.x = -Math.PI / 2 - recoil;
@@ -1022,7 +1105,7 @@ export class PlayerVisual {
       } else if (attackProgress > 0) {
         const punchArc = Math.sin(attackProgress * Math.PI);
         const punchAngle = -1.65 * punchArc;
-        if (punchHand === 'right' || this.activeWeaponId === 'melee') {
+        if (punchHand === 'right' || this.activeWeaponId !== 'fists') {
           this.rightArmPivot.rotation.x = punchAngle;
           this.rightArmPivot.position.z = punchArc * 0.34;
           this.leftArmPivot.position.z = 0;

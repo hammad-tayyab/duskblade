@@ -38,7 +38,16 @@ export interface HudState {
 export type BannerTone = 'stage' | 'item' | 'boss' | 'weapon' | 'debug';
 
 const BANNER_DURATION_SECONDS = 2.6;
-const WEAPON_SLOT_ORDER = ['fists', 'melee', 'bow', 'pistol', 'shotgun', 'ar', 'rpg'] as const;
+const WEAPON_SLOT_ORDER = [
+  'fists',
+  'melee',
+  'bow',
+  'battle_axe',
+  'halberd',
+  'greatsword',
+  'frost_glaive',
+  'sunblade',
+] as const;
 
 function formatClock(totalSeconds: number): string {
   const clamped = Math.max(0, Math.ceil(totalSeconds));

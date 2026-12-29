@@ -155,8 +155,8 @@ describe('Countryside (Sprint 9), Snow, Warlord 3 phases, and Victory (Sprint 10
 
       if (data.stages.bossStages.includes(stage)) {
         const res = prog.unlockAfterBossStage(stage, data.weapons.weapons);
-        if (res.unlocked && res.weaponId) {
-          unlockedWeapons.push(res.weaponId);
+        if (res.unlocked) {
+          unlockedWeapons.push(...res.unlockedWeaponIds);
         }
         // Duplicate boss call must never unlock twice
         expect(prog.unlockAfterBossStage(stage, data.weapons.weapons).unlocked).toBe(false);
@@ -168,7 +168,15 @@ describe('Countryside (Sprint 9), Snow, Warlord 3 phases, and Victory (Sprint 10
     }
 
     expect(Array.from(visitedMaps)).toEqual(['urban', 'countryside', 'snow']);
-    expect(unlockedWeapons).toEqual(['melee', 'bow', 'pistol', 'shotgun', 'ar', 'rpg']);
+    expect(unlockedWeapons).toEqual([
+      'melee',
+      'bow',
+      'battle_axe',
+      'halberd',
+      'greatsword',
+      'frost_glaive',
+      'sunblade',
+    ]);
     expect(xp.getSnapshot().stage).toBe(35);
     expect(xp.getSnapshot().playerLevel).toBe(35);
   });

@@ -158,13 +158,17 @@ describe('Urban complete enemies & Butcher boss (Sprint 8)', () => {
     const prog = new WeaponProgression();
     expect(prog.unlockAfterBossStage(10, data.weapons.weapons)).toEqual({
       unlocked: true,
-      weaponId: 'bow',
-      weaponName: 'Bow',
+      weaponId: 'battle_axe',
+      weaponName: 'Twin War Axe',
+      unlockedWeaponIds: ['battle_axe'],
+      unlockedWeaponNames: ['Twin War Axe'],
     });
     expect(prog.unlockAfterBossStage(10, data.weapons.weapons)).toEqual({
       unlocked: false,
       weaponId: null,
       weaponName: null,
+      unlockedWeaponIds: [],
+      unlockedWeaponNames: [],
     });
   });
 });

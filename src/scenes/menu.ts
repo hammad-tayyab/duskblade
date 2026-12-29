@@ -31,7 +31,7 @@ const CONTROL_KEYCAPS: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'LMB', label: 'Attack' },
   { key: 'M', label: 'Medkit' },
   { key: 'E', label: 'Chest' },
-  { key: '1–7', label: 'Weapons' },
+  { key: '1–8', label: 'Weapons' },
   { key: 'P', label: 'Pause' },
 ];
 
@@ -70,7 +70,7 @@ export class MainMenuOverlay {
 
     const eyebrow = document.createElement('p');
     eyebrow.className = 'menu-eyebrow';
-    eyebrow.textContent = '35 STAGES · 3 BIOMES · 7 WEAPONS';
+    eyebrow.textContent = '35 STAGES · 3 BIOMES · 8 WEAPONS';
 
     const titleWrap = document.createElement('div');
     titleWrap.className = 'menu-title-wrap';

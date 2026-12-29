@@ -1,9 +1,31 @@
-import type { WeaponEntry } from '../data';
+import type { PlayerRules, WeaponEntry } from '../data';
+
+export interface CharacterMilestoneBonuses {
+  tier: number;
+  maxHpBonus: number;
+  damageMultiplier: number;
+}
+
+export function computeCharacterMilestoneBonuses(
+  stage: number,
+  rules: PlayerRules,
+): CharacterMilestoneBonuses {
+  const interval = Math.max(1, Math.floor(rules.milestoneIntervalStages ?? 5));
+  const safeStage = Math.max(1, Math.floor(stage));
+  const tier = Math.floor((safeStage - 1) / interval);
+  return {
+    tier,
+    maxHpBonus: tier * (rules.milestoneMaxHpBonus ?? 25),
+    damageMultiplier: 1 + tier * (rules.milestoneDamageBonusPct ?? 0.15),
+  };
+}
 
 export interface WeaponUnlockResult {
   unlocked: boolean;
   weaponId: string | null;
   weaponName: string | null;
+  unlockedWeaponIds: string[];
+  unlockedWeaponNames: string[];
 }
 
 export class WeaponProgression {
@@ -17,26 +39,73 @@ export class WeaponProgression {
   ): WeaponUnlockResult {
     const safeBossStage = Math.floor(bossStage);
     if (this.triggeredBossStages.has(safeBossStage)) {
-      return { unlocked: false, weaponId: null, weaponName: null };
+      return {
+        unlocked: false,
+        weaponId: null,
+        weaponName: null,
+        unlockedWeaponIds: [],
+        unlockedWeaponNames: [],
+      };
     }
 
-    const nextWeapon = weapons.find((w) => w.stageStart === safeBossStage + 1);
-    if (!nextWeapon) {
-      return { unlocked: false, weaponId: null, weaponName: null };
+    const matching = weapons.filter((w) => w.stageStart === safeBossStage + 1);
+    if (matching.length === 0) {
+      return {
+        unlocked: false,
+        weaponId: null,
+        weaponName: null,
+        unlockedWeaponIds: [],
+        unlockedWeaponNames: [],
+      };
     }
 
     this.triggeredBossStages.add(safeBossStage);
-    if (this.unlockedIds.has(nextWeapon.id)) {
-      return { unlocked: false, weaponId: null, weaponName: null };
+    const unlockedWeaponIds: string[] = [];
+    const unlockedWeaponNames: string[] = [];
+    let primaryMelee: WeaponEntry | null = null;
+    let firstUnlocked: WeaponEntry | null = null;
+
+    for (const w of matching) {
+      if (this.unlockedIds.has(w.id)) {
+        continue;
+      }
+      this.unlockedIds.add(w.id);
+      unlockedWeaponIds.push(w.id);
+      unlockedWeaponNames.push(w.name);
+      if (!firstUnlocked) {
+        firstUnlocked = w;
+      }
+      if (w.fireMode !== 'projectile' && !primaryMelee) {
+        primaryMelee = w;
+      }
     }
 
-    this.unlockedIds.add(nextWeapon.id);
-    this.activeWeaponId = nextWeapon.id;
+    const equipTarget = primaryMelee ?? firstUnlocked;
+    if (!equipTarget) {
+      return {
+        unlocked: false,
+        weaponId: null,
+        weaponName: null,
+        unlockedWeaponIds: [],
+        unlockedWeaponNames: [],
+      };
+    }
+
+    this.activeWeaponId = equipTarget.id;
     return {
       unlocked: true,
-      weaponId: nextWeapon.id,
-      weaponName: nextWeapon.name,
+      weaponId: equipTarget.id,
+      weaponName: equipTarget.name,
+      unlockedWeaponIds,
+      unlockedWeaponNames,
     };
+  }
+
+  public getBestUnlockedMeleeId(weapons: readonly WeaponEntry[]): string {
+    const bestMelee = [...weapons]
+      .filter((w) => this.unlockedIds.has(w.id) && w.fireMode !== 'projectile')
+      .sort((a, b) => b.stageStart - a.stageStart || (b.damage ?? 0) - (a.damage ?? 0))[0];
+    return bestMelee?.id ?? 'fists';
   }
 
   public grantNextAvailableWeapon(
@@ -49,12 +118,24 @@ export class WeaponProgression {
       if (entry) {
         this.unlockedIds.add(entry.id);
         this.activeWeaponId = entry.id;
-        return { unlocked: true, weaponId: entry.id, weaponName: entry.name };
+        return {
+          unlocked: true,
+          weaponId: entry.id,
+          weaponName: entry.name,
+          unlockedWeaponIds: [entry.id],
+          unlockedWeaponNames: [entry.name],
+        };
       }
     }
 
     if (playableWeaponIds.length === 0) {
-      return { unlocked: false, weaponId: null, weaponName: null };
+      return {
+        unlocked: false,
+        weaponId: null,
+        weaponName: null,
+        unlockedWeaponIds: [],
+        unlockedWeaponNames: [],
+      };
     }
     const currentIndex = playableWeaponIds.indexOf(this.activeWeaponId);
     const nextId = playableWeaponIds[(currentIndex + 1) % playableWeaponIds.length];
@@ -64,6 +145,8 @@ export class WeaponProgression {
       unlocked: false,
       weaponId: nextId,
       weaponName: entry?.name ?? nextId,
+      unlockedWeaponIds: [],
+      unlockedWeaponNames: [],
     };
   }
 
@@ -116,13 +199,8 @@ export class WeaponProgression {
         }
       }
     }
-    // Equip highest-tier weapon unlocked at the chosen starting stage
-    const best = [...weapons]
-      .filter((w) => w.stageStart <= safeStage)
-      .sort((a, b) => b.stageStart - a.stageStart)[0];
-    if (best) {
-      this.activeWeaponId = best.id;
-    }
+    // Equip highest-tier unlocked melee weapon at the chosen starting stage
+    this.activeWeaponId = this.getBestUnlockedMeleeId(weapons);
     return newlyUnlocked;
   }
 }

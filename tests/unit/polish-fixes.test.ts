@@ -6,6 +6,7 @@ import { ProjectileManager } from '../../src/entities/projectile';
 import { PunchArcEffect } from '../../src/render/combat-fx';
 import { ItemInventory } from '../../src/systems/chests';
 import { initPhysics, PhysicsWorld } from '../../src/systems/physics';
+import { computeCharacterMilestoneBonuses } from '../../src/systems/progression';
 import { computeStageEnemyCounts, WaveManager } from '../../src/systems/waves';
 
 const BOUNDS = { halfWidth: 40, halfDepth: 40 };
@@ -288,5 +289,30 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
 
     player.dispose();
     physics.dispose();
+  });
+
+  it('grants +25 Max HP and +15% character damage every 5 stages', () => {
+    const data = loadGameData();
+    expect(computeCharacterMilestoneBonuses(1, data.stages.player)).toEqual({
+      tier: 0,
+      maxHpBonus: 0,
+      damageMultiplier: 1,
+    });
+    expect(computeCharacterMilestoneBonuses(5, data.stages.player).tier).toBe(0);
+
+    const s6 = computeCharacterMilestoneBonuses(6, data.stages.player);
+    expect(s6.tier).toBe(1);
+    expect(s6.maxHpBonus).toBe(25);
+    expect(s6.damageMultiplier).toBeCloseTo(1.15, 5);
+
+    const s16 = computeCharacterMilestoneBonuses(16, data.stages.player);
+    expect(s16.tier).toBe(3);
+    expect(s16.maxHpBonus).toBe(75);
+    expect(s16.damageMultiplier).toBeCloseTo(1.45, 5);
+
+    const s31 = computeCharacterMilestoneBonuses(31, data.stages.player);
+    expect(s31.tier).toBe(6);
+    expect(s31.maxHpBonus).toBe(150);
+    expect(s31.damageMultiplier).toBeCloseTo(1.9, 5);
   });
 });

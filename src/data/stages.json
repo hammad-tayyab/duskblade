@@ -17,7 +17,10 @@
     "coyoteTimeSeconds": 0.12,
     "jumpBufferSeconds": 0.12,
     "colliderRadius": 0.45,
-    "colliderHalfHeight": 0.45
+    "colliderHalfHeight": 0.45,
+    "milestoneIntervalStages": 5,
+    "milestoneMaxHpBonus": 25,
+    "milestoneDamageBonusPct": 0.15
   },
   "camera": {
     "distance": 6,

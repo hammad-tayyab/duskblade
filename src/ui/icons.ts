@@ -1,8 +1,13 @@
 export type GameIconId =
-  // Weapons (7)
+  // Weapons (8 + legacy)
   | 'weapon_fists'
   | 'weapon_melee'
   | 'weapon_bow'
+  | 'weapon_battle_axe'
+  | 'weapon_halberd'
+  | 'weapon_greatsword'
+  | 'weapon_frost_glaive'
+  | 'weapon_sunblade'
   | 'weapon_pistol'
   | 'weapon_shotgun'
   | 'weapon_ar'
@@ -50,6 +55,16 @@ const ICON_MARKUP: Record<GameIconId, string> = {
     '<path d="M19.5 4.5 14 5.5 6.8 12.7l4.5 4.5L18.5 10l1-5.5Z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.5 11.5 12.5 18.5M8.2 15.8l-3.7 3.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   weapon_bow:
     '<path d="M14.5 3.5c3.5 3.5 3.5 13.5 0 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14.5 3.5 7 12l7.5 8.5" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.65" stroke-linejoin="round"/><path d="M3.5 12h16M16.5 9l3.5 3-3.5 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  weapon_battle_axe:
+    '<path d="M12 3.5v17" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12 6.5c-3.5-2-6.5-.5-7.5 2.5 1 3 4 4.5 7.5 2.5m0-5c3.5-2 6.5-.5 7.5 2.5-1 3-4 4.5-7.5 2.5" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>',
+  weapon_halberd:
+    '<path d="M5.5 19.5 17 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18.5 5.5 16.5 10l-3.5-3.5 5.5-1Z" fill="currentColor"/><path d="M14.5 9.5c2 2 2 5-.5 6.5l-2.5-3.5 3-3Z" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  weapon_greatsword:
+    '<path d="M20.2 3.8 14.2 5 6 13.2l4.8 4.8L19 9.8l1.2-6Z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5 11.2 12.8 19M8.5 15.5l-4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M11 13 17 7" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.85" stroke-linecap="round"/>',
+  weapon_frost_glaive:
+    '<path d="M4.5 19.5 14 10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12.5 11.5c1-4.5 4.5-7 8-8-.5 3.5-2 7-6 9l-2-1Z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><circle cx="12.5" cy="11.5" r="1.4" fill="currentColor"/>',
+  weapon_sunblade:
+    '<path d="M20.5 3.5 13 4.8 5.2 12.6l6.2 6.2L19.2 11l1.3-7.5Z" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/><path d="M4 11.5 12.5 20M8 16l-4 4M11.5 12.5 18 6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>',
   weapon_pistol:
     '<path d="M3.5 7.5h15.5a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-7.8l-1.3 6.5a1 1 0 0 1-1 .8H6a1 1 0 0 1-1-.9l.5-6.4H3.5V7.5Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M11.5 12.2h3.2a1 1 0 0 1 0 2h-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   weapon_shotgun:
@@ -143,6 +158,16 @@ export function getWeaponIconId(weaponId: string): GameIconId {
       return 'weapon_melee';
     case 'bow':
       return 'weapon_bow';
+    case 'battle_axe':
+      return 'weapon_battle_axe';
+    case 'halberd':
+      return 'weapon_halberd';
+    case 'greatsword':
+      return 'weapon_greatsword';
+    case 'frost_glaive':
+      return 'weapon_frost_glaive';
+    case 'sunblade':
+      return 'weapon_sunblade';
     case 'pistol':
       return 'weapon_pistol';
     case 'shotgun':

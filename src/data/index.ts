@@ -182,6 +182,9 @@ export interface PlayerRules {
   jumpBufferSeconds: number;
   colliderRadius: number;
   colliderHalfHeight: number;
+  milestoneIntervalStages?: number;
+  milestoneMaxHpBonus?: number;
+  milestoneDamageBonusPct?: number;
 }
 
 export interface CameraRules {
@@ -310,10 +313,10 @@ export class DataValidationError extends Error {
 const EPSILON = 1e-9;
 
 function validateWeapons(weapons: WeaponData): void {
-  if (weapons.weapons.length !== 7) {
+  if (weapons.weapons.length < 7) {
     throw new DataValidationError(
       'INVALID_WEAPON_COUNT',
-      `Expected 7 weapons in weapons.json, found ${weapons.weapons.length}.`,
+      `Expected at least 7 weapons in weapons.json, found ${weapons.weapons.length}.`,
     );
   }
   const hasFallback = weapons.weapons.some((w) => w.id === weapons.emptyAmmoFallback);

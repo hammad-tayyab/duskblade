@@ -66,7 +66,10 @@ import { scaleEnemyStats } from '../systems/difficulty';
 import { DesktopInput } from '../systems/input';
 import { createSeededRng, rollEnemyDrops, type Rng } from '../systems/loot';
 import { initPhysics, PhysicsWorld, type Vec3 } from '../systems/physics';
-import { WeaponProgression } from '../systems/progression';
+import {
+  computeCharacterMilestoneBonuses,
+  WeaponProgression,
+} from '../systems/progression';
 import {
   DEFAULT_SETTINGS,
   loadSaveData,
@@ -107,7 +110,16 @@ type ActiveBoss =
   | { kind: 'dynamic'; controller: DynamicBossController; visual: DynamicBossVisual; name: string };
 
 const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
-const PLAYABLE_WEAPON_IDS = ['fists', 'melee', 'bow', 'pistol', 'shotgun', 'ar', 'rpg'] as const;
+const PLAYABLE_WEAPON_IDS = [
+  'fists',
+  'melee',
+  'bow',
+  'battle_axe',
+  'halberd',
+  'greatsword',
+  'frost_glaive',
+  'sunblade',
+] as const;
 
 export class GameScene {
   private readonly container: HTMLElement;
@@ -185,6 +197,7 @@ export class GameScene {
   private stagesCleared = 0;
   private bossSpawnedThisStage = false;
   private bossDefeatedThisStage = false;
+  private appliedMilestoneTier = 0;
   private victoryShown = false;
   private godMode = false;
   private lastKillPosition: Vec3 = { x: 0, y: 0, z: -4 };
@@ -786,7 +799,7 @@ export class GameScene {
     const lockHint = document.createElement('div');
     lockHint.className = 'lock-hint';
     lockHint.textContent =
-      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · M medkit · E chest · 1-7 weapons';
+      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · M medkit · E chest · 1-8 weapons';
 
     return { crosshair, lockHint };
   }
@@ -923,6 +936,25 @@ export class GameScene {
       this.selectedMapChoice === 'campaign' ? undefined : this.selectedMapChoice;
     this.waveManager?.startStage(stage, mapOverride);
     this.lastKillPosition = { x: 0, y: 0, z: -4 };
+
+    // Apply character milestone power spike every 5 levels (+25 Max HP, +15% character damage)
+    const milestone = computeCharacterMilestoneBonuses(stage, this.gameData.stages.player);
+    if (milestone.tier > this.appliedMilestoneTier && this.playerController) {
+      const gainedTiers = milestone.tier - this.appliedMilestoneTier;
+      const hpGain = gainedTiers * (this.gameData.stages.player.milestoneMaxHpBonus ?? 25);
+      this.appliedMilestoneTier = milestone.tier;
+      this.playerController.increaseMaxHp(hpGain);
+      const pPos = this.playerController.getPosition();
+      this.damageNumbers?.spawn(
+        { x: pPos.x, y: pPos.y + 2.4, z: pPos.z },
+        `+${hpGain} MAX HP`,
+        'heal',
+      );
+      this.hud?.showBanner(
+        `Level ${stage} Power Spike: +${hpGain} Max HP · +${Math.round(gainedTiers * (this.gameData.stages.player.milestoneDamageBonusPct ?? 0.15) * 100)}% Damage!`,
+        'weapon',
+      );
+    }
   }
 
   private spawnEnemy(
@@ -1416,6 +1448,7 @@ export class GameScene {
     );
     this.weaponProgression.reset();
     this.weaponLoadout.reset();
+    this.appliedMilestoneTier = 0;
     const startStage = this.selectedStartStage;
     if (startStage > 1) {
       this.weaponProgression.unlockForStartingStage(startStage, this.gameData.weapons.weapons);
@@ -2486,12 +2519,17 @@ export class GameScene {
             curStage,
             this.gameData.weapons.weapons,
           );
-          if (unlocked.unlocked && unlocked.weaponId) {
-            const entry = this.weaponEntries.get(unlocked.weaponId);
-            if (entry) {
-              this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+          if (unlocked.unlocked && unlocked.unlockedWeaponIds.length > 0) {
+            for (const uid of unlocked.unlockedWeaponIds) {
+              const entry = this.weaponEntries.get(uid);
+              if (entry && entry.ammoDrop !== null) {
+                this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+              }
             }
-            this.hud?.showBanner(`Weapon Unlocked: ${unlocked.weaponName}!`, 'weapon');
+            this.hud?.showBanner(
+              `Unlocked: ${unlocked.unlockedWeaponNames.join(' & ')}!`,
+              'weapon',
+            );
           }
         }
         if (curStage >= this.gameData.stages.totalStages) {
@@ -2539,9 +2577,15 @@ export class GameScene {
     const isBerserk =
       itemMods.lowHpDamageBonus > 0 &&
       this.playerController.getHp() / Math.max(1, this.playerController.getMaxHp()) < 0.5;
+    const curStageForBonus = this.xpTracker?.getSnapshot().stage ?? 1;
+    const milestoneBonus = computeCharacterMilestoneBonuses(
+      curStageForBonus,
+      this.gameData.stages.player,
+    );
     const effectiveCooldown = (activeWeapon.cooldownSeconds ?? 0.32) / itemMods.attackSpeedMultiplier;
     const effectiveDamage = Math.round(
       (activeWeapon.damage ?? 25) *
+        milestoneBonus.damageMultiplier *
         itemMods.weaponDamageMultiplier *
         (isBerserk ? 1 + itemMods.lowHpDamageBonus : 1),
     );
@@ -2677,12 +2721,17 @@ export class GameScene {
           stage,
           this.gameData.weapons.weapons,
         );
-        if (unlock.unlocked && unlock.weaponId) {
-          const entry = this.weaponEntries.get(unlock.weaponId);
-          if (entry && entry.ammoDrop !== null) {
-            this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+        if (unlock.unlocked && unlock.unlockedWeaponIds.length > 0) {
+          for (const uid of unlock.unlockedWeaponIds) {
+            const entry = this.weaponEntries.get(uid);
+            if (entry && entry.ammoDrop !== null) {
+              this.weaponLoadout.refillWeaponAmmo(entry, itemMods.ammoCapacityMultiplier);
+            }
           }
-          this.hud?.showBanner(`Weapon Unlocked: ${unlock.weaponName}!`, 'weapon');
+          this.hud?.showBanner(
+            `Unlocked: ${unlock.unlockedWeaponNames.join(' & ')}!`,
+            'weapon',
+          );
         }
       }
     };
@@ -2788,16 +2837,19 @@ export class GameScene {
             fists: 'punch',
             melee: 'melee',
             bow: 'bow',
-            pistol: 'pistol',
-            shotgun: 'shotgun',
-            ar: 'ar',
-            rpg: 'rpg',
+            battle_axe: 'melee',
+            halberd: 'melee',
+            greatsword: 'melee',
+            frost_glaive: 'melee',
+            sunblade: 'melee',
           };
-          this.sound.play(soundMap[activeWeapon.id] ?? 'punch');
-          if (activeWeapon.id === 'shotgun') {
-            this.cameraRig?.addShake(0.28);
-          } else if (activeWeapon.id === 'rpg') {
-            this.cameraRig?.addShake(0.35);
+          this.sound.play(soundMap[activeWeapon.id] ?? 'melee');
+          if (
+            activeWeapon.id === 'greatsword' ||
+            activeWeapon.id === 'frost_glaive' ||
+            activeWeapon.id === 'sunblade'
+          ) {
+            this.cameraRig?.addShake(0.18);
           }
 
           if (isRanged && this.projectileManager && this.camera && this.physics) {
@@ -2876,20 +2928,36 @@ export class GameScene {
             }
 
             if (shot.fellBackToMelee) {
-              this.weaponProgression.forceFallbackWeapon(this.gameData.weapons.emptyAmmoFallback);
-              this.hud?.showBanner('Out of Ammo — Switched to Melee', 'weapon');
+              const bestMeleeId = this.weaponProgression.getBestUnlockedMeleeId(
+                this.gameData.weapons.weapons,
+              );
+              this.weaponProgression.forceFallbackWeapon(bestMeleeId);
+              const mEntry = this.weaponEntries.get(bestMeleeId);
+              this.hud?.showBanner(
+                `Out of Arrows — Switched to ${mEntry?.name ?? 'Melee'}`,
+                'weapon',
+              );
             }
           } else {
             const range = activeWeapon.range ?? 3.8;
             const arcDeg = activeWeapon.arcDeg ?? 135;
             const kbStrength = activeWeapon.knockback ?? 6.5;
+            const slashColorMap: Record<string, number> = {
+              fists: 0xffe4a8,
+              melee: 0xd9ebff,
+              battle_axe: 0xf5c16c,
+              halberd: 0xffe07d,
+              greatsword: 0x7fd8ff,
+              frost_glaive: 0xa6efff,
+              sunblade: 0xff8c42,
+            };
             this.punchArc?.trigger(
               pPos,
               attack.dirX,
               attack.dirZ,
               range,
               attack.hand,
-              activeWeapon.id === 'melee' ? 0xd9ebff : 0xffe4a8,
+              slashColorMap[activeWeapon.id] ?? 0xd9ebff,
             );
             for (const v of this.villagers) {
               if (!v.controller.isAlive()) {

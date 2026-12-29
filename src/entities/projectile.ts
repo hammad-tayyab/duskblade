@@ -296,7 +296,8 @@ export class ProjectileManager {
             }
             const distXZ = Math.hypot(p.x - enemy.position.x, p.z - enemy.position.z);
             const inHeight = p.y >= enemy.position.y - 0.3 && p.y <= enemy.position.y + enemy.height + 0.45;
-            if (distXZ <= enemy.radius + 0.35 && inHeight) {
+            const hitPad = p.kind === 'arrow' ? 0.55 : 0.35;
+            if (distXZ <= enemy.radius + hitPad && inHeight) {
               p.hitIds.add(enemy.id);
               p.pierceRemaining -= 1;
               if (p.blastRadius > 0) {
@@ -323,7 +324,8 @@ export class ProjectileManager {
         if (!impacted && !expired && boss && !p.hitIds.has(-boss.id)) {
           const distXZ = Math.hypot(p.x - boss.position.x, p.z - boss.position.z);
           const inHeight = p.y >= boss.position.y - 0.4 && p.y <= boss.position.y + boss.height + 0.5;
-          if (distXZ <= boss.radius + 0.4 && inHeight) {
+          const bossPad = p.kind === 'arrow' ? 0.55 : 0.4;
+          if (distXZ <= boss.radius + bossPad && inHeight) {
             p.hitIds.add(-boss.id);
             if (p.blastRadius > 0) {
               impacted = true;

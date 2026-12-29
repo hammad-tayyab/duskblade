@@ -5,8 +5,8 @@ describe('Balance data JSON (src/data)', () => {
   it('loads and validates all PLAN.md invariants', () => {
     const data = loadGameData();
 
-    // Weapons
-    expect(data.weapons.weapons).toHaveLength(7);
+    // Weapons (7 progressive melee tiers + Warbow unlocked at Stage 6)
+    expect(data.weapons.weapons).toHaveLength(8);
     expect(data.weapons.emptyAmmoFallback).toBe('melee');
     expect(data.weapons.weapons[0]?.id).toBe('fists');
     expect(data.weapons.weapons[0]?.ammoDrop).toBeNull();
@@ -56,6 +56,9 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.weapons.weapons[1]?.id).toBe('melee');
     expect(data.weapons.weapons[1]?.ammoDrop).toBeNull();
     expect(data.weapons.weapons[1]?.healDropMultiplier).toBe(2);
+    expect(data.stages.player.milestoneIntervalStages).toBe(5);
+    expect(data.stages.player.milestoneMaxHpBonus).toBe(25);
+    expect(data.stages.player.milestoneDamageBonusPct).toBeCloseTo(0.15, 5);
 
     // Stages & difficulty
     expect(data.stages.totalStages).toBe(35);
