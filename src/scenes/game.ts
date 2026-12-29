@@ -2821,8 +2821,8 @@ export class GameScene {
           : Math.sin(this.elapsedSeconds * 0.42) * (isCompactLandscape ? 0.24 : 0.48);
         const swayY = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.3) * 0.07;
         if (isCompactLandscape) {
-          this.camera.position.set(0.15 + swayX, 1.64 + swayY, 4.45);
-          this.camera.lookAt(-2.15, 1.22, -1.5);
+          this.camera.position.set(-1.9 + swayX, 1.62 + swayY, 4.15);
+          this.camera.lookAt(-3.45, 1.18, 0.0);
         } else {
           this.camera.position.set(0.65 + swayX, 1.72 + swayY, 4.15);
           this.camera.lookAt(-0.92, 1.24, -1.6);
