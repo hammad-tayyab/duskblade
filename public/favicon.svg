@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Duskblade">
+  <defs>
+    <!-- Rounded emblem clip -->
+    <clipPath id="shield-clip">
+      <rect x="2" y="2" width="60" height="60" rx="14" ry="14" />
+    </clipPath>
+
+    <!-- Clip sun for crisp horizontal dusk slices -->
+    <clipPath id="sun-clip">
+      <circle cx="32" cy="29.5" r="18.2" />
+    </clipPath>
+
+    <!-- Deep twilight-to-obsidian sky -->
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#351f30" />
+      <stop offset="46%" stop-color="#22141a" />
+      <stop offset="100%" stop-color="#0f0b09" />
+    </linearGradient>
+
+    <!-- Outer brushed sunlit-brass metallic border -->
+    <linearGradient id="brass-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fce09b" />
+      <stop offset="38%" stop-color="#dca24a" />
+      <stop offset="72%" stop-color="#9e6424" />
+      <stop offset="100%" stop-color="#6b3e16" />
+    </linearGradient>
+
+    <!-- Atmospheric radial dusk glow -->
+    <radialGradient id="sun-halo" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#ff9445" stop-opacity="0.58" />
+      <stop offset="52%" stop-color="#c9442a" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#351f30" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Vivid setting sun disc -->
+    <linearGradient id="sun-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff5cc" />
+      <stop offset="34%" stop-color="#ffba55" />
+      <stop offset="70%" stop-color="#e55a2e" />
+      <stop offset="100%" stop-color="#9e2422" />
+    </linearGradient>
+
+    <!-- Low-poly mountain ridges -->
+    <linearGradient id="ridge-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2f1e29" />
+      <stop offset="100%" stop-color="#171014" />
+    </linearGradient>
+    <linearGradient id="ridge-front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a1213" />
+      <stop offset="100%" stop-color="#0a0706" />
+    </linearGradient>
+
+    <!-- Blade bevels -->
+    <linearGradient id="blade-light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="45%" stop-color="#f2f6fb" />
+      <stop offset="100%" stop-color="#c6d3e3" />
+    </linearGradient>
+    <linearGradient id="blade-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a2b4c9" />
+      <stop offset="50%" stop-color="#6d8199" />
+      <stop offset="100%" stop-color="#3f4f63" />
+    </linearGradient>
+
+    <!-- Glowing ember-gold fuller core -->
+    <linearGradient id="fuller-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff0a6" />
+      <stop offset="45%" stop-color="#ffae42" />
+      <stop offset="100%" stop-color="#d94e22" />
+    </linearGradient>
+
+    <!-- Crossguard brass facets -->
+    <linearGradient id="guard-top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe29a" />
+      <stop offset="100%" stop-color="#d99b3c" />
+    </linearGradient>
+    <linearGradient id="guard-bot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9e6322" />
+      <stop offset="100%" stop-color="#5c3310" />
+    </linearGradient>
+    <linearGradient id="pommel-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffdf94" />
+      <stop offset="100%" stop-color="#cf8d32" />
+    </linearGradient>
+    <linearGradient id="pommel-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9a6021" />
+      <stop offset="100%" stop-color="#542e0f" />
+    </linearGradient>
+
+    <!-- Grip leather -->
+    <linearGradient id="grip-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#593323" />
+      <stop offset="50%" stop-color="#3a2016" />
+      <stop offset="100%" stop-color="#21110b" />
+    </linearGradient>
+
+    <!-- Subtle crisp separation shadow behind sword -->
+    <filter id="blade-shadow" x="-30%" y="-10%" width="160%" height="125%">
+      <feDropShadow dx="0" dy="1.4" stdDeviation="1.4" flood-color="#0b0605" flood-opacity="0.72" />
+    </filter>
+  </defs>
+
+  <!-- Clipped emblem interior -->
+  <g clip-path="url(#shield-clip)">
+    <!-- Sky background -->
+    <rect x="0" y="0" width="64" height="64" fill="url(#bg-grad)" />
+
+    <!-- Subtle horizon warmth glow -->
+    <circle cx="32" cy="29.5" r="28" fill="url(#sun-halo)" />
+
+    <!-- Setting sun disc with clean dusk atmosphere bands -->
+    <g clip-path="url(#sun-clip)">
+      <circle cx="32" cy="29.5" r="18.2" fill="url(#sun-grad)" />
+      <!-- Horizontal sundown atmospheric slices -->
+      <rect x="11" y="33.2" width="42" height="1.9" fill="#2c1a24" opacity="0.86" />
+      <rect x="11" y="37.4" width="42" height="2.7" fill="#201319" opacity="0.93" />
+      <rect x="11" y="42.1" width="42" height="6" fill="#180f12" />
+    </g>
+
+    <!-- Back low-poly ridge silhouette -->
+    <polygon points="-2,48 12,37 22,43 32,38 43,43.5 53,35.5 66,46 66,66 -2,66" fill="url(#ridge-back)" />
+    <!-- Subtle sunlit rim edges on back peaks -->
+    <polyline points="2,45 12,37 22,43" fill="none" stroke="#ff9b4a" stroke-width="0.9" stroke-opacity="0.48" />
+    <polyline points="43,43.5 53,35.5 62,43" fill="none" stroke="#ff9b4a" stroke-width="0.9" stroke-opacity="0.48" />
+
+    <!-- Front obsidian faceted ridge framing hilt -->
+    <polygon points="-2,54 10,43.5 23,49.5 32,45.5 41,49.5 54,42.5 66,53 66,66 -2,66" fill="url(#ridge-front)" />
+    <polyline points="2,50.5 10,43.5 23,49.5" fill="none" stroke="#e46b38" stroke-width="0.8" stroke-opacity="0.32" />
+    <polyline points="41,49.5 54,42.5 62,49.5" fill="none" stroke="#e46b38" stroke-width="0.8" stroke-opacity="0.32" />
+
+    <!-- Subtle top inner bevel sheen -->
+    <rect x="3.5" y="3.5" width="57" height="57" rx="12.5" ry="12.5" fill="none" stroke="#ffe7b0" stroke-width="0.7" stroke-opacity="0.22" />
+  </g>
+
+  <!-- Outer brushed brass frame -->
+  <rect x="2" y="2" width="60" height="60" rx="14" ry="14" fill="none" stroke="url(#brass-rim)" stroke-width="2.4" />
+
+  <!-- Hero Duskblade silhouette -->
+  <g filter="url(#blade-shadow)">
+    <!-- Dark forged edge outline for crispness at 16x16 -->
+    <polygon points="32,5.6 38.4,15.2 37.3,39.8 26.7,39.8 25.6,15.2" fill="#171e29" />
+
+    <!-- Blade left sunlit silver-ivory bevel -->
+    <polygon points="32,7.2 26.8,15.6 27.8,39.2 32,39.2" fill="url(#blade-light)" />
+    <!-- Blade right cool forged slate-steel bevel -->
+    <polygon points="32,7.2 37.2,15.6 36.2,39.2 32,39.2" fill="url(#blade-dark)" />
+
+    <!-- Crisp center edge highlight -->
+    <line x1="32" y1="7.8" x2="32" y2="16" stroke="#ffffff" stroke-width="0.85" stroke-opacity="0.85" />
+
+    <!-- Glowing ember-gold fuller rune channel -->
+    <polygon points="32,14.5 33.7,17.8 33.3,37.8 32,39.2 30.7,37.8 30.3,17.8" fill="url(#fuller-grad)" />
+    <line x1="32" y1="16.2" x2="32" y2="36.8" stroke="#fff6c4" stroke-width="0.6" stroke-opacity="0.78" />
+
+    <!-- Leather grip -->
+    <rect x="29.4" y="42.8" width="5.2" height="9.4" rx="0.8" fill="url(#grip-grad)" stroke="#120a07" stroke-width="0.8" />
+    <!-- Subtle grip wrap ridges -->
+    <line x1="29.8" y1="45.6" x2="34.2" y2="44.8" stroke="#7d4a31" stroke-width="0.8" stroke-opacity="0.7" />
+    <line x1="29.8" y1="48.3" x2="34.2" y2="47.5" stroke="#7d4a31" stroke-width="0.8" stroke-opacity="0.7" />
+    <line x1="29.8" y1="51.0" x2="34.2" y2="50.2" stroke="#7d4a31" stroke-width="0.8" stroke-opacity="0.7" />
+
+    <!-- Sculpted angular brass crossguard (dark outline) -->
+    <polygon points="16.2,37.4 25.5,39.2 32,37.8 38.5,39.2 47.8,37.4 45.0,42.3 37.5,43.8 32,45.2 26.5,43.8 19.0,42.3" fill="#211309" />
+    <!-- Crossguard upper sunlit bevel -->
+    <polygon points="17.8,38.4 26.0,40.0 32,38.8 38.0,40.0 46.2,38.4 44.0,40.8 32,41.6 20.0,40.8" fill="url(#guard-top)" />
+    <!-- Crossguard lower bronze shadow bevel -->
+    <polygon points="20.0,40.8 32,41.6 44.0,40.8 43.2,41.7 36.8,43.1 32,44.3 27.2,43.1 20.8,41.7" fill="url(#guard-bot)" />
+
+    <!-- Center ember jewel on crossguard hub -->
+    <polygon points="32,39.2 34.4,41.6 32,44.0 29.6,41.6" fill="#3a160c" />
+    <polygon points="32,39.9 33.7,41.6 32,43.3 30.3,41.6" fill="#ff7a33" />
+    <polygon points="32,40.0 33.0,41.6 32,41.6 30.8,41.6" fill="#ffe79e" />
+
+    <!-- Faceted diamond brass pommel -->
+    <polygon points="32,50.8 36.2,54.8 32,59.0 27.8,54.8" fill="#1e1108" />
+    <polygon points="32,51.8 28.9,54.8 32,57.8" fill="url(#pommel-light)" />
+    <polygon points="32,51.8 35.1,54.8 32,57.8" fill="url(#pommel-dark)" />
+    <circle cx="31.5" cy="54.2" r="0.85" fill="#fff5cc" opacity="0.85" />
+  </g>
+
+  <!-- Crisp 4-point sunlit blade glint -->
+  <path d="M 38.4 10.6 L 39.2 13.0 L 41.6 13.8 L 39.2 14.6 L 38.4 17.0 L 37.6 14.6 L 35.2 13.8 L 37.6 13.0 Z" fill="#fff8d6" opacity="0.96" />
+</svg>

@@ -17,7 +17,7 @@ export interface MainMenuCallbacks {
 
 const MAP_OPTIONS: ReadonlyArray<{ id: MenuMapChoice; label: string; hint: string }> = [
   { id: 'campaign', label: 'Campaign', hint: 'Auto 1–35' },
-  { id: 'urban', label: 'Urban Town', hint: 'Sundown Streets' },
+  { id: 'urban', label: 'Urban Town', hint: 'Dusk Streets' },
   { id: 'countryside', label: 'Countryside', hint: 'Mill & Meadow' },
   { id: 'snow', label: 'Snowy Mts', hint: 'Alpine Outpost' },
 ];
@@ -53,7 +53,7 @@ export class MainMenuOverlay {
     this.root.dataset.visible = 'false';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
-    this.root.setAttribute('aria-label', 'Sundown Roguelite main menu');
+    this.root.setAttribute('aria-label', 'Duskblade main menu');
 
     // Top-right floating record badge
     const bestPill = document.createElement('div');
@@ -76,7 +76,7 @@ export class MainMenuOverlay {
     titleWrap.className = 'menu-title-wrap';
     const title = document.createElement('h1');
     title.className = 'menu-title';
-    title.textContent = 'Sundown';
+    title.textContent = 'Duskblade';
     const titleSub = document.createElement('span');
     titleSub.className = 'menu-title-sub';
     titleSub.textContent = 'ROGUELITE';

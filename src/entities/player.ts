@@ -949,7 +949,7 @@ export class PlayerVisual {
     fgG.add(fgShaft, fgCollar, fgBlade, fgPoint);
     mountProp('frost_glaive', fgG);
 
-    // 8. Sundown Sunblade (colossal obsidian & gold solar claymore with ember core)
+    // 8. The Duskblade (colossal obsidian & gold solar claymore with ember core)
     const sbG = new THREE.Group();
     const sbHilt = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.1, 0.46)), hiltMat);
     sbHilt.position.set(0, 0, 0.05);
