@@ -14,6 +14,7 @@ import {
   applyCartoonOutlines,
   createFacetedBootGeometry,
   createFacetedPauldronGeometry,
+  createKiteShieldGeometry,
   createSculptedHeadGeometry,
   createTaperedLimbGeometry,
   createTaperedTorsoGeometry,
@@ -679,54 +680,54 @@ export class PlayerVisual {
         }),
       ),
     );
-    // Forest-green adventurer tunic (smooth high-poly woven fabric PBR)
+    // Obsidian-slate quilted gambeson tunic beneath plate armor (keeps hit/dash emissive flash)
     this.torsoMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x3b7b37,
-        roughness: 0.78,
-        metalness: 0.04,
+        color: 0x222933,
+        roughness: 0.76,
+        metalness: 0.08,
         roughnessMap: fabricPbr?.roughnessMap,
         aoMap: fabricPbr?.aoMap,
-        aoMapIntensity: 0.55,
+        aoMapIntensity: 0.6,
         bumpMap: fabricPbr?.bumpMap,
-        bumpScale: 0.015,
+        bumpScale: 0.014,
         emissive: 0x000000,
         emissiveIntensity: 0,
       }),
     );
     const pantsMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x2f3845,
-        roughness: 0.84,
-        metalness: 0.04,
+        color: 0x1d232b,
+        roughness: 0.8,
+        metalness: 0.08,
         roughnessMap: fabricPbr?.roughnessMap,
         aoMap: fabricPbr?.aoMap,
-        aoMapIntensity: 0.5,
+        aoMapIntensity: 0.55,
       }),
     );
     const leatherMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x62391c,
-        roughness: 0.58,
-        metalness: 0.08,
+        color: 0x3b2416,
+        roughness: 0.54,
+        metalness: 0.1,
         roughnessMap: leatherPbr?.roughnessMap,
         aoMap: leatherPbr?.aoMap,
         aoMapIntensity: 0.55,
         bumpMap: leatherPbr?.bumpMap,
-        bumpScale: 0.018,
+        bumpScale: 0.016,
       }),
     );
-    // Warm oiled tanned-brown leather vest & armor material
+    // Burnished forged dark-steel breastplate, pauldrons & vambraces (keeps hit/dash emissive flash)
     this.visorMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x874e26,
-        roughness: 0.52,
-        metalness: 0.1,
-        roughnessMap: leatherPbr?.roughnessMap,
-        aoMap: leatherPbr?.aoMap,
-        aoMapIntensity: 0.5,
-        bumpMap: leatherPbr?.bumpMap,
-        bumpScale: 0.016,
+        color: 0x768292,
+        roughness: 0.28,
+        metalness: 0.88,
+        roughnessMap: metalPbr?.roughnessMap,
+        aoMap: metalPbr?.aoMap,
+        aoMapIntensity: 0.45,
+        bumpMap: metalPbr?.bumpMap,
+        bumpScale: 0.012,
         emissive: 0x000000,
         emissiveIntensity: 0,
       }),
@@ -759,295 +760,293 @@ export class PlayerVisual {
     );
     this.visualRoot.add(this.leftLegPivot, this.rightLegPivot);
 
-    // Ranger portrait materials: silver steel buckles, navy waist sash, chestnut hair & russet beard
-    const navySashMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x24527a, roughness: 0.82, flatShading: true }),
-    );
-    const vNeckMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x1e2c36, roughness: 0.88, flatShading: true }),
-    );
-    const silverBuckleMat = this.trackMaterial(
+    // Forged Knight-Ranger palette: midnight enamel, antique brass gold, dark espresso hair & beard
+    const enamelBlueMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xd0d9e3,
-        metalness: 0.88,
-        roughness: 0.22,
+        color: 0x1d3550,
+        metalness: 0.42,
+        roughness: 0.34,
         roughnessMap: metalPbr?.roughnessMap,
-        bumpMap: metalPbr?.bumpMap,
-        bumpScale: 0.01,
+      }),
+    );
+    const armorGoldMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xdfb256,
+        metalness: 0.9,
+        roughness: 0.24,
+        roughnessMap: metalPbr?.roughnessMap,
       }),
     );
     const hairBaseMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x5d3419, roughness: 0.84, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x331f14, roughness: 0.72, metalness: 0.04 }),
     );
     const hairLightMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x7a4623, roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x4b2f1f, roughness: 0.68, metalness: 0.04 }),
     );
     const browHairMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x452512, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x26170e, roughness: 0.78 }),
     );
     const beardMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xa84618, roughness: 0.84, flatShading: true }),
-    );
-    const beardLightMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xc45820, roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x2e1c12, roughness: 0.76 }),
     );
     const eyeWhiteMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xf7f9fc, roughness: 0.35, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.22, metalness: 0.02 }),
     );
     const eyeBlueMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x2d7ec4, roughness: 0.35, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x3d8ed4, roughness: 0.18, metalness: 0.06 }),
     );
     const eyeDarkMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.35, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x101318, roughness: 0.16 }),
     );
-    const teethMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xf8f3eb, roughness: 0.4, flatShading: true }),
+    const mouthLineMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x7a483a, roughness: 0.66 }),
     );
     const noseSkinMat = this.trackMaterial(
       applySkinSSS(
         new THREE.MeshStandardMaterial({
-          color: 0xe0a278,
-          roughness: 0.56,
+          color: 0xe2a882,
+          roughness: 0.54,
           roughnessMap: skinPbr?.roughnessMap,
         }),
       ),
     );
-    const bedrollMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x4c6e44, roughness: 0.88, flatShading: true }),
-    );
-    const canteenMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x9aa6b5, metalness: 0.52, roughness: 0.38, flatShading: true }),
+    const eyelidMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xc98b68, roughness: 0.6 }),
     );
 
-    // 1. Forest-green tapered athletic tunic torso + dark V-neck notch + navy hip sash
-    const torsoGeo = this.trackGeometry(createTaperedTorsoGeometry(0.32, 0.22, 0.68, 0.68, 7));
+    // 1. Quilted obsidian gambeson torso + sculpted burnished steel breastplate cuirass
+    const torsoGeo = this.trackGeometry(createTaperedTorsoGeometry(0.32, 0.22, 0.68, 0.68, 24));
     const torso = new THREE.Mesh(torsoGeo, this.torsoMaterial);
     torso.position.set(0, 1.0, 0);
     torso.castShadow = true;
     torso.receiveShadow = true;
     this.visualRoot.add(torso);
 
-    const vNeck = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.085, 0.16, 4))),
-      vNeckMat,
-    );
-    vNeck.rotation.x = Math.PI;
-    vNeck.position.set(0, 1.24, 0.175);
-    vNeck.scale.set(1.1, 1, 0.45);
-    const hipSash = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.242, 0.275, 0.14, 7))),
-      navySashMat,
-    );
-    hipSash.position.set(0, 0.76, 0);
-    hipSash.scale.set(1.06, 1, 0.76);
-    const hipTunic = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.255, 0.295, 0.16, 7))),
-      this.torsoMaterial,
-    );
-    hipTunic.position.set(0, 0.62, 0);
-    hipTunic.scale.set(1.04, 1, 0.72);
-    hipTunic.castShadow = true;
-    this.visualRoot.add(vNeck, hipSash, hipTunic);
-
-    // 2. Open tanned-brown leather vest panels + raised collar lapels
-    const vestPanelGeo = this.trackGeometry(createTaperedLimbGeometry(0.115, 0.095, 0.52, 5));
-    for (const sx of [-0.155, 0.155]) {
-      const panel = new THREE.Mesh(vestPanelGeo, this.visorMaterial);
-      panel.position.set(sx, 1.03, 0.13);
-      panel.scale.set(1.22, 1.0, 0.52);
-      panel.rotation.y = sx < 0 ? 0.24 : -0.24;
-      panel.castShadow = true;
-      this.visualRoot.add(panel);
-
-      // Vertical leather shoulder harness strap + silver square buckle (signature portrait detail!)
-      const vStrap = new THREE.Mesh(
-        this.trackGeometry(createTaperedLimbGeometry(0.044, 0.042, 0.42, 4)),
-        leatherMat,
-      );
-      vStrap.position.set(sx * 1.12, 1.16, 0.165);
-      vStrap.scale.set(1.05, 1.0, 0.42);
-      const sBuckle = new THREE.Mesh(
-        this.trackGeometry(new THREE.BoxGeometry(0.095, 0.082, 0.045)),
-        silverBuckleMat,
-      );
-      sBuckle.position.set(sx * 1.15, 1.18, 0.188);
-      this.visualRoot.add(vStrap, sBuckle);
-    }
-
-    // Back leather vest panel & raised collar wrap
-    const vestBack = new THREE.Mesh(
-      this.trackGeometry(createTaperedTorsoGeometry(0.325, 0.235, 0.54, 0.42, 6)),
+    // Sculpted steel chest cuirass enveloping upper torso
+    const cuirass = new THREE.Mesh(
+      this.trackGeometry(createTaperedTorsoGeometry(0.34, 0.25, 0.44, 0.72, 24)),
       this.visorMaterial,
     );
-    vestBack.position.set(0, 1.04, -0.075);
-    vestBack.castShadow = true;
-    const leatherCollar = new THREE.Mesh(
-      this.trackGeometry(
-        toFlatFaceted(new THREE.CylinderGeometry(0.22, 0.27, 0.14, 7, 1, true, Math.PI * 0.28, Math.PI * 1.44)),
-      ),
+    cuirass.position.set(0, 1.08, 0.01);
+    cuirass.castShadow = true;
+    cuirass.receiveShadow = true;
+    this.visualRoot.add(cuirass);
+
+    // Subtle chest keel ridge & antique-gold Duskblade diamond emblem
+    const chestCrestTrim = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.OctahedronGeometry(0.068, 0))),
+      armorGoldMat,
+    );
+    chestCrestTrim.position.set(0, 1.13, 0.245);
+    chestCrestTrim.scale.set(0.75, 1.25, 0.35);
+    const chestTrimBand = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.TorusGeometry(0.242, 0.013, 10, 28))),
+      armorGoldMat,
+    );
+    chestTrimBand.rotation.x = Math.PI / 2;
+    chestTrimBand.scale.set(1.05, 0.72, 1);
+    chestTrimBand.position.set(0, 0.87, 0.01);
+    this.visualRoot.add(chestCrestTrim, chestTrimBand);
+
+    // Forged steel-and-gold gorget collar framing the neck + twin cloak clasps
+    const gorget = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CylinderGeometry(0.165, 0.225, 0.12, 20))),
       this.visorMaterial,
     );
-    leatherCollar.position.set(0, 1.33, -0.01);
-    leatherCollar.rotation.y = Math.PI;
-    leatherCollar.scale.set(1.06, 1, 0.88);
-    this.visualRoot.add(vestBack, leatherCollar);
+    gorget.position.set(0, 1.34, 0);
+    gorget.scale.set(1.08, 1, 0.88);
+    gorget.castShadow = true;
+    const gorgetRim = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.TorusGeometry(0.165, 0.014, 10, 24))),
+      armorGoldMat,
+    );
+    gorgetRim.rotation.x = Math.PI / 2;
+    gorgetRim.position.set(0, 1.39, 0);
+    gorgetRim.scale.set(1.06, 0.86, 1);
+    const claspGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.042, 14, 10)));
+    const claspL = new THREE.Mesh(claspGeo, armorGoldMat);
+    claspL.position.set(-0.22, 1.32, 0.12);
+    claspL.scale.set(1.0, 0.85, 0.65);
+    const claspR = new THREE.Mesh(claspGeo, armorGoldMat);
+    claspR.position.set(0.22, 1.32, 0.12);
+    claspR.scale.set(1.0, 0.85, 0.65);
+    this.visualRoot.add(gorget, gorgetRim, claspL, claspR);
 
-    // Diagonal leather bandolier strap crossing from left shoulder to right hip
-    const bandolier = new THREE.Mesh(
-      this.trackGeometry(createTaperedLimbGeometry(0.046, 0.046, 0.72, 4)),
+    // Crimson hero mantle skirt peeking beneath waist belt
+    const tabardMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x7b1f22,
+        roughness: 0.74,
+        roughnessMap: fabricPbr?.roughnessMap,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const hipTabard = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CylinderGeometry(0.245, 0.295, 0.24, 20))),
+      tabardMat,
+    );
+    hipTabard.position.set(0, 0.61, 0);
+    hipTabard.scale.set(1.05, 1, 0.74);
+    hipTabard.castShadow = true;
+    this.visualRoot.add(hipTabard);
+
+    // Heavy leather-and-steel war belt + ornate gold crest buckle + armored hip tassets
+    const belt = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CylinderGeometry(0.252, 0.268, 0.115, 22))),
       leatherMat,
     );
-    bandolier.position.set(0.0, 1.01, 0.195);
-    bandolier.scale.set(1.15, 1.0, 0.36);
-    bandolier.rotation.z = 0.64;
-    this.visualRoot.add(bandolier);
-
-    // Two horizontal front leather clasp tabs with small silver rivets
-    for (const cy of [1.08, 0.88]) {
-      const claspTab = new THREE.Mesh(
-        this.trackGeometry(new THREE.BoxGeometry(0.15, 0.055, 0.04)),
-        this.visorMaterial,
-      );
-      claspTab.position.set(0, cy, 0.185);
-      const rivet = new THREE.Mesh(
-        this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.022, 0))),
-        silverBuckleMat,
-      );
-      rivet.position.set(0.045, cy, 0.205);
-      this.visualRoot.add(claspTab, rivet);
-    }
-
-    // Thick brown leather belt, rectangular silver buckle & side pouch
-    const beltGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.252, 0.268, 0.115, 7)));
-    const belt = new THREE.Mesh(beltGeo, leatherMat);
-    belt.position.set(0, 0.7, 0);
+    belt.position.set(0, 0.74, 0);
     belt.scale.set(1.08, 1, 0.78);
     belt.castShadow = true;
     const buckle = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(0.145, 0.115, 0.055)),
-      silverBuckleMat,
+      this.trackGeometry(new THREE.BoxGeometry(0.135, 0.11, 0.045)),
+      armorGoldMat,
     );
-    buckle.position.set(0, 0.7, 0.208);
-    const pouch = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.105, 0))),
-      leatherMat,
-    );
-    pouch.position.set(0.27, 0.7, -0.04);
-    pouch.scale.set(0.85, 1.05, 0.95);
-    this.visualRoot.add(belt, buckle, pouch);
+    buckle.position.set(0, 0.74, 0.205);
+    const tassetGeo = this.trackGeometry(new THREE.BoxGeometry(0.16, 0.24, 0.045));
+    for (const tx of [-0.24, 0.24]) {
+      const tasset = new THREE.Mesh(tassetGeo, this.visorMaterial);
+      tasset.position.set(tx, 0.6, 0.02);
+      tasset.rotation.z = tx < 0 ? 0.14 : -0.14;
+      tasset.rotation.y = tx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      tasset.castShadow = true;
+      this.visualRoot.add(tasset);
+    }
+    this.visualRoot.add(belt, buckle);
 
-    // Angled leather shoulder pauldrons flaring over short forest-green sleeves
-    const padGeo = this.trackGeometry(createFacetedPauldronGeometry(0.165));
-    const lPad = new THREE.Mesh(padGeo, this.visorMaterial);
-    lPad.position.set(-0.35, 1.27, 0);
-    lPad.rotation.z = 0.28;
-    lPad.castShadow = true;
-    const rPad = new THREE.Mesh(padGeo, this.visorMaterial);
-    rPad.position.set(0.35, 1.27, 0);
-    rPad.rotation.z = -0.28;
-    rPad.castShadow = true;
-    this.visualRoot.add(lPad, rPad);
+    // Double-tiered layered steel shoulder pauldrons with antique-gold edge trim
+    const upperPadGeo = this.trackGeometry(createFacetedPauldronGeometry(0.175));
+    const lowerPadGeo = this.trackGeometry(createFacetedPauldronGeometry(0.138));
+    for (const sx of [-1, 1]) {
+      const uPad = new THREE.Mesh(upperPadGeo, this.visorMaterial);
+      uPad.position.set(sx * 0.36, 1.29, 0);
+      uPad.rotation.z = -sx * 0.28;
+      uPad.castShadow = true;
+      const rim = new THREE.Mesh(
+        this.trackGeometry(toSmoothHighPoly(new THREE.TorusGeometry(0.16, 0.015, 10, 22))),
+        armorGoldMat,
+      );
+      rim.position.set(sx * 0.37, 1.26, 0);
+      rim.rotation.set(Math.PI / 2, 0, -sx * 0.32);
+      rim.scale.set(1.05, 1.15, 1);
+      const lPad = new THREE.Mesh(lowerPadGeo, this.visorMaterial);
+      lPad.position.set(sx * 0.39, 1.18, 0);
+      lPad.rotation.z = -sx * 0.36;
+      lPad.castShadow = true;
+      this.visualRoot.add(uPad, rim, lPad);
+    }
 
-    // Contoured leather knee guards
-    const kneeGeo = this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.085, 0)));
-    const lKnee = new THREE.Mesh(kneeGeo, leatherMat);
+    // Sculpted steel knee cops
+    const kneeGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.088, 16, 12)));
+    const lKnee = new THREE.Mesh(kneeGeo, this.visorMaterial);
     lKnee.position.set(0, -0.34, 0.085);
-    lKnee.scale.set(1.1, 0.85, 0.6);
-    const rKnee = new THREE.Mesh(kneeGeo, leatherMat);
+    lKnee.scale.set(1.0, 0.92, 0.62);
+    const rKnee = new THREE.Mesh(kneeGeo, this.visorMaterial);
     rKnee.position.set(0, -0.34, 0.085);
-    rKnee.scale.set(1.1, 0.85, 0.6);
+    rKnee.scale.set(1.0, 0.92, 0.62);
     this.leftLegPivot.add(lKnee);
     this.rightLegPivot.add(rKnee);
 
-    // Compact sculpted leather ranger pack on -Z with silver clasps, bedroll & canteen
-    const packGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.18, 0.21, 0.4, 6)));
-    const pack = new THREE.Mesh(packGeo, leatherMat);
-    pack.position.set(0, 0.99, -0.24);
-    pack.scale.set(1.12, 1, 0.62);
-    pack.castShadow = true;
-    pack.receiveShadow = true;
-    const packFlap = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.2, 0))),
-      this.visorMaterial,
+    // Everpath-inspired angled Duskblade Kite Shield & diagonal forged scabbard on hero's back (-Z)
+    const backShieldGroup = new THREE.Group();
+    backShieldGroup.position.set(-0.08, 1.06, -0.24);
+    backShieldGroup.rotation.set(0.08, Math.PI - 0.12, 0.24);
+    const shieldBody = new THREE.Mesh(
+      this.trackGeometry(createKiteShieldGeometry(0.5, 0.68)),
+      enamelBlueMat,
     );
-    packFlap.position.set(0, 1.15, -0.24);
-    packFlap.scale.set(1.12, 0.44, 0.68);
-    const claspGeo = this.trackGeometry(new THREE.BoxGeometry(0.055, 0.065, 0.035));
-    const cL = new THREE.Mesh(claspGeo, silverBuckleMat);
-    cL.position.set(-0.1, 1.07, -0.37);
-    const cR = new THREE.Mesh(claspGeo, silverBuckleMat);
-    cR.position.set(0.1, 1.07, -0.37);
-    const bedroll = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.085, 0.085, 0.44, 7))),
-      bedrollMat,
+    shieldBody.castShadow = true;
+    shieldBody.receiveShadow = true;
+    const shieldBoss = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.OctahedronGeometry(0.095, 0))),
+      armorGoldMat,
     );
-    bedroll.rotation.z = Math.PI / 2;
-    bedroll.position.set(0, 1.25, -0.24);
-    const canteen = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.088, 0))),
-      canteenMat,
+    shieldBoss.position.set(0, 0.06, 0.09);
+    shieldBoss.scale.set(0.75, 1.25, 0.35);
+    const shieldBarV = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(0.036, 0.56, 0.024)),
+      armorGoldMat,
     );
-    canteen.position.set(0.23, 0.94, -0.25);
-    canteen.scale.set(0.82, 1.05, 0.78);
-    this.visualRoot.add(pack, packFlap, cL, cR, bedroll, canteen);
+    shieldBarV.position.set(0, 0.0, 0.088);
+    const shieldBarH = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(0.36, 0.034, 0.024)),
+      armorGoldMat,
+    );
+    shieldBarH.position.set(0, 0.06, 0.088);
+    backShieldGroup.add(shieldBody, shieldBoss, shieldBarV, shieldBarH);
+    this.visualRoot.add(backShieldGroup);
 
-    // Arms pivoted at shoulder (y = 1.24): short green sleeves, bare forearms & leather vambraces
-    this.leftArmPivot = this.createArm(-0.37, 1.24, this.torsoMaterial, skinMat, this.visorMaterial, leatherMat);
-    this.rightArmPivot = this.createArm(0.37, 1.24, this.torsoMaterial, skinMat, this.visorMaterial, leatherMat);
+    const scabbard = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(0.078, 0.92, 0.038)),
+      leatherMat,
+    );
+    scabbard.position.set(0.04, 1.02, -0.2);
+    scabbard.rotation.z = -0.68;
+    const scabbardTip = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.ConeGeometry(0.045, 0.14, 12))),
+      armorGoldMat,
+    );
+    scabbardTip.position.set(-0.31, 0.68, -0.2);
+    scabbardTip.rotation.z = -0.68 + Math.PI;
+    this.visualRoot.add(scabbard, scabbardTip);
+
+    // Arms pivoted at shoulder (y = 1.24): dark gambeson sleeves, steel vambraces & armored gauntlets
+    this.leftArmPivot = this.createArm(-0.38, 1.24, this.torsoMaterial, skinMat, this.visorMaterial, armorGoldMat);
+    this.rightArmPivot = this.createArm(0.38, 1.24, this.torsoMaterial, skinMat, this.visorMaterial, armorGoldMat);
     this.visualRoot.add(this.leftArmPivot, this.rightArmPivot);
 
-    // Low-poly 3D weapon props for all 7 non-fists melee + bow weapons mounted on right hand
+    // Smooth high-poly PBR weapon materials (bloom-ready emissive runes)
     const hiltMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.85, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.72, roughnessMap: leatherPbr?.roughnessMap }),
     );
     const woodMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x8a5b32, roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x7c502c, roughness: 0.72, roughnessMap: leatherPbr?.roughnessMap }),
     );
     const steelMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xd0d8e2,
-        metalness: 0.85,
-        roughness: 0.25,
-        flatShading: true,
+        color: 0xd6dee8,
+        metalness: 0.9,
+        roughness: 0.2,
+        roughnessMap: metalPbr?.roughnessMap,
+        bumpMap: metalPbr?.bumpMap,
+        bumpScale: 0.01,
       }),
     );
     const darkIronMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x383e48,
-        metalness: 0.78,
-        roughness: 0.34,
-        flatShading: true,
+        color: 0x363d48,
+        metalness: 0.85,
+        roughness: 0.28,
+        roughnessMap: metalPbr?.roughnessMap,
       }),
     );
     const goldMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xebc052,
-        metalness: 0.82,
-        roughness: 0.26,
-        flatShading: true,
+        color: 0xf0c258,
+        metalness: 0.9,
+        roughness: 0.22,
+        roughnessMap: metalPbr?.roughnessMap,
       }),
     );
     const crimsonMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xb83834, roughness: 0.72, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0xb83834, roughness: 0.68 }),
     );
     const runeMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x7fd8ff,
+        color: 0x8be0ff,
         emissive: 0x3ca8e0,
-        emissiveIntensity: 0.9,
-        roughness: 0.22,
+        emissiveIntensity: 1.65,
+        roughness: 0.18,
         metalness: 0.35,
-        flatShading: true,
       }),
     );
     const sunEmberMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xffb347,
+        color: 0xffc05e,
         emissive: 0xe66a28,
-        emissiveIntensity: 1.0,
-        roughness: 0.24,
+        emissiveIntensity: 1.85,
+        roughness: 0.2,
         metalness: 0.35,
-        flatShading: true,
       }),
     );
 
@@ -1301,139 +1300,198 @@ export class PlayerVisual {
     sbG.add(sbHilt, sbPommel, sbGuard, sbBlade, sbCore, sbTip);
     mountProp('sunblade', sbG);
 
-    // 3. Sculpted Rugged Ranger Head, Ears, Blue Eyes, Full Auburn Beard & Spiky Tousled Hair (NO CAP!)
+    // 3. Sculpted Noble Hero Head, Smooth Eyes, Clean Jawline Beard (ZERO Protruding Teeth!), Swept Hair & Circlet
+    const neck = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CylinderGeometry(0.095, 0.118, 0.18, 16))),
+      skinMat,
+    );
+    neck.position.set(0, 1.42, 0);
+    neck.userData.skipOutline = true;
+    this.visualRoot.add(neck);
+
     const headGeo = this.trackGeometry(createSculptedHeadGeometry(0.245));
     const head = new THREE.Mesh(headGeo, skinMat);
     head.position.set(0, 1.61, 0);
     head.castShadow = true;
     head.receiveShadow = true;
+    head.userData.skipOutline = true;
     this.visualRoot.add(head);
 
-    // Sculpted ears on left & right sides
-    const earGeo = this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.058, 0)));
-    for (const ex of [-0.235, 0.235]) {
+    // Smooth anatomical ears
+    const earGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.052, 12, 10)));
+    for (const ex of [-0.232, 0.232]) {
       const ear = new THREE.Mesh(earGeo, noseSkinMat);
       ear.position.set(ex, 1.59, -0.01);
-      ear.scale.set(0.55, 1.15, 0.85);
+      ear.scale.set(0.48, 1.12, 0.8);
+      ear.userData.skipOutline = true;
       this.visualRoot.add(ear);
     }
 
-    // Thick dark-brown brows & expressive sky-blue eyes on +Z
-    const eyeBgGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.048, 0)));
-    const irisGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.032, 0)));
-    const pupilGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.018, 0)));
-    const browGeo = this.trackGeometry(createTaperedLimbGeometry(0.025, 0.02, 0.125, 4));
-    for (const ex of [-0.09, 0.09]) {
+    // High-poly expressive eyes sitting cleanly proud of the orbital socket (zero clipping)
+    const eyeBgGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.036, 14, 10)));
+    const irisGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.021, 12, 8)));
+    const pupilGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.011, 10, 8)));
+    const lidGeo = this.trackGeometry(new THREE.BoxGeometry(0.088, 0.012, 0.024));
+    const browGeo = this.trackGeometry(createTaperedLimbGeometry(0.018, 0.014, 0.115, 10));
+    for (const ex of [-0.088, 0.088]) {
       const eWhite = new THREE.Mesh(eyeBgGeo, eyeWhiteMat);
-      eWhite.position.set(ex, 1.635, 0.22);
-      eWhite.scale.set(1.12, 0.92, 0.42);
+      eWhite.position.set(ex, 1.642, 0.222);
+      eWhite.scale.set(1.16, 0.78, 0.48);
+      eWhite.userData.skipOutline = true;
       const iris = new THREE.Mesh(irisGeo, eyeBlueMat);
-      iris.position.set(ex, 1.632, 0.234);
-      iris.scale.set(1.0, 1.0, 0.42);
+      iris.position.set(ex, 1.642, 0.237);
+      iris.scale.set(1.0, 1.0, 0.36);
+      iris.userData.skipOutline = true;
       const pupil = new THREE.Mesh(pupilGeo, eyeDarkMat);
-      pupil.position.set(ex, 1.632, 0.242);
-      pupil.scale.set(1.0, 1.0, 0.42);
+      pupil.position.set(ex, 1.642, 0.244);
+      pupil.scale.set(1.0, 1.0, 0.36);
+      pupil.userData.skipOutline = true;
+      const lid = new THREE.Mesh(lidGeo, eyelidMat);
+      lid.position.set(ex, 1.662, 0.236);
+      lid.rotation.z = ex < 0 ? -0.06 : 0.06;
+      lid.userData.skipOutline = true;
       const brow = new THREE.Mesh(browGeo, browHairMat);
-      brow.position.set(ex, 1.702, 0.232);
+      brow.position.set(ex, 1.69, 0.234);
       brow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.14 : 0.14);
-      this.visualRoot.add(eWhite, iris, pupil, brow);
+      brow.userData.skipOutline = true;
+      this.visualRoot.add(eWhite, iris, pupil, lid, brow);
     }
 
-    // Prominent sculpted low-poly nose
-    const nose = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.042, 0.095, 4))),
+    // Smooth sculpted nose bridge & tip
+    const noseBridge = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CapsuleGeometry(0.019, 0.048, 8, 12))),
       noseSkinMat,
     );
-    nose.position.set(0, 1.575, 0.255);
-    nose.rotation.x = Math.PI / 2;
-    nose.scale.set(0.95, 1.0, 1.15);
-    this.visualRoot.add(nose);
+    noseBridge.position.set(0, 1.594, 0.242);
+    noseBridge.rotation.x = -0.22;
+    noseBridge.userData.skipOutline = true;
+    const noseTip = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.024, 12, 10))),
+      noseSkinMat,
+    );
+    noseTip.position.set(0, 1.568, 0.258);
+    noseTip.scale.set(1.05, 0.85, 0.95);
+    noseTip.userData.skipOutline = true;
+    this.visualRoot.add(noseBridge, noseTip);
 
-    // Signature full russet-ginger beard, cheek side-beard, mustache & confident white grin
-    const chinBeard = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.215, 0))),
+    // Subtle determined closed mouth (ZERO white protruding teeth!)
+    const mouthLine = new THREE.Mesh(
+      this.trackGeometry(new THREE.BoxGeometry(0.082, 0.011, 0.018)),
+      mouthLineMat,
+    );
+    mouthLine.position.set(0, 1.518, 0.228);
+    mouthLine.userData.skipOutline = true;
+    this.visualRoot.add(mouthLine);
+
+    // Sleek trimmed noble warrior beard hugging lower jaw seamlessly
+    const jawBeard = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.205, 22, 16))),
       beardMat,
     );
-    chinBeard.position.set(0, 1.44, 0.09);
-    chinBeard.scale.set(1.1, 0.82, 0.92);
-    chinBeard.castShadow = true;
+    jawBeard.position.set(0, 1.472, 0.052);
+    jawBeard.scale.set(1.06, 0.64, 0.86);
+    jawBeard.castShadow = true;
+    jawBeard.userData.skipOutline = true;
 
-    const beardPoint = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.14, 0.18, 5))),
-      beardLightMat,
+    const chinBeard = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.118, 18, 14))),
+      beardMat,
     );
-    beardPoint.rotation.x = Math.PI;
-    beardPoint.position.set(0, 1.355, 0.14);
-    beardPoint.scale.set(1.15, 1.0, 0.85);
+    chinBeard.position.set(0, 1.405, 0.115);
+    chinBeard.scale.set(1.0, 0.88, 0.82);
+    chinBeard.userData.skipOutline = true;
 
-    const cheekBeardGeo = this.trackGeometry(createTaperedLimbGeometry(0.055, 0.075, 0.19, 5));
-    for (const bx of [-0.185, 0.185]) {
-      const cb = new THREE.Mesh(cheekBeardGeo, beardMat);
-      cb.position.set(bx, 1.49, 0.08);
-      cb.rotation.z = bx < 0 ? 0.24 : -0.24;
-      this.visualRoot.add(cb);
+    const burnGeo = this.trackGeometry(toSmoothHighPoly(new THREE.CapsuleGeometry(0.036, 0.11, 8, 12)));
+    for (const bx of [-0.188, 0.188]) {
+      const sideburn = new THREE.Mesh(burnGeo, beardMat);
+      sideburn.position.set(bx, 1.525, 0.045);
+      sideburn.rotation.z = bx < 0 ? 0.18 : -0.18;
+      sideburn.userData.skipOutline = true;
+      this.visualRoot.add(sideburn);
     }
 
-    const mustache = new THREE.Mesh(
-      this.trackGeometry(createTaperedLimbGeometry(0.036, 0.036, 0.23, 5)),
-      beardLightMat,
+    const mustacheL = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CapsuleGeometry(0.015, 0.052, 6, 10))),
+      beardMat,
     );
-    mustache.rotation.z = Math.PI / 2;
-    mustache.position.set(0, 1.52, 0.235);
-    mustache.scale.set(1.0, 1.0, 0.72);
-
-    const smile = new THREE.Mesh(
-      this.trackGeometry(new THREE.BoxGeometry(0.14, 0.038, 0.035)),
-      teethMat,
+    mustacheL.position.set(-0.034, 1.534, 0.228);
+    mustacheL.rotation.set(0, 0.22, Math.PI / 2 - 0.16);
+    mustacheL.userData.skipOutline = true;
+    const mustacheR = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.CapsuleGeometry(0.015, 0.052, 6, 10))),
+      beardMat,
     );
-    smile.position.set(0, 1.482, 0.238);
-    this.visualRoot.add(chinBeard, beardPoint, mustache, smile);
+    mustacheR.position.set(0.034, 1.534, 0.228);
+    mustacheR.rotation.set(0, -0.22, Math.PI / 2 + 0.16);
+    mustacheR.userData.skipOutline = true;
+    this.visualRoot.add(jawBeard, chinBeard, mustacheL, mustacheR);
 
-    // Rich chestnut-brown sculpted tousled spiky hair (smooth rear dome + 7 spiky crown tufts!)
-    const hairBack = new THREE.Mesh(
+    // Swept high-poly dark-espresso warrior hair + forged antique-gold brow circlet
+    const hairCap = new THREE.Mesh(
       this.trackGeometry(
-        toFlatFaceted(new THREE.SphereGeometry(0.262, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.64)),
+        toSmoothHighPoly(new THREE.SphereGeometry(0.258, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62)),
       ),
       hairBaseMat,
     );
-    hairBack.position.set(0, 1.655, -0.025);
-    hairBack.rotation.x = -0.28;
-    hairBack.castShadow = true;
-    this.visualRoot.add(hairBack);
+    hairCap.position.set(0, 1.652, -0.022);
+    hairCap.rotation.x = -0.26;
+    hairCap.castShadow = true;
+    hairCap.userData.skipOutline = true;
+    this.visualRoot.add(hairCap);
 
-    const hairNape = new THREE.Mesh(
-      this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.235, 0))),
+    const hairBack = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.215, 20, 14))),
       hairBaseMat,
     );
-    hairNape.position.set(0, 1.56, -0.085);
-    hairNape.scale.set(1.06, 0.85, 0.82);
-    hairNape.castShadow = true;
-    this.visualRoot.add(hairNape);
+    hairBack.position.set(0, 1.56, -0.095);
+    hairBack.scale.set(1.06, 0.92, 0.78);
+    hairBack.castShadow = true;
+    hairBack.userData.skipOutline = true;
+    this.visualRoot.add(hairBack);
 
-    // Layered spiky swept hair tufts rising across the crown (matches Leonardo portrait silhouette)
-    const tuftGeo = this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.1, 0.24, 5)));
-    const tuftSpecs: Array<{
+    // Flowing swept-back sculpted hair locks (smooth capsules, zero pointy low-poly cones)
+    const lockGeo = this.trackGeometry(toSmoothHighPoly(new THREE.CapsuleGeometry(0.058, 0.16, 8, 12)));
+    const lockSpecs: Array<{
       pos: [number, number, number];
       rot: [number, number, number];
       scale: [number, number, number];
       light: boolean;
     }> = [
-      { pos: [-0.04, 1.91, 0.06], rot: [0.22, 0.2, -0.34], scale: [1.15, 1.2, 1.0], light: true },
-      { pos: [0.09, 1.89, 0.1], rot: [0.35, -0.15, -0.52], scale: [1.05, 1.15, 0.95], light: true },
-      { pos: [-0.15, 1.85, 0.02], rot: [0.1, 0.3, 0.38], scale: [1.0, 1.05, 0.95], light: false },
-      { pos: [0.18, 1.81, 0.02], rot: [0.18, -0.3, -0.78], scale: [0.95, 1.0, 0.9], light: true },
-      { pos: [0.0, 1.87, -0.1], rot: [-0.36, 0.1, -0.22], scale: [1.15, 1.1, 1.05], light: false },
-      { pos: [-0.13, 1.81, -0.14], rot: [-0.45, 0.4, 0.3], scale: [1.0, 0.98, 0.95], light: false },
-      { pos: [0.14, 1.81, -0.12], rot: [-0.42, -0.35, -0.42], scale: [1.0, 0.98, 0.95], light: true },
+      { pos: [-0.08, 1.84, 0.04], rot: [0.85, 0.25, -0.25], scale: [1.0, 1.0, 0.75], light: true },
+      { pos: [0.06, 1.85, 0.05], rot: [0.88, -0.2, 0.2], scale: [1.05, 1.05, 0.75], light: false },
+      { pos: [-0.17, 1.77, -0.04], rot: [1.15, 0.4, 0.22], scale: [0.95, 1.0, 0.72], light: false },
+      { pos: [0.17, 1.77, -0.04], rot: [1.15, -0.4, -0.22], scale: [0.95, 1.0, 0.72], light: true },
+      { pos: [0.0, 1.8, -0.14], rot: [1.22, 0.0, 0.0], scale: [1.2, 1.1, 0.78], light: false },
+      { pos: [-0.11, 1.72, -0.18], rot: [1.38, 0.25, 0.12], scale: [1.0, 0.95, 0.72], light: true },
+      { pos: [0.11, 1.72, -0.18], rot: [1.38, -0.25, -0.12], scale: [1.0, 0.95, 0.72], light: false },
     ];
-    for (const t of tuftSpecs) {
-      const tuft = new THREE.Mesh(tuftGeo, t.light ? hairLightMat : hairBaseMat);
-      tuft.position.set(...t.pos);
-      tuft.rotation.set(...t.rot);
-      tuft.scale.set(...t.scale);
-      tuft.castShadow = true;
-      this.visualRoot.add(tuft);
+    for (const lk of lockSpecs) {
+      const lock = new THREE.Mesh(lockGeo, lk.light ? hairLightMat : hairBaseMat);
+      lock.position.set(...lk.pos);
+      lock.rotation.set(...lk.rot);
+      lock.scale.set(...lk.scale);
+      lock.castShadow = true;
+      lock.userData.skipOutline = true;
+      this.visualRoot.add(lock);
     }
+
+    // Gleaming antique-gold warrior brow circlet with central crest diamond
+    const circlet = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.TorusGeometry(0.244, 0.015, 10, 32))),
+      armorGoldMat,
+    );
+    circlet.rotation.x = Math.PI / 2 - 0.12;
+    circlet.position.set(0, 1.715, 0.004);
+    circlet.scale.set(1.01, 1.06, 1.0);
+    circlet.userData.skipOutline = true;
+    const circletGem = new THREE.Mesh(
+      this.trackGeometry(toSmoothHighPoly(new THREE.OctahedronGeometry(0.03, 0))),
+      armorGoldMat,
+    );
+    circletGem.position.set(0, 1.73, 0.256);
+    circletGem.scale.set(0.85, 1.25, 0.42);
+    circletGem.userData.skipOutline = true;
+    this.visualRoot.add(circlet, circletGem);
 
     // Sculpted high-poly flowing crimson ranger cloak (Everpath reference centerpiece)
     const cloakGeo = this.trackGeometry(new THREE.PlaneGeometry(0.68, 1.08, 14, 18));
@@ -1472,11 +1530,11 @@ export class PlayerVisual {
     this.cloakMesh.userData.skipOutline = true;
     this.visualRoot.add(this.cloakMesh);
 
-    // Subtle high-poly silhouette outline preserving smooth PBR shading & SSS
+    // Subtle high-poly armor silhouette outline preserving silky face & cloak shading
     const outlineMat = applyCartoonOutlines(this.visualRoot, {
-      thickness: 0.01,
+      thickness: 0.008,
       colorHex: 0x16110e,
-      minRadius: 0.085,
+      minRadius: 0.12,
     });
     if (outlineMat) {
       this.trackMaterial(outlineMat);
@@ -1741,7 +1799,7 @@ export class PlayerVisual {
     pivot.position.set(offsetX, hipY, 0);
 
     const legGeo = this.trackGeometry(
-      createTaperedLimbGeometry(upperW * 0.54, upperW * 0.39, upperH, 6),
+      createTaperedLimbGeometry(upperW * 0.54, upperW * 0.39, upperH, 16),
     );
     const leg = new THREE.Mesh(legGeo, upperMat);
     leg.position.y = -upperH / 2;
@@ -1770,38 +1828,46 @@ export class PlayerVisual {
     const pivot = new THREE.Group();
     pivot.position.set(offsetX, shoulderY, 0);
 
-    // Short forest-green tunic sleeve on upper arm
-    const sleeveGeo = this.trackGeometry(createTaperedLimbGeometry(0.098, 0.082, 0.18, 6));
+    // Armored gambeson upper arm sleeve
+    const sleeveGeo = this.trackGeometry(createTaperedLimbGeometry(0.102, 0.084, 0.19, 16));
     const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
-    sleeve.position.y = -0.09;
+    sleeve.position.y = -0.095;
     sleeve.castShadow = true;
     sleeve.receiveShadow = true;
     pivot.add(sleeve);
 
-    // Bare muscular forearm below short sleeve
-    const forearmGeo = this.trackGeometry(createTaperedLimbGeometry(0.078, 0.068, 0.14, 6));
+    // Steel elbow cop
+    const elbowGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.082, 14, 10)));
+    const elbow = new THREE.Mesh(elbowGeo, vambraceMat);
+    elbow.position.set(0, -0.2, 0.01);
+    elbow.scale.set(1.0, 0.85, 1.05);
+    pivot.add(elbow);
+
+    // Muscular forearm transition beneath elbow
+    const forearmGeo = this.trackGeometry(createTaperedLimbGeometry(0.078, 0.068, 0.09, 14));
     const forearm = new THREE.Mesh(forearmGeo, skinMat);
-    forearm.position.y = -0.23;
+    forearm.position.y = -0.245;
     forearm.castShadow = true;
     pivot.add(forearm);
 
-    // Chunky brown leather wrist vambrace / gauntlet with dark cuff trim (matches portrait!)
-    const bracerGeo = this.trackGeometry(createTaperedLimbGeometry(0.084, 0.076, 0.15, 6));
+    // Sculpted burnished steel vambrace with antique-gold cuff trim
+    const bracerGeo = this.trackGeometry(createTaperedLimbGeometry(0.084, 0.074, 0.16, 16));
     const bracer = new THREE.Mesh(bracerGeo, vambraceMat);
     bracer.position.y = -0.34;
     bracer.castShadow = true;
     const bracerRim = new THREE.Mesh(
-      this.trackGeometry(createTaperedLimbGeometry(0.09, 0.088, 0.04, 6)),
+      this.trackGeometry(toSmoothHighPoly(new THREE.TorusGeometry(0.082, 0.012, 10, 20))),
       cuffMat,
     );
-    bracerRim.position.y = -0.275;
+    bracerRim.rotation.x = Math.PI / 2;
+    bracerRim.position.y = -0.268;
     pivot.add(bracer, bracerRim);
 
-    // Sculpted faceted hand
-    const handGeo = this.trackGeometry(toFlatFaceted(new THREE.DodecahedronGeometry(0.078, 0)));
-    const hand = new THREE.Mesh(handGeo, skinMat);
+    // Armored steel gauntlet hand
+    const handGeo = this.trackGeometry(toSmoothHighPoly(new THREE.SphereGeometry(0.076, 14, 12)));
+    const hand = new THREE.Mesh(handGeo, vambraceMat);
     hand.position.y = -0.44;
-    hand.scale.set(0.92, 1.05, 0.92);
+    hand.scale.set(0.92, 1.06, 0.92);
     hand.castShadow = true;
     pivot.add(hand);
 
