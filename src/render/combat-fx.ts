@@ -13,7 +13,7 @@ interface ParticleSlot {
   active: boolean;
 }
 
-const MAX_PARTICLES = 112;
+const MAX_PARTICLES = 180;
 
 export class HitParticlePool {
   public readonly group = new THREE.Group();
@@ -23,11 +23,11 @@ export class HitParticlePool {
 
   public constructor() {
     this.group.name = 'hit-particles';
-    // Stylized faceted low-poly shard sparks (non-blocky Megabonk impact bursts)
-    this.geometry = new THREE.OctahedronGeometry(0.14, 0);
+    // Glowing faceted HDR sparks trigger subtle emissive bloom on combat impacts
+    this.geometry = new THREE.OctahedronGeometry(0.13, 1);
 
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
-      const material = new THREE.MeshBasicMaterial({ color: 0xffd27d });
+      const material = new THREE.MeshBasicMaterial({ color: 0xffd27d, toneMapped: false });
       const mesh = new THREE.Mesh(this.geometry, material);
       mesh.visible = false;
       this.group.add(mesh);
@@ -45,22 +45,22 @@ export class HitParticlePool {
     }
   }
 
-  public burst(origin: Vec3, colorHex: number, count = 10, scale = 1): void {
+  public burst(origin: Vec3, colorHex: number, count = 12, scale = 1): void {
     for (let i = 0; i < count; i += 1) {
       const slot = this.slots[this.cursor];
       this.cursor = (this.cursor + 1) % this.slots.length;
 
       const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
-      const speed = (3.2 + Math.random() * 4.8) * Math.max(0.7, scale);
+      const speed = (3.4 + Math.random() * 5.4) * Math.max(0.7, scale);
       slot.vx = Math.cos(angle) * speed;
-      slot.vy = (2.8 + Math.random() * 4.2) * Math.max(0.7, scale);
+      slot.vy = (2.8 + Math.random() * 4.4) * Math.max(0.7, scale);
       slot.vz = Math.sin(angle) * speed;
       slot.age = 0;
-      slot.life = 0.3 + Math.random() * 0.22;
-      slot.baseScale = (0.75 + Math.random() * 0.65) * scale;
+      slot.life = 0.32 + Math.random() * 0.24;
+      slot.baseScale = (0.72 + Math.random() * 0.65) * scale;
       slot.active = true;
 
-      slot.material.color.setHex(colorHex);
+      slot.material.color.setHex(colorHex).multiplyScalar(1.45);
       slot.mesh.position.set(origin.x, origin.y, origin.z);
       slot.mesh.scale.setScalar(slot.baseScale);
       slot.mesh.rotation.set(

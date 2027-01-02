@@ -1,4 +1,4 @@
-import type { GameSettings } from '../systems/storage';
+import { DEFAULT_GRAPHICS_SETTINGS, type GameSettings, type GraphicsSettings } from '../systems/storage';
 import { createSvgIcon } from './icons';
 
 export type PauseMode = 'pause' | 'settings_only';
@@ -9,6 +9,7 @@ export interface PauseOverlayCallbacks {
   onMainMenu: () => void;
   onBackFromSettings: () => void;
   onSettingsChange: (next: GameSettings) => void;
+  onGraphicsChange?: (next: GraphicsSettings) => void;
 }
 
 export class PauseOverlay {
@@ -21,6 +22,11 @@ export class PauseOverlay {
 
   private readonly shadowsInput: HTMLInputElement;
   private readonly bloomInput: HTMLInputElement;
+  private readonly ssaoInput: HTMLInputElement;
+  private readonly volumetricsInput: HTMLInputElement;
+  private readonly reflectionsInput: HTMLInputElement;
+  private readonly motionBlurInput: HTMLInputElement;
+  private readonly colorGradeInput: HTMLInputElement;
   private readonly shakeInput: HTMLInputElement;
   private readonly soundInput: HTMLInputElement;
   private readonly volumeInput: HTMLInputElement;
@@ -33,6 +39,7 @@ export class PauseOverlay {
     sound: true,
     volume: 0.7,
   };
+  private currentGraphics: GraphicsSettings = { ...DEFAULT_GRAPHICS_SETTINGS };
   private mode: PauseMode = 'pause';
   private visible = false;
 
@@ -99,7 +106,7 @@ export class PauseOverlay {
 
     const settingsHeading = document.createElement('h2');
     settingsHeading.className = 'settings-heading';
-    settingsHeading.textContent = 'Display & Audio';
+    settingsHeading.textContent = 'Graphics & Audio';
     settingsGrid.append(settingsHeading);
 
     const emit = (): void => {
@@ -115,7 +122,23 @@ export class PauseOverlay {
       callbacks.onSettingsChange(next);
     };
 
-    const addToggleRow = (id: string, labelText: string): HTMLInputElement => {
+    const emitGraphics = (): void => {
+      const nextGfx: GraphicsSettings = {
+        ssao: this.ssaoInput.checked,
+        volumetrics: this.volumetricsInput.checked,
+        planarReflections: this.reflectionsInput.checked,
+        motionBlur: this.motionBlurInput.checked,
+        colorGrade: this.colorGradeInput.checked,
+      };
+      this.currentGraphics = nextGfx;
+      callbacks.onGraphicsChange?.(nextGfx);
+    };
+
+    const addToggleRow = (
+      id: string,
+      labelText: string,
+      onChange: () => void,
+    ): HTMLInputElement => {
       const row = document.createElement('label');
       row.className = 'setting-row';
       row.htmlFor = id;
@@ -129,7 +152,7 @@ export class PauseOverlay {
       input.id = id;
       input.type = 'checkbox';
       input.className = 'ui-switch-input';
-      input.addEventListener('change', emit);
+      input.addEventListener('change', onChange);
       const track = document.createElement('span');
       track.className = 'ui-switch-track';
       const thumb = document.createElement('span');
@@ -142,10 +165,15 @@ export class PauseOverlay {
       return input;
     };
 
-    this.shadowsInput = addToggleRow('setting-shadows', 'Soft Shadows');
-    this.bloomInput = addToggleRow('setting-bloom', 'Lamp Bloom');
-    this.shakeInput = addToggleRow('setting-shake', 'Screen Shake');
-    this.soundInput = addToggleRow('setting-sound', 'Sound Effects');
+    this.shadowsInput = addToggleRow('setting-shadows', 'Soft Shadows', emit);
+    this.bloomInput = addToggleRow('setting-bloom', 'Emissive Bloom', emit);
+    this.ssaoInput = addToggleRow('setting-ssao', 'Ambient Occlusion', emitGraphics);
+    this.volumetricsInput = addToggleRow('setting-volumetrics', 'Volumetric Light & Fog', emitGraphics);
+    this.reflectionsInput = addToggleRow('setting-reflections', 'Planar Reflections', emitGraphics);
+    this.motionBlurInput = addToggleRow('setting-motion-blur', 'Motion Blur', emitGraphics);
+    this.colorGradeInput = addToggleRow('setting-color-grade', 'Color Grading', emitGraphics);
+    this.shakeInput = addToggleRow('setting-shake', 'Screen Shake', emit);
+    this.soundInput = addToggleRow('setting-sound', 'Sound Effects', emit);
 
     const volumeRow = document.createElement('label');
     volumeRow.className = 'setting-row setting-volume-row';
@@ -187,12 +215,24 @@ export class PauseOverlay {
     container.append(this.root);
   }
 
-  public show(mode: PauseMode, settings: GameSettings): void {
+  public show(
+    mode: PauseMode,
+    settings: GameSettings,
+    graphics?: GraphicsSettings,
+  ): void {
     this.mode = mode;
     this.visible = true;
     this.currentSettings = { ...settings };
+    if (graphics) {
+      this.currentGraphics = { ...graphics };
+    }
     this.shadowsInput.checked = settings.shadows;
     this.bloomInput.checked = settings.bloom;
+    this.ssaoInput.checked = this.currentGraphics.ssao;
+    this.volumetricsInput.checked = this.currentGraphics.volumetrics;
+    this.reflectionsInput.checked = this.currentGraphics.planarReflections;
+    this.motionBlurInput.checked = this.currentGraphics.motionBlur;
+    this.colorGradeInput.checked = this.currentGraphics.colorGrade;
     this.shakeInput.checked = settings.screenShake;
     this.soundInput.checked = settings.sound;
     this.volumeInput.value = String(Math.round(settings.volume * 100));
@@ -228,6 +268,10 @@ export class PauseOverlay {
 
   public getSettings(): GameSettings {
     return { ...this.currentSettings };
+  }
+
+  public getGraphicsSettings(): GraphicsSettings {
+    return { ...this.currentGraphics };
   }
 
   public dispose(): void {

@@ -16,6 +16,12 @@ import {
   toFlatFaceted,
   type InstancedPlacement,
 } from './lowpoly';
+import {
+  applyFoliageSSS,
+  applySnowIceSSS,
+  createPbrTextureSet,
+  type PbrTextureSet,
+} from './pbr-materials';
 import { MAP_PALETTES } from './sky';
 import { createReflectivePond } from './water';
 
@@ -25,6 +31,7 @@ export interface MapBuildResult {
   staticColliders: RAPIER.Collider[];
   spawnPoints: Array<[number, number]>;
   update: (dt: number, elapsedSeconds: number, playerPos: Vec3, reducedMotion: boolean) => void;
+  setReflectionsEnabled?: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -351,81 +358,125 @@ export function buildCountrysideMap(
   const width = bounds.halfWidth * 2;
   const depth = bounds.halfDepth * 2;
 
-  const grassTex = trackTex(createStylizedSurfaceTexture('grass', 18, 18));
+  const grassPbr = createPbrTextureSet('grass', 18, 18);
+  const dirtPbr = createPbrTextureSet('dirt', 16, 16);
+  const cobblePbr = createPbrTextureSet('cobble', 8, 8);
+  const plazaCobblePbr = createPbrTextureSet('cobble', 4, 4);
+  const woodPbr = createPbrTextureSet('wood', 2, 2);
+  const pbrSets: PbrTextureSet[] = [];
+  for (const s of [grassPbr, dirtPbr, cobblePbr, plazaCobblePbr, woodPbr]) {
+    if (s) pbrSets.push(s);
+  }
+  const grassTex = grassPbr?.map ?? trackTex(createStylizedSurfaceTexture('grass', 18, 18));
   const cliffGrassTex = trackTex(createStylizedSurfaceTexture('grass', 3, 3));
-  const dirtTex = trackTex(createStylizedSurfaceTexture('dirt', 16, 16));
-  const cobbleTex = trackTex(createStylizedSurfaceTexture('cobble', 8, 8));
-  const plazaCobbleTex = trackTex(createStylizedSurfaceTexture('cobble', 4, 4));
+  const dirtTex = dirtPbr?.map ?? trackTex(createStylizedSurfaceTexture('dirt', 16, 16));
+  const cobbleTex = cobblePbr?.map ?? trackTex(createStylizedSurfaceTexture('cobble', 8, 8));
+  const plazaCobbleTex = plazaCobblePbr?.map ?? trackTex(createStylizedSurfaceTexture('cobble', 4, 4));
 
-  // Shared pastoral palette (textured low-poly Megabonk vibrancy)
+  // Shared pastoral PBR palette with roughness, AO & bump maps + foliage SSS
   const dirtMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: dirtTex ? 0xf5eadc : palette.roadColor,
       map: dirtTex,
-      roughness: 0.94,
-      flatShading: true,
+      roughnessMap: dirtPbr?.roughnessMap,
+      aoMap: dirtPbr?.aoMap,
+      aoMapIntensity: 0.6,
+      bumpMap: dirtPbr?.bumpMap,
+      bumpScale: 0.04,
+      roughness: 0.92,
     }),
   );
   const stoneMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: cobbleTex ? 0xf2ece2 : palette.pavementColor,
       map: cobbleTex,
-      roughness: 0.9,
-      flatShading: true,
+      roughnessMap: cobblePbr?.roughnessMap,
+      aoMap: cobblePbr?.aoMap,
+      aoMapIntensity: 0.65,
+      bumpMap: cobblePbr?.bumpMap,
+      bumpScale: 0.045,
+      roughness: 0.85,
     }),
   );
   const plazaCobbleMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: plazaCobbleTex ? 0xf7efe2 : palette.pavementColor,
       map: plazaCobbleTex,
-      roughness: 0.88,
-      flatShading: true,
+      roughnessMap: plazaCobblePbr?.roughnessMap,
+      aoMap: plazaCobblePbr?.aoMap,
+      aoMapIntensity: 0.65,
+      bumpMap: plazaCobblePbr?.bumpMap,
+      bumpScale: 0.04,
+      roughness: 0.84,
     }),
   );
-  const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c746c, roughness: 0.92, flatShading: true }));
-  const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7d5333, roughness: 0.87, flatShading: true }));
-  const darkWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.88, flatShading: true }));
-  const barnRedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xa63a31, roughness: 0.84, flatShading: true }));
-  const creamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf0e5cf, roughness: 0.88, flatShading: true }));
-  const ochreMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdfb874, roughness: 0.88, flatShading: true }));
-  const roofTerracotta = trackMat(new THREE.MeshStandardMaterial({ color: 0xb8523a, roughness: 0.84, flatShading: true }));
-  const roofSlate = trackMat(new THREE.MeshStandardMaterial({ color: 0x48505a, roughness: 0.84, flatShading: true }));
-  const roofDark = trackMat(new THREE.MeshStandardMaterial({ color: 0x4b423c, roughness: 0.88, flatShading: true }));
-  const awningGreen = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b7a52, roughness: 0.86, flatShading: true }));
-  const ironMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.55, roughness: 0.45, flatShading: true }));
-  const siloMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb6bec7, metalness: 0.48, roughness: 0.42, flatShading: true }));
-  const winMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb347, emissiveIntensity: 0.9, roughness: 0.35, flatShading: true }));
-  const bulbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffe4ad, emissive: 0xffa63d, emissiveIntensity: 2.8, roughness: 0.3, flatShading: true }));
-  const flowerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe65c6b, roughness: 0.85, flatShading: true }));
-  const sunflowerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf5c83b, roughness: 0.85, flatShading: true }));
-  const wheatMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdcb44c, roughness: 0.92, flatShading: true }));
-  const soilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.96, flatShading: true }));
-  const hayMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd6b14f, roughness: 0.92, flatShading: true }));
-  const pumpkinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe07628, roughness: 0.84, flatShading: true }));
-  const appleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc93530, roughness: 0.72, flatShading: true }));
-  const leafMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4b8036, roughness: 0.88, flatShading: true }));
-  const leafLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x629942, roughness: 0.88, flatShading: true }));
-  const boatMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8d5932, roughness: 0.82, flatShading: true }));
-  const reedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4c6e34, roughness: 0.9, flatShading: true }));
+  const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c746c, roughness: 0.88 }));
+  const woodMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x8f623d,
+      map: woodPbr?.map,
+      roughnessMap: woodPbr?.roughnessMap,
+      aoMap: woodPbr?.aoMap,
+      aoMapIntensity: 0.5,
+      bumpMap: woodPbr?.bumpMap,
+      bumpScale: 0.025,
+      roughness: 0.82,
+    }),
+  );
+  const darkWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.84 }));
+  const barnRedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xa63a31, roughness: 0.8 }));
+  const creamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf0e5cf, roughness: 0.86 }));
+  const ochreMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdfb874, roughness: 0.86 }));
+  const roofTerracotta = trackMat(new THREE.MeshStandardMaterial({ color: 0xb8523a, roughness: 0.78 }));
+  const roofSlate = trackMat(new THREE.MeshStandardMaterial({ color: 0x48505a, roughness: 0.76 }));
+  const roofDark = trackMat(new THREE.MeshStandardMaterial({ color: 0x4b423c, roughness: 0.84 }));
+  const awningGreen = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b7a52, roughness: 0.82 }));
+  const ironMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.75, roughness: 0.36 }));
+  const siloMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb6bec7, metalness: 0.72, roughness: 0.32 }));
+  const winMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb347, emissiveIntensity: 1.4, roughness: 0.3 }));
+  const bulbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffe4ad, emissive: 0xffa63d, emissiveIntensity: 3.1, roughness: 0.25 }));
+  const flowerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe65c6b, roughness: 0.72 }));
+  const sunflowerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf5c83b, roughness: 0.72 }));
+  const wheatMat = trackMat(
+    applyFoliageSSS(new THREE.MeshStandardMaterial({ color: 0xdcb44c, roughness: 0.84 }), 0xffd970),
+  );
+  const soilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.94 }));
+  const hayMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd6b14f, roughness: 0.88 }));
+  const pumpkinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe07628, roughness: 0.68 }));
+  const appleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc93530, roughness: 0.42 }));
+  const leafMat = trackMat(
+    applyFoliageSSS(new THREE.MeshStandardMaterial({ color: 0x4b8036, roughness: 0.72 }), 0x9fe052),
+  );
+  const leafLightMat = trackMat(
+    applyFoliageSSS(new THREE.MeshStandardMaterial({ color: 0x629942, roughness: 0.7 }), 0xc8f06a),
+  );
+  const boatMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8d5932, roughness: 0.74 }));
+  const reedMat = trackMat(
+    applyFoliageSSS(new THREE.MeshStandardMaterial({ color: 0x4c6e34, roughness: 0.78 }), 0xa4d662),
+  );
 
-  // Far outer meadow apron fading into bright midday horizon
+  // Far outer meadow apron fading into bright golden-hour horizon
   const apron = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(width + 150, 0.8, depth + 150)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x4f7836, roughness: 0.95, flatShading: true })),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x4f7836, roughness: 0.95 })),
   );
   apron.position.y = -0.46;
   apron.receiveShadow = true;
   group.add(apron);
 
-  // Main playable green meadow (painterly low-poly grass texture)
+  // Main playable green meadow (full PBR grass maps)
   const ground = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(width, 1, depth)),
     trackMat(
       new THREE.MeshStandardMaterial({
         color: grassTex ? 0xf6fff0 : palette.groundColor,
         map: grassTex,
-        roughness: 0.92,
-        flatShading: true,
+        roughnessMap: grassPbr?.roughnessMap,
+        aoMap: grassPbr?.aoMap,
+        aoMapIntensity: 0.55,
+        bumpMap: grassPbr?.bumpMap,
+        bumpScale: 0.035,
+        roughness: 0.88,
       }),
     ),
   );
@@ -547,8 +598,8 @@ export function buildCountrysideMap(
     trackGeo,
   );
 
-  // True planar reflection pond in SE quadrant (+ pier, moored rowboat & reeds)
-  const pond = createReflectivePond(22, 22, 9.2);
+  // True Fresnel planar reflection pond in SE quadrant (+ pier, moored rowboat & reeds)
+  const pond = createReflectivePond(22, 22, 9.2, 'countryside', 0);
   group.add(pond.group);
   const pier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.36, 7.6)), woodMat);
   pier.position.set(22, 0.18, 13.8);
@@ -1202,8 +1253,12 @@ export function buildCountrysideMap(
         }
       }
     },
+    setReflectionsEnabled: (enabled: boolean): void => {
+      pond.setReflectionsEnabled(enabled);
+    },
     dispose: (): void => {
       pond.dispose();
+      for (const s of pbrSets) s.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const t of textures) t.dispose();
@@ -1384,76 +1439,99 @@ export function buildSnowMap(
   const width = bounds.halfWidth * 2;
   const depth = bounds.halfDepth * 2;
 
-  const snowTex = trackTex(createStylizedSurfaceTexture('snow', 16, 16));
+  const snowPbr = createPbrTextureSet('snow', 16, 16);
+  const snowCobblePbr = createPbrTextureSet('cobble', 8, 8);
+  const icePbr = createPbrTextureSet('ice', 3, 3);
+  const snowPbrSets: PbrTextureSet[] = [];
+  for (const s of [snowPbr, snowCobblePbr, icePbr]) {
+    if (s) snowPbrSets.push(s);
+  }
+  const snowTex = snowPbr?.map ?? trackTex(createStylizedSurfaceTexture('snow', 16, 16));
   const snowCapTex = trackTex(createStylizedSurfaceTexture('snow', 3, 3));
-  const snowCobbleTex = trackTex(createStylizedSurfaceTexture('cobble', 8, 8));
+  const snowCobbleTex = snowCobblePbr?.map ?? trackTex(createStylizedSurfaceTexture('cobble', 8, 8));
 
   const trailMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: snowCobbleTex ? 0x7b8999 : palette.roadColor,
       map: snowCobbleTex,
-      roughness: 0.86,
-      flatShading: true,
+      roughnessMap: snowCobblePbr?.roughnessMap,
+      aoMap: snowCobblePbr?.aoMap,
+      aoMapIntensity: 0.6,
+      bumpMap: snowCobblePbr?.bumpMap,
+      bumpScale: 0.04,
+      roughness: 0.82,
     }),
   );
-  const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7b8ea1, roughness: 0.88, flatShading: true }));
-  const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x56687a, roughness: 0.9, flatShading: true }));
-  const logMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b472d, roughness: 0.88, flatShading: true }));
-  const darkLogMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.9, flatShading: true }));
+  const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7b8ea1, roughness: 0.84 }));
+  const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x56687a, roughness: 0.86 }));
+  const logMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b472d, roughness: 0.82 }));
+  const darkLogMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x452d1d, roughness: 0.86 }));
   const capMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: snowCapTex ? 0xf5faff : 0xeaf2fa,
-      map: snowCapTex,
-      roughness: 0.85,
-      flatShading: true,
-    }),
+    applySnowIceSSS(
+      new THREE.MeshStandardMaterial({
+        color: snowCapTex ? 0xf5faff : 0xeaf2fa,
+        map: snowCapTex,
+        roughnessMap: snowPbr?.roughnessMap,
+        bumpMap: snowPbr?.bumpMap,
+        bumpScale: 0.025,
+        roughness: 0.78,
+      }),
+      0xffdfd2,
+    ),
   );
   const iceMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x9ed2f2,
-      roughness: 0.08,
-      metalness: 0.25,
-      envMapIntensity: 2.4,
-      flatShading: true,
-    }),
+    applySnowIceSSS(
+      new THREE.MeshStandardMaterial({
+        color: 0x9ed2f2,
+        roughnessMap: icePbr?.roughnessMap,
+        bumpMap: icePbr?.bumpMap,
+        bumpScale: 0.02,
+        roughness: 0.14,
+        metalness: 0.35,
+        envMapIntensity: 2.2,
+      }),
+      0x6cd8ff,
+    ),
   );
   const crystalMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x8be2ff,
-      emissive: 0x2f88b8,
-      emissiveIntensity: 0.7,
-      roughness: 0.16,
-      metalness: 0.35,
-      flatShading: true,
-    }),
+    applySnowIceSSS(
+      new THREE.MeshStandardMaterial({
+        color: 0x8be2ff,
+        emissive: 0x2f88b8,
+        emissiveIntensity: 0.85,
+        roughness: 0.14,
+        metalness: 0.42,
+      }),
+      0x7de8ff,
+    ),
   );
   const amberWinMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffe2a8,
       emissive: 0xff9b36,
-      emissiveIntensity: 1.9,
-      roughness: 0.25,
-      flatShading: true,
+      emissiveIntensity: 2.2,
+      roughness: 0.22,
     }),
   );
   const flameMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffd28a,
       emissive: 0xff8024,
-      emissiveIntensity: 3.0,
-      roughness: 0.3,
-      flatShading: true,
+      emissiveIntensity: 3.4,
+      roughness: 0.25,
     }),
   );
-  const bannerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb83735, roughness: 0.84, flatShading: true }));
-  const carrotMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe87c24, roughness: 0.8, flatShading: true }));
-  const coalMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.85, flatShading: true }));
-  const pineMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2d544c, roughness: 0.9, flatShading: true }));
-  const ironMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b424d, metalness: 0.58, roughness: 0.42, flatShading: true }));
+  const bannerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb83735, roughness: 0.8 }));
+  const carrotMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe87c24, roughness: 0.76 }));
+  const coalMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.82 }));
+  const pineMat = trackMat(
+    applyFoliageSSS(new THREE.MeshStandardMaterial({ color: 0x2d544c, roughness: 0.84 }), 0x6ca89e),
+  );
+  const ironMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b424d, metalness: 0.76, roughness: 0.34 }));
 
   const apron = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(width + 150, 0.8, depth + 150)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xb5c9de, roughness: 0.92, flatShading: true })),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xb5c9de, roughness: 0.9 })),
   );
   apron.position.y = -0.46;
   apron.receiveShadow = true;
@@ -1465,8 +1543,12 @@ export function buildSnowMap(
       new THREE.MeshStandardMaterial({
         color: snowTex ? 0xf4f9ff : palette.groundColor,
         map: snowTex,
-        roughness: 0.88,
-        flatShading: true,
+        roughnessMap: snowPbr?.roughnessMap,
+        aoMap: snowPbr?.aoMap,
+        aoMapIntensity: 0.55,
+        bumpMap: snowPbr?.bumpMap,
+        bumpScale: 0.032,
+        roughness: 0.84,
       }),
     ),
   );
@@ -1493,14 +1575,16 @@ export function buildSnowMap(
   centerPlaza.receiveShadow = true;
   group.add(trailNS, trailEW, boardN, boardS, centerPlaza);
 
-  // Shiny reflective ice patches (PMREM envMap reflection)
+  // Mirrored frozen glacier planar reflection pond (SE) + frosted ice patches
+  const frozenPond = createReflectivePond(22, 22, 8.2, 'snow', 0.28);
+  group.add(frozenPond.group);
+
   const iceSpecs: Array<[number, number, number]> = [
-    [22, 22, 8.2],
     [-19, 12, 5.8],
     [12, -20, 5.6],
   ];
   for (const [ix, iz, r] of iceSpecs) {
-    const patch = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(r, 18)), iceMat);
+    const patch = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(r, 32)), iceMat);
     patch.rotation.x = -Math.PI / 2;
     patch.position.set(ix, 0.03, iz);
     patch.receiveShadow = true;
@@ -1850,6 +1934,7 @@ export function buildSnowMap(
     staticColliders,
     spawnPoints,
     update: (dt: number, elapsedSeconds: number, playerPos: Vec3, reducedMotion: boolean): void => {
+      frozenPond.update(elapsedSeconds);
       if (reducedMotion) {
         return;
       }
@@ -1867,7 +1952,12 @@ export function buildSnowMap(
       attr.needsUpdate = true;
       snowPoints.position.set(playerPos.x, 0, playerPos.z);
     },
+    setReflectionsEnabled: (enabled: boolean): void => {
+      frozenPond.setReflectionsEnabled(enabled);
+    },
     dispose: (): void => {
+      frozenPond.dispose();
+      for (const s of snowPbrSets) s.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const t of textures) t.dispose();

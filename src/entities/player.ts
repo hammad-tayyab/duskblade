@@ -18,7 +18,13 @@ import {
   createTaperedLimbGeometry,
   createTaperedTorsoGeometry,
   toFlatFaceted,
+  toSmoothHighPoly,
 } from '../render/lowpoly';
+import {
+  applySkinSSS,
+  createPbrTextureSet,
+  type PbrTextureSet,
+} from '../render/pbr-materials';
 
 export interface PlayerInputFrame {
   forwardInput: number;
@@ -632,6 +638,10 @@ export class PlayerVisual {
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private readonly pbrSets: PbrTextureSet[] = [];
+  private readonly cloakMesh: THREE.Mesh;
+  private readonly cloakBasePositions: Float32Array;
+  private cloakPhase = 0;
 
   private stridePhase = 0;
   private dashLean = 0;
@@ -647,50 +657,78 @@ export class PlayerVisual {
     this.visualRoot.name = 'player-visual-root';
     this.root.add(this.visualRoot);
 
+    const fabricPbr = createPbrTextureSet('fabric', 2, 2);
+    const leatherPbr = createPbrTextureSet('wood', 2, 2);
+    const metalPbr = createPbrTextureSet('metal', 1, 1);
+    const skinPbr = createPbrTextureSet('skin', 1, 1);
+    for (const set of [fabricPbr, leatherPbr, metalPbr, skinPbr]) {
+      if (set) {
+        this.pbrSets.push(set);
+      }
+    }
+
     const skinMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0xebb78d,
-        roughness: 0.76,
-        metalness: 0.02,
-        flatShading: true,
-      }),
+      applySkinSSS(
+        new THREE.MeshStandardMaterial({
+          color: 0xebb78d,
+          roughness: 0.56,
+          metalness: 0.02,
+          roughnessMap: skinPbr?.roughnessMap,
+          bumpMap: skinPbr?.bumpMap,
+          bumpScale: 0.008,
+        }),
+      ),
     );
-    // Forest-green adventurer tunic (matches portrait)
+    // Forest-green adventurer tunic (smooth high-poly woven fabric PBR)
     this.torsoMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x3b7b37,
-        roughness: 0.76,
+        roughness: 0.78,
         metalness: 0.04,
+        roughnessMap: fabricPbr?.roughnessMap,
+        aoMap: fabricPbr?.aoMap,
+        aoMapIntensity: 0.55,
+        bumpMap: fabricPbr?.bumpMap,
+        bumpScale: 0.015,
         emissive: 0x000000,
         emissiveIntensity: 0,
-        flatShading: true,
       }),
     );
     const pantsMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x2f3845,
-        roughness: 0.86,
+        roughness: 0.84,
         metalness: 0.04,
-        flatShading: true,
+        roughnessMap: fabricPbr?.roughnessMap,
+        aoMap: fabricPbr?.aoMap,
+        aoMapIntensity: 0.5,
       }),
     );
     const leatherMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x62391c,
-        roughness: 0.82,
-        metalness: 0.05,
-        flatShading: true,
+        roughness: 0.58,
+        metalness: 0.08,
+        roughnessMap: leatherPbr?.roughnessMap,
+        aoMap: leatherPbr?.aoMap,
+        aoMapIntensity: 0.55,
+        bumpMap: leatherPbr?.bumpMap,
+        bumpScale: 0.018,
       }),
     );
-    // Warm tanned-brown leather vest & armor material (receives hit/dash glow alongside tunic)
+    // Warm oiled tanned-brown leather vest & armor material
     this.visorMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x874e26,
-        roughness: 0.74,
-        metalness: 0.06,
+        roughness: 0.52,
+        metalness: 0.1,
+        roughnessMap: leatherPbr?.roughnessMap,
+        aoMap: leatherPbr?.aoMap,
+        aoMapIntensity: 0.5,
+        bumpMap: leatherPbr?.bumpMap,
+        bumpScale: 0.016,
         emissive: 0x000000,
         emissiveIntensity: 0,
-        flatShading: true,
       }),
     );
 
@@ -729,7 +767,14 @@ export class PlayerVisual {
       new THREE.MeshStandardMaterial({ color: 0x1e2c36, roughness: 0.88, flatShading: true }),
     );
     const silverBuckleMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xc2cbd4, metalness: 0.78, roughness: 0.28, flatShading: true }),
+      new THREE.MeshStandardMaterial({
+        color: 0xd0d9e3,
+        metalness: 0.88,
+        roughness: 0.22,
+        roughnessMap: metalPbr?.roughnessMap,
+        bumpMap: metalPbr?.bumpMap,
+        bumpScale: 0.01,
+      }),
     );
     const hairBaseMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x5d3419, roughness: 0.84, flatShading: true }),
@@ -759,7 +804,13 @@ export class PlayerVisual {
       new THREE.MeshStandardMaterial({ color: 0xf8f3eb, roughness: 0.4, flatShading: true }),
     );
     const noseSkinMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xe0a278, roughness: 0.76, flatShading: true }),
+      applySkinSSS(
+        new THREE.MeshStandardMaterial({
+          color: 0xe0a278,
+          roughness: 0.56,
+          roughnessMap: skinPbr?.roughnessMap,
+        }),
+      ),
     );
     const bedrollMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x4c6e44, roughness: 0.88, flatShading: true }),
@@ -1384,9 +1435,46 @@ export class PlayerVisual {
       this.visualRoot.add(tuft);
     }
 
-    // Crisp Megabonk-style dark ink silhouette outlines around the hero & weapons
+    // Sculpted high-poly flowing crimson ranger cloak (Everpath reference centerpiece)
+    const cloakGeo = this.trackGeometry(new THREE.PlaneGeometry(0.68, 1.08, 14, 18));
+    // Anchor top edge at y=0, drape downward and flare gracefully toward hem
+    const cPos = cloakGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < cPos.count; i += 1) {
+      const x = cPos.getX(i);
+      const y = cPos.getY(i) - 0.54; // 0 at shoulders down to -1.08 at hem
+      const t = Math.min(1, Math.max(0, -y / 1.08));
+      const flare = 1 + t * 0.42;
+      const drapeZ = -0.05 - t * t * 0.22 + Math.cos(x * 8.0) * 0.02 * t;
+      cPos.setXYZ(i, x * flare, y, drapeZ);
+    }
+    cPos.needsUpdate = true;
+    toSmoothHighPoly(cloakGeo);
+    this.cloakBasePositions = new Float32Array(cPos.array);
+
+    const cloakMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x8f2424,
+        roughness: 0.76,
+        metalness: 0.04,
+        roughnessMap: fabricPbr?.roughnessMap,
+        aoMap: fabricPbr?.aoMap,
+        aoMapIntensity: 0.6,
+        bumpMap: fabricPbr?.bumpMap,
+        bumpScale: 0.018,
+        side: THREE.DoubleSide,
+      }),
+    );
+    this.cloakMesh = new THREE.Mesh(cloakGeo, cloakMat);
+    this.cloakMesh.name = 'hero-cloak';
+    this.cloakMesh.position.set(0, 1.32, -0.14);
+    this.cloakMesh.castShadow = true;
+    this.cloakMesh.receiveShadow = true;
+    this.cloakMesh.userData.skipOutline = true;
+    this.visualRoot.add(this.cloakMesh);
+
+    // Subtle high-poly silhouette outline preserving smooth PBR shading & SSS
     const outlineMat = applyCartoonOutlines(this.visualRoot, {
-      thickness: 0.02,
+      thickness: 0.01,
       colorHex: 0x16110e,
       minRadius: 0.085,
     });
@@ -1433,20 +1521,41 @@ export class PlayerVisual {
       group.visible = id === weaponId;
     }
     this.root.position.set(0, 0, 0);
-    this.visualRoot.rotation.set(0, -0.32 + Math.sin(elapsedSeconds * 0.6) * 0.08, 0);
-    const breathe = 1 + Math.sin(elapsedSeconds * 2.2) * 0.018;
+    // Everpath-inspired heroic 3/4 rear silhouette facing outward toward the golden-hour vista
+    this.visualRoot.rotation.set(0, Math.PI - 0.36 + Math.sin(elapsedSeconds * 0.45) * 0.04, 0);
+    const breathe = 1 + Math.sin(elapsedSeconds * 1.9) * 0.015;
     this.visualRoot.scale.set(1 / Math.sqrt(breathe), breathe, 1 / Math.sqrt(breathe));
-    this.visualRoot.position.y = Math.sin(elapsedSeconds * 2.2) * 0.015;
-    this.leftLegPivot.rotation.x = 0.06;
-    this.rightLegPivot.rotation.x = -0.06;
-    this.leftArmPivot.rotation.x = -0.18 + Math.sin(elapsedSeconds * 1.8) * 0.04;
-    this.rightArmPivot.rotation.x = -0.42 + Math.sin(elapsedSeconds * 1.8 + 1.0) * 0.05;
+    this.visualRoot.position.y = Math.sin(elapsedSeconds * 1.9) * 0.012;
+    this.leftLegPivot.rotation.x = 0.08;
+    this.rightLegPivot.rotation.x = -0.08;
+    this.leftArmPivot.rotation.x = -0.1 + Math.sin(elapsedSeconds * 1.4) * 0.03;
+    this.rightArmPivot.rotation.x = -0.32 + Math.sin(elapsedSeconds * 1.4 + 0.8) * 0.04;
     this.leftArmPivot.position.z = 0;
     this.rightArmPivot.position.z = 0;
+    this.animateCloak(elapsedSeconds, 0.35);
     this.dashRingMesh.visible = false;
     this.shadowBlobMesh.position.y = 0.022;
     this.shadowBlobMesh.scale.setScalar(1);
     this.shadowBlobMat.opacity = 0.36;
+  }
+
+  private animateCloak(elapsedSeconds: number, speedFactor: number): void {
+    const pos = this.cloakMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const base = this.cloakBasePositions;
+    const wind = 0.065 + speedFactor * 0.14;
+    const lift = speedFactor * 0.32;
+    for (let i = 0; i < pos.count; i += 1) {
+      const bx = base[i * 3];
+      const by = base[i * 3 + 1];
+      const bz = base[i * 3 + 2];
+      const t = Math.min(1, Math.max(0, -by / 1.08));
+      const wave =
+        Math.sin(elapsedSeconds * (3.2 + speedFactor * 4.5) - t * 4.2 + bx * 3.0) * wind * t * t;
+      const swayX = Math.sin(elapsedSeconds * 2.1 - t * 2.5) * 0.04 * t;
+      pos.setXYZ(i, bx + swayX, by + Math.abs(wave) * 0.18 * t, bz - lift * t * t + wave);
+    }
+    pos.needsUpdate = true;
+    this.cloakMesh.geometry.computeVertexNormals();
   }
 
   public sync(
@@ -1561,6 +1670,10 @@ export class PlayerVisual {
     this.dashLean += (targetLean - this.dashLean) * (1 - Math.exp(-16 * deltaSeconds));
     this.visualRoot.rotation.x = this.dashLean;
 
+    this.cloakPhase += deltaSeconds;
+    const cloakSpeed = !isAlive ? 0 : isDashing ? 1.8 : isMoving ? 0.95 : 0.25;
+    this.animateCloak(this.cloakPhase, cloakSpeed);
+
     // Keep emissive below bloom threshold (1.25) so only street lamps bloom
     if (isHitFlashing) {
       this.torsoMaterial.emissive.setHex(0xff5245);
@@ -1605,6 +1718,11 @@ export class PlayerVisual {
       material.dispose();
     }
     this.materials.length = 0;
+
+    for (const set of this.pbrSets) {
+      set.dispose();
+    }
+    this.pbrSets.length = 0;
   }
 
   private createLimb(

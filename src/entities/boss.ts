@@ -19,6 +19,7 @@ import {
   createTaperedTorsoGeometry,
   toFlatFaceted,
 } from '../render/lowpoly';
+import { applySkinSSS } from '../render/pbr-materials';
 
 export interface IronGolemStats {
   maxHp: number;
@@ -378,34 +379,31 @@ export class IronGolemVisual {
     this.armorMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x4b525c,
-        metalness: 0.78,
-        roughness: 0.34,
-        envMapIntensity: 1.6,
+        metalness: 0.84,
+        roughness: 0.28,
+        envMapIntensity: 1.85,
         emissive: 0x000000,
         emissiveIntensity: 0,
-        flatShading: true,
       }),
     );
     const darkJointMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x26292e,
-        metalness: 0.5,
-        roughness: 0.6,
-        flatShading: true,
+        metalness: 0.62,
+        roughness: 0.48,
       }),
     );
-    // Keep core emissive below bloom threshold (1.25) so only street lamps bloom
+    // Luminous molten core catches bloom softly
     this.coreMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xffb347,
-        emissive: 0xff7b1c,
-        emissiveIntensity: 0.95,
-        roughness: 0.25,
-        flatShading: true,
+        color: 0xffc05e,
+        emissive: 0xff8224,
+        emissiveIntensity: 1.55,
+        roughness: 0.2,
       }),
     );
 
-    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.25, 0.19, 1.06, 6));
+    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.25, 0.19, 1.06, 16));
     this.leftLegPivot.position.set(-0.42, 1.05, 0);
     const lLeg = new THREE.Mesh(legGeo, this.armorMat);
     lLeg.position.y = -0.525;
@@ -1066,30 +1064,28 @@ export class ButcherVisual {
     this.root.add(this.bodyGroup);
 
     const skinMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xd9a78b, roughness: 0.82, flatShading: true }),
+      applySkinSSS(new THREE.MeshStandardMaterial({ color: 0xd9a78b, roughness: 0.6 })),
     );
     const pantsMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x2b2626, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x2b2626, roughness: 0.84 }),
     );
     this.apronMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x912925,
-        roughness: 0.78,
+        roughness: 0.72,
         emissive: 0x000000,
         emissiveIntensity: 0,
-        flatShading: true,
       }),
     );
     const steelMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xd0d7e0,
-        metalness: 0.86,
-        roughness: 0.24,
-        flatShading: true,
+        metalness: 0.9,
+        roughness: 0.2,
       }),
     );
 
-    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.2, 0.14, 0.92, 6));
+    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.2, 0.14, 0.92, 16));
     this.leftLegPivot.position.set(-0.3, 0.92, 0);
     const lLeg = new THREE.Mesh(legGeo, pantsMat);
     lLeg.position.y = -0.46;

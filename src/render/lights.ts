@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Vec3 } from '../systems/physics';
-import { MAP_PALETTES, type MapMood } from './sky';
+import { SHARED_SSS_SUN_DIR } from './pbr-materials';
+import { createGoldenHourHdriScene, MAP_PALETTES, type MapMood } from './sky';
 
 export interface LightingOptions {
   shadowsEnabled: boolean;
@@ -17,24 +17,36 @@ export interface LightingRig {
   dispose: () => void;
 }
 
-// Cache RoomEnvironment PMREM texture per renderer so switching maps is instant
-const pmremCache = new WeakMap<THREE.WebGLRenderer, THREE.WebGLRenderTarget>();
+// Cache Golden-Hour HDRI PMREM render targets per (renderer, mood) so biome switches are instant
+const pmremCacheByRenderer = new WeakMap<
+  THREE.WebGLRenderer,
+  Partial<Record<MapMood, THREE.WebGLRenderTarget>>
+>();
 
-const SHADOW_FRUSTUM_HALF = 34;
+const SHADOW_FRUSTUM_HALF = 32;
 const SHADOW_MAP_SIZE = 2048;
-const SUN_RIG_DISTANCE = 52;
+const SUN_RIG_DISTANCE = 54;
 
-function getOrCreateEnvTarget(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
-  const existing = pmremCache.get(renderer);
+function getOrCreateGoldenHourEnvTarget(
+  renderer: THREE.WebGLRenderer,
+  mood: MapMood,
+): THREE.WebGLRenderTarget {
+  let byMood = pmremCacheByRenderer.get(renderer);
+  if (!byMood) {
+    byMood = {};
+    pmremCacheByRenderer.set(renderer, byMood);
+  }
+  const existing = byMood[mood];
   if (existing) {
     return existing;
   }
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const roomEnvironment = new RoomEnvironment();
-  const envTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
-  roomEnvironment.dispose();
+  const hdriScene = createGoldenHourHdriScene(mood);
+  const envTarget = pmremGenerator.fromScene(hdriScene, 0.03);
+  const disposeHdri = hdriScene.userData.disposeHdri as (() => void) | undefined;
+  disposeHdri?.();
   pmremGenerator.dispose();
-  pmremCache.set(renderer, envTarget);
+  byMood[mood] = envTarget;
   return envTarget;
 }
 
@@ -48,11 +60,15 @@ export function createLightingRig(
   const sunDirection = new THREE.Vector3(...palette.sunPosition).normalize();
   const sunOffset = sunDirection.clone().multiplyScalar(SUN_RIG_DISTANCE);
 
+  // Sync shared SSS sun direction so all subsurface-scattered materials match the biome sun
+  SHARED_SSS_SUN_DIR.copy(sunDirection);
+
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = palette.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = options.shadowsEnabled;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Three.js 0.188 uses PCFShadowMap (PCFSoftShadowMap was removed); radius gives silky soft penumbras
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const sunLight = new THREE.DirectionalLight(palette.sunColor, palette.sunIntensity);
   sunLight.name = 'sun-light';
@@ -60,13 +76,13 @@ export function createLightingRig(
   sunLight.castShadow = options.shadowsEnabled;
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 128;
+  sunLight.shadow.camera.far = 136;
   sunLight.shadow.camera.left = -SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.right = SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.top = SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_HALF;
-  sunLight.shadow.bias = -0.00055;
-  sunLight.shadow.normalBias = 0.048;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.035;
   sunLight.shadow.radius = 4.5;
   scene.add(sunLight);
   scene.add(sunLight.target);
@@ -79,12 +95,12 @@ export function createLightingRig(
   fillLight.name = 'sky-fill-light';
   scene.add(fillLight);
 
-  const envTarget = getOrCreateEnvTarget(renderer);
+  const envTarget = getOrCreateGoldenHourEnvTarget(renderer, mood);
   const envMapTexture = envTarget.texture;
   scene.environment = envMapTexture;
   scene.environmentIntensity = palette.environmentIntensity;
 
-  // World-space texel snap step to eliminate shadow edge shimmer when camera/player moves
+  // World-space texel snap step eliminates shadow edge shimmer as the camera/player moves
   const texelSnap = (SHADOW_FRUSTUM_HALF * 2) / SHADOW_MAP_SIZE;
 
   return {

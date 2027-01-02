@@ -21,6 +21,7 @@ import {
   createTaperedTorsoGeometry,
   toFlatFaceted,
 } from '../render/lowpoly';
+import { applySkinSSS } from '../render/pbr-materials';
 
 export type EnemyArchetypeId =
   | 'villager'
@@ -648,60 +649,53 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
   const beardGeo = toFlatFaceted(new THREE.ConeGeometry(0.16, 0.24, 5));
   beardGeo.rotateX(Math.PI);
 
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xdfb190,
-    roughness: 0.82,
-    flatShading: true,
-  });
+  const skinMat = applySkinSSS(
+    new THREE.MeshStandardMaterial({
+      color: 0xdfb190,
+      roughness: 0.62,
+      metalness: 0.02,
+    }),
+  );
   const pantsMat = new THREE.MeshStandardMaterial({
     color: 0x3b3632,
-    roughness: 0.88,
-    flatShading: true,
+    roughness: 0.85,
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: 0x4d3423,
-    roughness: 0.88,
-    flatShading: true,
+    roughness: 0.82,
   });
   const woodMat = new THREE.MeshStandardMaterial({
     color: 0x7c502b,
-    roughness: 0.84,
-    flatShading: true,
+    roughness: 0.78,
   });
   const metalMat = new THREE.MeshStandardMaterial({
     color: 0xbac3ce,
-    metalness: 0.82,
-    roughness: 0.28,
-    flatShading: true,
+    metalness: 0.86,
+    roughness: 0.24,
   });
   const shieldMat = new THREE.MeshStandardMaterial({
     color: 0x2f4359,
-    metalness: 0.52,
-    roughness: 0.45,
-    flatShading: true,
+    metalness: 0.62,
+    roughness: 0.36,
   });
   const rockMat = new THREE.MeshStandardMaterial({
     color: 0x7a7672,
-    roughness: 0.9,
-    flatShading: true,
+    roughness: 0.88,
   });
   const eyeDarkMat = new THREE.MeshBasicMaterial({ color: 0x181414 });
   const eyeGlowAmberMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
   const eyeGlowCyanMat = new THREE.MeshBasicMaterial({ color: 0x80e5ff });
   const strawMat = new THREE.MeshStandardMaterial({
     color: 0xd4b252,
-    roughness: 0.9,
-    flatShading: true,
+    roughness: 0.88,
   });
   const bandanaMat = new THREE.MeshStandardMaterial({
     color: 0x9c2f2c,
-    roughness: 0.85,
-    flatShading: true,
+    roughness: 0.82,
   });
   const boneMat = new THREE.MeshStandardMaterial({
     color: 0xebe4d5,
-    roughness: 0.65,
-    flatShading: true,
+    roughness: 0.56,
   });
   const hpBgMat = new THREE.MeshBasicMaterial({
     color: 0x1a1412,
@@ -723,7 +717,7 @@ export function createVillagerSharedAssets(): VillagerSharedAssets {
     opacity: 0.32,
     depthWrite: false,
   });
-  const outlineMat = createCartoonOutlineMaterial(0.023, 0x16110e);
+  const outlineMat = createCartoonOutlineMaterial(0.011, 0x16110e);
   const alertGeo = toFlatFaceted(new THREE.OctahedronGeometry(0.16, 0));
   alertGeo.scale(0.65, 1.45, 0.65);
   const alertMat = new THREE.MeshBasicMaterial({ color: 0xffd24a });

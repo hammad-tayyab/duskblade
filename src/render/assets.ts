@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ModelManifestEntry } from '../data';
+import { createPbrTextureSet, type PbrTextureSet } from './pbr-materials';
 
 export class ModelLoadError extends Error {
   public readonly modelId: string;
@@ -22,7 +23,10 @@ export interface LoadedModelRegistry {
   dispose(): void;
 }
 
-function normalizeModelMaterials(root: THREE.Object3D): void {
+function normalizeModelMaterials(
+  root: THREE.Object3D,
+  sharedMicroPbr: PbrTextureSet | null,
+): void {
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) {
       return;
@@ -33,9 +37,22 @@ function normalizeModelMaterials(root: THREE.Object3D): void {
     const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of materials) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        // Keep painted Kenney surfaces rich under ACES exposure 1.0
-        mat.roughness = Math.max(mat.roughness, 0.72);
-        mat.metalness = Math.min(mat.metalness, 0.15);
+        // Keep painted Kenney surfaces rich under golden-hour HDRI + ACES exposure 1.0
+        mat.roughness = Math.max(mat.roughness, 0.62);
+        mat.metalness = Math.min(mat.metalness, 0.22);
+        if (sharedMicroPbr) {
+          if (!mat.roughnessMap) {
+            mat.roughnessMap = sharedMicroPbr.roughnessMap;
+          }
+          if (!mat.aoMap) {
+            mat.aoMap = sharedMicroPbr.aoMap;
+            mat.aoMapIntensity = 0.55;
+          }
+          if (!mat.bumpMap) {
+            mat.bumpMap = sharedMicroPbr.bumpMap;
+            mat.bumpScale = 0.016;
+          }
+        }
         mat.needsUpdate = true;
       }
     }
@@ -80,6 +97,7 @@ function collectDisposableResources(
 function loadSingleGltf(
   loader: GLTFLoader,
   entry: ModelManifestEntry,
+  sharedMicroPbr: PbrTextureSet | null,
   signal?: AbortSignal,
 ): Promise<THREE.Object3D> {
   if (signal?.aborted) {
@@ -100,7 +118,7 @@ function loadSingleGltf(
           reject(new DOMException('Model loading aborted', 'AbortError'));
           return;
         }
-        normalizeModelMaterials(gltf.scene);
+        normalizeModelMaterials(gltf.scene, sharedMicroPbr);
         resolve(gltf.scene);
       },
       undefined,
@@ -118,11 +136,12 @@ export async function loadModelRegistry(
 ): Promise<LoadedModelRegistry> {
   const loader = new GLTFLoader();
   const templates = new Map<string, THREE.Object3D>();
+  const sharedMicroPbr = createPbrTextureSet('stone', 2, 2);
   let disposed = false;
 
   const results = await Promise.all(
     manifest.map(async (entry) => {
-      const scene = await loadSingleGltf(loader, entry, signal);
+      const scene = await loadSingleGltf(loader, entry, sharedMicroPbr, signal);
       return { id: entry.id, scene };
     }),
   );
@@ -153,6 +172,7 @@ export async function loadModelRegistry(
       for (const tex of textures) {
         tex.dispose();
       }
+      sharedMicroPbr?.dispose();
       for (const mat of materials) {
         mat.dispose();
       }

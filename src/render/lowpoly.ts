@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ArenaBounds } from '../data';
+import { applyFoliageSSS, applySnowIceSSS } from './pbr-materials';
 import type { MapMood } from './sky';
 
 export interface InstancedPlacement {
@@ -22,21 +23,25 @@ function seededNoise(x: number, y: number, z: number, seed: number): number {
 }
 
 /**
- * Ensures geometry is non-indexed with crisp flat normals so every polygon catches
- * directional sunset light cleanly in the stylized low-poly aesthetic.
+ * Computes welded smooth vertex normals for high-poly sculpted PBR silhouettes.
  */
-export function toFlatFaceted(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const flat = geo.index ? geo.toNonIndexed() : geo;
-  if (flat !== geo) {
-    geo.dispose();
-  }
-  flat.computeVertexNormals();
-  return flat;
+export function toSmoothHighPoly(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
- * Perturbs vertices deterministically by position (preserving shared seams before
- * splitting to flat shading) to produce organic faceted low-poly rocks, foliage, and peaks.
+ * Legacy helper name retained for API compatibility across entities/maps.
+ * Now preserves smooth high-poly vertex normals so PBR shading, soft shadows,
+ * roughness maps, and subsurface scattering read cleanly.
+ */
+export function toFlatFaceted(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  return toSmoothHighPoly(geo);
+}
+
+/**
+ * Perturbs vertices deterministically by position (preserving shared seams)
+ * to produce organic sculpted high-poly boulders, foliage, and alpine peaks.
  */
 export function perturbGeometry(
   geo: THREE.BufferGeometry,
@@ -49,158 +54,212 @@ export function perturbGeometry(
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
-    // Quantize key slightly so coincident UV seam vertices displace identically
     const qx = Math.round(vx * 100) * 0.01;
     const qy = Math.round(vy * 100) * 0.01;
     const qz = Math.round(vz * 100) * 0.01;
     const n1 = seededNoise(qx, qy, qz, seed);
     const n2 = seededNoise(qz, qx, qy, seed + 7.3);
-    const factor = 1 + n1 * amount;
-    pos.setXYZ(i, vx * factor, vy * (1 + n2 * amount * 0.75) * scaleY, vz * factor);
+    const n3 = seededNoise(qy * 2.1, qz * 2.1, qx * 2.1, seed + 19.7) * 0.35;
+    const factor = 1 + (n1 + n3) * amount * 0.78;
+    pos.setXYZ(i, vx * factor, vy * (1 + n2 * amount * 0.65) * scaleY, vz * factor);
   }
   pos.needsUpdate = true;
-  return toFlatFaceted(geo);
+  return toSmoothHighPoly(geo);
 }
 
-/** Organic faceted low-poly boulder / stepping stone. */
+/** Organic high-poly sculpted boulder / stepping stone with smooth vertex normals. */
 export function createFacetedRockGeometry(
   radius: number,
   detail: 0 | 1 = 0,
   seed = 1,
   squashY = 0.78,
 ): THREE.BufferGeometry {
-  const base = new THREE.IcosahedronGeometry(radius, detail);
+  const base = new THREE.IcosahedronGeometry(radius, Math.max(2, detail + 2));
   return perturbGeometry(base, 0.2, seed, squashY);
 }
 
-/** Stylized low-poly humanoid head with subtle brow fullness and tapered jawline (non-blocky). */
+/** High-poly sculpted humanoid head with smooth brow ridge, cheeks, orbital taper, and jaw. */
 export function createSculptedHeadGeometry(radius = 0.24): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 1);
+  const geo = new THREE.SphereGeometry(radius, 28, 22);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    // Slightly taller oval silhouette
-    y *= 1.08;
-    // Taper chin gently on lower half and give subtle cheekbone definition
-    if (y < 0) {
-      const t = Math.min(1, -y / (radius * 1.08));
-      x *= 1 - t * 0.26;
+    const ny = y / radius;
+    const nx = x / radius;
+    const nz = z / radius;
+
+    y *= 1.1;
+    if (ny < 0) {
+      const t = Math.min(1, -ny);
+      // Taper jaw smoothly into sculpted chin
+      x *= 1 - t * 0.3;
       z *= 1 - t * 0.14;
-      if (z > 0) {
-        z *= 1 + t * 0.08;
+      if (nz > 0.25) {
+        z += radius * 0.09 * Math.exp(-nx * nx * 5.0) * (1 - Math.abs(t - 0.65) * 1.6);
       }
     } else {
-      // Slightly fuller cranium
-      z *= 1.04;
+      // Full natural cranium
+      z *= 1.05;
+      if (nz > 0.4 && ny > 0.08 && ny < 0.45) {
+        // Subtle brow ridge
+        z += radius * 0.045 * Math.cos(Math.min(1.5, Math.abs(nx) * 2.2));
+      }
+    }
+    // Gentle cheekbone flare
+    if (nz > 0.2 && ny > -0.25 && ny < 0.12 && Math.abs(nx) > 0.35) {
+      x *= 1.06;
+      z += radius * 0.035;
+    }
+    // Subtle orbital eye socket contour
+    if (nz > 0.55 && ny > 0.02 && ny < 0.28 && Math.abs(nx) > 0.16 && Math.abs(nx) < 0.56) {
+      z -= radius * 0.028;
     }
     pos.setXYZ(i, x, y, z);
   }
   pos.needsUpdate = true;
-  return toFlatFaceted(geo);
+  return toSmoothHighPoly(geo);
 }
 
-/** Tapered faceted low-poly torso (broad shoulders tapering smoothly to waist, non-boxy). */
+/** High-poly anatomically curved tapered torso (pectoral fullness, ribcage taper, sculpted waist). */
 export function createTaperedTorsoGeometry(
   shoulderRadius: number,
   waistRadius: number,
   height: number,
   depthScale = 0.72,
-  radialSegments = 7,
+  radialSegments = 24,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(
-    shoulderRadius,
-    waistRadius,
-    height,
-    radialSegments,
-    2,
-  );
+  const segs = Math.max(22, radialSegments);
+  const geo = new THREE.CylinderGeometry(shoulderRadius, waistRadius, height, segs, 8);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     let x = pos.getX(i);
     const y = pos.getY(i);
     let z = pos.getZ(i) * depthScale;
     const ny = y / (height * 0.5); // -1 bottom to +1 top
-    // Subtle chest swell in upper-mid torso, gentle taper at neck
     if (ny > 0.65) {
-      x *= 0.92;
-      z *= 0.9;
-    } else if (ny > -0.15) {
-      x *= 1.06;
-      if (z > 0) z *= 1.1;
+      const t = (ny - 0.65) / 0.35;
+      x *= 1 - t * 0.12;
+      z *= 1 - t * 0.14;
+    } else if (ny > -0.1) {
+      const chest = Math.sin(((ny + 0.1) / 0.75) * Math.PI);
+      x *= 1 + chest * 0.085;
+      if (z > 0) {
+        z *= 1 + chest * 0.15;
+      } else {
+        z *= 1 + chest * 0.06;
+      }
+    } else {
+      const hip = Math.sin(((ny + 1.0) / 0.9) * Math.PI);
+      x *= 1 - hip * 0.05;
     }
     pos.setXYZ(i, x, y, z);
   }
   pos.needsUpdate = true;
-  return toFlatFaceted(geo);
+  return toSmoothHighPoly(geo);
 }
 
-/** Tapered 6-sided faceted limb (arm/leg/forearm) eliminating square Minecraft boxes. */
+/** Smooth high-poly tapered limb with subtle muscle contour. */
 export function createTaperedLimbGeometry(
   topRadius: number,
   bottomRadius: number,
   length: number,
-  segments = 6,
+  segments = 16,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, segments, 1);
-  return toFlatFaceted(geo);
+  const segs = Math.max(14, segments);
+  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, segs, 5);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ny = y / (length * 0.5); // -1..+1
+    const muscle = 1 + Math.sin(Math.max(0, Math.min(1, (ny + 0.6) * 0.65)) * Math.PI) * 0.09;
+    pos.setXYZ(i, x * muscle, y, z * muscle);
+  }
+  pos.needsUpdate = true;
+  return toSmoothHighPoly(geo);
 }
 
-/** Faceted low-poly boot / foot with tapered ankle and forward toe bevel. */
+/** Sculpted high-poly boot with rounded toe cap, arch heel, and smooth cuff. */
 export function createFacetedBootGeometry(
   width = 0.11,
   height = 0.16,
   length = 0.28,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(width * 0.78, width * 1.02, height, 6, 1);
+  const geo = new THREE.CylinderGeometry(width * 0.8, width * 1.04, height, 16, 4);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
+    let x = pos.getX(i);
     const y = pos.getY(i);
     let z = pos.getZ(i);
+    const ny = y / (height * 0.5);
     if (z > 0) {
-      // Extend toe forward and taper tip cleanly
-      const lower = y < 0 ? 1.0 : 0.68;
+      const lower = Math.max(0.62, 1 - Math.max(0, ny) * 0.34);
       z = z * (length / (width * 2)) * lower;
+      if (ny > 0.3) {
+        x *= 0.94;
+      }
     } else {
-      z *= 0.85;
+      z *= 0.92;
     }
     pos.setXYZ(i, x, y, z);
   }
   pos.needsUpdate = true;
-  return toFlatFaceted(geo);
+  return toSmoothHighPoly(geo);
 }
 
-/** Sculpted domed low-poly pauldron / shoulder guard. */
+/** High-poly domed shoulder pauldron with smooth beveled armor plate contour. */
 export function createFacetedPauldronGeometry(radius = 0.16): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 0);
-  geo.scale(1.15, 0.78, 1.25);
-  return toFlatFaceted(geo);
+  const geo = new THREE.SphereGeometry(radius, 20, 14);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i += 1) {
+    let x = pos.getX(i) * 1.15;
+    let y = pos.getY(i) * 0.78;
+    const z = pos.getZ(i) * 1.25;
+    if (y < -radius * 0.22) {
+      // Slight flared lip rim
+      x *= 1.08;
+      y *= 0.75;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  return toSmoothHighPoly(geo);
 }
 
-/** Faceted curved kite shield for Watchmen & Frost Knights. */
+/** High-poly curved beveled kite shield for Watchmen, Frost Knights & Hero. */
 export function createKiteShieldGeometry(width = 0.64, height = 0.88): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   const hw = width * 0.5;
   const hh = height * 0.5;
   shape.moveTo(0, hh);
-  shape.lineTo(hw, hh * 0.68);
-  shape.lineTo(hw * 0.86, -hh * 0.15);
-  shape.lineTo(0, -hh);
-  shape.lineTo(-hw * 0.86, -hh * 0.15);
-  shape.lineTo(-hw, hh * 0.68);
+  shape.quadraticCurveTo(hw * 0.7, hh * 0.88, hw, hh * 0.64);
+  shape.quadraticCurveTo(hw * 0.96, -hh * 0.2, 0, -hh);
+  shape.quadraticCurveTo(-hw * 0.96, -hh * 0.2, -hw, hh * 0.64);
+  shape.quadraticCurveTo(-hw * 0.7, hh * 0.88, 0, hh);
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.08,
+    depth: 0.075,
+    curveSegments: 12,
     bevelEnabled: true,
-    bevelThickness: 0.03,
-    bevelSize: 0.03,
-    bevelSegments: 1,
+    bevelThickness: 0.032,
+    bevelSize: 0.028,
+    bevelSegments: 4,
   });
   geo.center();
-  return toFlatFaceted(geo);
+  // Gently bend shield into a protective convex arc
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const bend = (1 - (x / Math.max(0.1, hw)) ** 2) * 0.055;
+    pos.setZ(i, z + bend);
+  }
+  pos.needsUpdate = true;
+  return toSmoothHighPoly(geo);
 }
 
 /** Multi-blade crossed low-poly grass tuft (3 angled blades, lush non-blocky foliage). */
@@ -268,60 +327,64 @@ export function createWildflowerClusterGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** Jagged tiered low-poly pine skirt cone with organic uneven branch rim (Reference Image 1). */
+/** High-poly scalloped evergreen pine tier cone with organic undulating branch skirts. */
 export function createJaggedPineTierGeometry(
   radius: number,
   height: number,
-  radialSegments = 7,
+  radialSegments = 18,
   seed = 1,
 ): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(radius, height, radialSegments, 2);
+  const segs = Math.max(16, radialSegments);
+  const geo = new THREE.ConeGeometry(radius, height, segs, 5);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
-    if (vy < height * 0.2) {
+    if (vy < height * 0.35) {
+      const ang = Math.atan2(vz, vx);
+      const lobe = 1 + Math.sin(ang * 7 + seed * 0.8) * 0.14;
       const n = seededNoise(Math.round(vx * 50) * 0.02, 0, Math.round(vz * 50) * 0.02, seed);
-      const droop = vy < -height * 0.25 ? n * 0.24 : n * 0.08;
-      pos.setXYZ(i, vx * (1 + n * 0.14), vy + droop, vz * (1 + n * 0.14));
+      const droop = vy < -height * 0.25 ? n * 0.22 - Math.abs(Math.sin(ang * 3.5)) * 0.14 : n * 0.06;
+      pos.setXYZ(i, vx * lobe * (1 + n * 0.1), vy + droop, vz * lobe * (1 + n * 0.1));
     }
   }
   pos.needsUpdate = true;
-  return toFlatFaceted(geo);
+  return toSmoothHighPoly(geo);
 }
 
-/** Ridged sculpted faceted low-poly mountain peak (Reference Image 2). */
+/** High-poly ridged sculpted alpine mountain peak with smooth erosion creases. */
 export function createMountainPeakGeometry(
   radius: number,
   height: number,
   seed = 1,
 ): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(radius, height, 7, 3);
+  const geo = new THREE.ConeGeometry(radius, height, 24, 9);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
     const ny = (vy + height * 0.5) / height; // 0 base -> 1 apex
+    const ang = Math.atan2(vz, vx);
     const qx = Math.round(vx * 10) * 0.1;
     const qy = Math.round(vy * 10) * 0.1;
     const qz = Math.round(vz * 10) * 0.1;
     const n1 = seededNoise(qx, qy, qz, seed);
     const n2 = seededNoise(qz, qy, qx, seed + 13.7);
-    const ridge = (1 - ny * 0.65) * 0.26;
-    // Slight summit lean for organic mountain silhouette
-    const summitLeanX = ny * ny * radius * 0.12 * (seed % 2 === 0 ? 1 : -1);
+    const ridgeFlute = Math.cos(ang * 5 + seed * 0.4) * 0.14 * (1 - ny * 0.55);
+    const ridge = (1 - ny * 0.65) * 0.24;
+    const summitLeanX = ny * ny * radius * 0.1 * (seed % 2 === 0 ? 1 : -1);
     const summitLeanZ = ny * ny * radius * 0.08 * (seed % 3 === 0 ? 1 : -1);
     pos.setXYZ(
       i,
-      vx * (1 + n1 * ridge) + summitLeanX,
-      vy + (ny > 0.15 && ny < 0.92 ? n2 * height * 0.06 : 0),
-      vz * (1 + n2 * ridge) + summitLeanZ,
+      vx * (1 + n1 * ridge + ridgeFlute) + summitLeanX,
+      vy + (ny > 0.12 && ny < 0.92 ? n2 * height * 0.055 : 0),
+      vz * (1 + n2 * ridge + ridgeFlute) + summitLeanZ,
     );
   }
   pos.needsUpdate = true;
-  return toFlatFaceted(geo);
+  return toSmoothHighPoly(geo);
 }
 
 /** Helper to populate an InstancedMesh cleanly with zero runtime allocations. */
@@ -396,13 +459,16 @@ export function addLowPolyHorizonVista(
 
   const cfg = colors[mood];
   const mountainMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: cfg.mountain, roughness: 0.94, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: cfg.mountain, roughness: 0.94, metalness: 0.02 }),
   );
   const hillMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: cfg.hill, roughness: 0.95, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: cfg.hill, roughness: 0.95, metalness: 0.02 }),
   );
   const pineMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: cfg.pine, roughness: 0.92, flatShading: true }),
+    applyFoliageSSS(
+      new THREE.MeshStandardMaterial({ color: cfg.pine, roughness: 0.86, metalness: 0.02 }),
+      mood === 'snow' ? 0x6ea39b : 0x7db856,
+    ),
   );
 
   const outerR = Math.max(bounds.halfWidth, bounds.halfDepth);
@@ -491,7 +557,10 @@ export function addLowPolyHorizonVista(
   vista.add(buildInstancedMesh(peakGeo, mountainMat, mountainPlacements, { name: `vista-peaks-${mood}` }));
   if (cfg.cap !== null && capPlacements.length > 0) {
     const capMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: cfg.cap, roughness: 0.86, flatShading: true }),
+      applySnowIceSSS(
+        new THREE.MeshStandardMaterial({ color: cfg.cap, roughness: 0.78, metalness: 0.04 }),
+        0xffe4cc,
+      ),
     );
     vista.add(buildInstancedMesh(peakGeo, capMat, capPlacements, { name: `vista-caps-${mood}` }));
   }
@@ -686,9 +755,9 @@ function buildOutlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometr
   return outlineGeo;
 }
 
-/** Creates a shared Megabonk-style dark ink inverted-hull outline ShaderMaterial. */
+/** Creates a subtle high-poly silhouette rim outline ShaderMaterial. */
 export function createCartoonOutlineMaterial(
-  thickness = 0.022,
+  thickness = 0.011,
   colorHex = 0x16110e,
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -711,9 +780,8 @@ export interface CartoonOutlineOptions {
 }
 
 /**
- * Attaches crisp inverted-hull cartoon ink outlines to every solid silhouette mesh
- * inside a character/enemy/boss group (skipping tiny face details, transparent meshes,
- * and UI bars) for immediate Megabonk-style readability and punch.
+ * Attaches subtle inverted-hull silhouette outlines to solid meshes while keeping
+ * smooth high-poly PBR shading and subsurface scattering clear and crisp.
  */
 export function applyCartoonOutlines(
   root: THREE.Object3D,
@@ -722,7 +790,7 @@ export function applyCartoonOutlines(
   const minRadius = options?.minRadius ?? 0.085;
   const material =
     options?.sharedMaterial ??
-    createCartoonOutlineMaterial(options?.thickness ?? 0.022, options?.colorHex ?? 0x16110e);
+    createCartoonOutlineMaterial(options?.thickness ?? 0.011, options?.colorHex ?? 0x16110e);
 
   const targets: THREE.Mesh[] = [];
   root.traverse((obj) => {

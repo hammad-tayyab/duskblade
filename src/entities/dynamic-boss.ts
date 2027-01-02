@@ -19,6 +19,7 @@ import {
   createTaperedTorsoGeometry,
   toFlatFaceted,
 } from '../render/lowpoly';
+import { applySnowIceSSS } from '../render/pbr-materials';
 import type { WaveArchetypeId } from '../systems/waves';
 
 export type DynamicBossId =
@@ -633,28 +634,28 @@ export class DynamicBossVisual {
     };
     const p = palette[bossId];
 
-    this.primaryMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: p.body,
-        metalness: p.metal,
-        roughness: bossId === 'frost_golem' ? 0.2 : 0.65,
-        emissive: 0x000000,
-        emissiveIntensity: 0,
-        flatShading: true,
-      }),
-    );
+    const basePrimaryMat = new THREE.MeshStandardMaterial({
+      color: p.body,
+      metalness: p.metal,
+      roughness: bossId === 'frost_golem' ? 0.18 : 0.56,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+    });
+    if (bossId === 'frost_golem' || bossId === 'yeti') {
+      applySnowIceSSS(basePrimaryMat, bossId === 'frost_golem' ? 0x6cd2ff : 0xcde8ff);
+    }
+    this.primaryMat = this.trackMat(basePrimaryMat);
     const accentMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: p.accent,
-        metalness: 0.4,
-        roughness: 0.45,
-        flatShading: true,
+        metalness: bossId === 'warlord' ? 0.82 : 0.45,
+        roughness: 0.34,
       }),
     );
 
     const heightScale = bossId === 'bandit_chief' ? 0.88 : 1.05;
     const torso = new THREE.Mesh(
-      this.trackGeo(createTaperedTorsoGeometry(0.82, 0.54, 1.38 * heightScale, 0.74, 7)),
+      this.trackGeo(createTaperedTorsoGeometry(0.82, 0.54, 1.38 * heightScale, 0.74, 24)),
       this.primaryMat,
     );
     torso.position.y = 1.75 * heightScale;
@@ -717,7 +718,7 @@ export class DynamicBossVisual {
             : 0xf6ebe0;
     const faceEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: faceEyeColor }));
     const darkTrimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x1c181a, roughness: 0.72, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x1c181a, roughness: 0.64 }),
     );
     const faceZ = bossId === 'harvest_golem' ? 0.48 : 0.34;
     const eyeGeo = this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.072, 0)));

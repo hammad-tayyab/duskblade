@@ -62,7 +62,15 @@ import {
   type InstancedPlacement,
 } from '../render/lowpoly';
 import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
+import { createAtmosphericParticles, type AtmosphericParticlesHandle } from '../render/particles';
+import {
+  applyFoliageSSS,
+  createPbrTextureSet,
+  type PbrTextureSet,
+} from '../render/pbr-materials';
 import { createSkyAndFog, MAP_PALETTES, type SkyAndFogHandle } from '../render/sky';
+import { createVolumetricBeams, type VolumetricBeamsHandle } from '../render/volumetrics';
+import { createPlanarReflectionSurface, type PlanarReflectionHandle } from '../render/water';
 import { DeathOverlay } from './death';
 import { MainMenuOverlay, type MenuMapChoice } from './menu';
 import { VictoryOverlay } from './victory';
@@ -85,11 +93,15 @@ import {
   WeaponProgression,
 } from '../systems/progression';
 import {
+  DEFAULT_GRAPHICS_SETTINGS,
   DEFAULT_SETTINGS,
+  loadGraphicsSettings,
   loadSaveData,
   recordRunProgress,
+  saveGraphicsSettings,
   saveSettings,
   type GameSettings,
+  type GraphicsSettings,
   type SavedProgress,
 } from '../systems/storage';
 import { computeStageComposition, WaveManager } from '../systems/waves';
@@ -144,6 +156,7 @@ export class GameScene {
   private readonly gameData: GameData;
   private readonly autoStart: boolean;
   private settings: GameSettings;
+  private graphicsSettings: GraphicsSettings;
   private savedProgress: SavedProgress;
   private mode: GameMode = 'menu';
   private readonly sound: SoundEngine;
@@ -157,6 +170,12 @@ export class GameScene {
   private sky: SkyAndFogHandle | null = null;
   private lights: LightingRig | null = null;
   private effects: PostEffects | null = null;
+  private atmosphericParticles: AtmosphericParticlesHandle | null = null;
+  private volumetricBeams: VolumetricBeamsHandle | null = null;
+  private urbanReflectors: PlanarReflectionHandle[] = [];
+  private urbanPbrSets: PbrTextureSet[] = [];
+  private wasPlayerGrounded = true;
+  private footstepTimer = 0;
   private modelRegistry: LoadedModelRegistry | null = null;
   private physics: PhysicsWorld | null = null;
   private input: DesktopInput | null = null;
@@ -251,6 +270,7 @@ export class GameScene {
     this.container = options.container;
     this.gameData = options.gameData;
     this.savedProgress = loadSaveData();
+    this.graphicsSettings = loadGraphicsSettings();
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...this.savedProgress.settings,
@@ -490,9 +510,17 @@ export class GameScene {
       },
       onOpenSettings: () => {
         this.sound.unlock();
+        this.container.dataset.settingsFromMenu = 'true';
         this.mainMenuOverlay?.hide();
-        this.pauseOverlay?.show('settings_only', this.settings);
+        this.pauseOverlay?.show('settings_only', this.settings, this.graphicsSettings);
         this.syncTelemetry();
+      },
+      onUiHover: () => {
+        this.sound.play('ui_hover');
+      },
+      onUiClick: () => {
+        this.sound.unlock();
+        this.sound.play('ui_click');
       },
     });
     this.pauseOverlay = new PauseOverlay(this.container, {
@@ -507,12 +535,16 @@ export class GameScene {
         this.returnToMainMenu();
       },
       onBackFromSettings: () => {
+        this.container.dataset.settingsFromMenu = 'false';
         this.pauseOverlay?.hide();
         this.mainMenuOverlay?.show(this.savedProgress);
         this.syncTelemetry();
       },
       onSettingsChange: (next) => {
         this.applySettings(next);
+      },
+      onGraphicsChange: (next) => {
+        this.applyGraphicsSettings(next);
       },
     });
     this.deathOverlay = new DeathOverlay(this.container, () => {
@@ -536,12 +568,31 @@ export class GameScene {
     });
     this.lights.updateSunTarget({ x: 0, y: 0, z: 0 });
 
+    const disablePost =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('bloom') === '0' &&
+      new URLSearchParams(window.location.search).get('shadows') === '0';
+    const initialGraphics: GraphicsSettings = disablePost
+      ? {
+          ssao: false,
+          volumetrics: false,
+          motionBlur: false,
+          colorGrade: false,
+          planarReflections: false,
+        }
+      : this.graphicsSettings;
+    this.graphicsSettings = { ...DEFAULT_GRAPHICS_SETTINGS, ...initialGraphics };
+
     this.effects = createPostEffects(renderer, scene, camera, {
       bloomEnabled: this.settings.bloom,
       width,
       height,
       pixelRatio,
+      mood: 'urban',
+      graphics: this.graphicsSettings,
     });
+    this.effects.setMenuVignette(this.autoStart ? 0.24 : 0.42);
+    this.rebuildBiomeAtmosphere('urban');
 
     const [rapier, registry] = await Promise.all([
       initPhysics(),
@@ -767,6 +818,12 @@ export class GameScene {
     this.activeMapGroup = null;
     this.activeMapColliders = [];
 
+    this.atmosphericParticles?.dispose();
+    this.atmosphericParticles = null;
+    this.volumetricBeams?.dispose();
+    this.volumetricBeams = null;
+    this.disposeUrbanAtmosphere();
+
     this.clearBoss();
     this.clearVillagers();
     this.timedChestTimer = null;
@@ -901,13 +958,14 @@ export class GameScene {
     }
     this.activeMapHandle?.dispose();
     this.activeMapHandle = null;
+    this.disposeUrbanAtmosphere();
     for (const col of this.activeMapColliders) {
       this.physics.removeStaticCollider(col);
     }
     this.activeMapColliders = [];
     this.finialOrbMesh = null;
 
-    // Rebuild sky, fog, and lighting palette for new map mood
+    // Rebuild sky, fog, HDRI lighting palette, volumetrics & particles for new map mood
     this.sky?.dispose();
     this.lights?.dispose();
     this.sky = createSkyAndFog(this.scene, targetMap.id);
@@ -915,6 +973,11 @@ export class GameScene {
       shadowsEnabled: this.settings.shadows,
     });
     this.lights.updateSunTarget({ x: 0, y: 0, z: 0 });
+    this.effects?.setMood(targetMap.id);
+    this.effects?.setSunDirection(this.lights.sunDirection);
+    this.effects?.resetMotionHistory();
+    this.sound.setBiomeMood(targetMap.id);
+    this.rebuildBiomeAtmosphere(targetMap.id);
 
     const bounds = targetMap.arenaBounds;
     if (targetMap.id === 'urban' && this.urbanStreetLayout) {
@@ -941,6 +1004,7 @@ export class GameScene {
       this.villagerSpawns = this.urbanStreetLayout.sprint3VillagerSpawns;
     } else if (targetMap.id === 'countryside') {
       const built = buildCountrysideMap(this.physics, bounds);
+      built.setReflectionsEnabled?.(this.graphicsSettings.planarReflections);
       this.scene.add(built.group);
       this.activeMapHandle = built;
       this.activeMapGroup = built.group;
@@ -948,6 +1012,7 @@ export class GameScene {
       this.villagerSpawns = built.spawnPoints;
     } else {
       const built = buildSnowMap(this.physics, bounds);
+      built.setReflectionsEnabled?.(this.graphicsSettings.planarReflections);
       this.scene.add(built.group);
       this.activeMapHandle = built;
       this.activeMapGroup = built.group;
@@ -1346,12 +1411,85 @@ export class GameScene {
     this.syncTelemetry();
   }
 
+  private applyGraphicsSettings(next: GraphicsSettings): void {
+    this.graphicsSettings = { ...next };
+    this.effects?.setGraphicsSettings(next);
+    this.volumetricBeams?.setVisible(next.volumetrics);
+    this.activeMapHandle?.setReflectionsEnabled?.(next.planarReflections);
+    for (const r of this.urbanReflectors) {
+      r.setEnabled(next.planarReflections);
+    }
+    saveGraphicsSettings(next);
+    this.syncTelemetry();
+  }
+
+  private disposeUrbanAtmosphere(): void {
+    for (const r of this.urbanReflectors) {
+      r.dispose();
+    }
+    this.urbanReflectors = [];
+    for (const s of this.urbanPbrSets) {
+      s.dispose();
+    }
+    this.urbanPbrSets = [];
+  }
+
+  private rebuildBiomeAtmosphere(mood: MapId): void {
+    if (!this.scene) {
+      return;
+    }
+    if (this.atmosphericParticles) {
+      this.scene.remove(this.atmosphericParticles.group);
+      this.atmosphericParticles.dispose();
+      this.atmosphericParticles = null;
+    }
+    if (this.volumetricBeams) {
+      this.scene.remove(this.volumetricBeams.group);
+      this.volumetricBeams.dispose();
+      this.volumetricBeams = null;
+    }
+
+    const particles = createAtmosphericParticles(mood);
+    this.scene.add(particles.group);
+    this.atmosphericParticles = particles;
+
+    const lampPositions: Array<[number, number, number]> =
+      mood === 'urban'
+        ? [
+            [-5.2, 4.1, -12],
+            [5.2, 4.1, -12],
+            [-5.2, 4.1, 12],
+            [5.2, 4.1, 12],
+            [-24.5, 3.1, -24.5],
+          ]
+        : mood === 'countryside'
+          ? [
+              [-4.8, 3.0, -12],
+              [4.8, 3.0, 12],
+              [-15, 3.0, -4.8],
+              [15, 3.0, -4.8],
+            ]
+          : [
+              [-4.8, 3.0, -12],
+              [4.8, 3.0, 12],
+              [-15, 3.0, -4.8],
+              [15, 3.0, -4.8],
+            ];
+    const beams = createVolumetricBeams(mood, lampPositions);
+    beams.setVisible(this.graphicsSettings.volumetrics);
+    this.scene.add(beams.group);
+    this.volumetricBeams = beams;
+  }
+
   private startNewRunFromMenu(): void {
     if (this.touchControls?.isEnabled()) {
       requestMobileFullscreenLandscape();
     }
+    this.container.dataset.settingsFromMenu = 'false';
     this.mainMenuOverlay?.hide();
     this.pauseOverlay?.hide();
+    this.effects?.setMenuVignette(0.22);
+    this.effects?.resetMotionHistory();
     this.restart();
     this.mode = 'playing';
     this.syncTelemetry();
@@ -1364,7 +1502,7 @@ export class GameScene {
     this.mode = 'paused';
     this.input?.releasePointerLock();
     this.touchControls?.resetAllTouches();
-    this.pauseOverlay?.show('pause', this.settings);
+    this.pauseOverlay?.show('pause', this.settings, this.graphicsSettings);
     this.syncTelemetry();
   }
 
@@ -1598,11 +1736,20 @@ export class GameScene {
     apronMesh.receiveShadow = true;
     scene.add(apronMesh);
 
-    // 1. Distinct ground colour (textured urban park turf)
-    const urbanGrassTex = this.trackTexture(createStylizedSurfaceTexture('urban_grass', 22, 22));
-    const urbanAsphaltTex = this.trackTexture(createStylizedSurfaceTexture('asphalt', 16, 16));
-    const urbanPavementTex = this.trackTexture(createStylizedSurfaceTexture('pavement', 14, 14));
-    const urbanTerraceGrassTex = this.trackTexture(createStylizedSurfaceTexture('grass', 3, 3));
+    // 1. Distinct ground colour (full PBR grass maps with roughness, AO & bump)
+    const grassPbr = createPbrTextureSet('urban_grass', 22, 22);
+    const asphaltPbr = createPbrTextureSet('asphalt', 16, 16);
+    const pavementPbr = createPbrTextureSet('pavement', 14, 14);
+    const terracePbr = createPbrTextureSet('grass', 3, 3);
+    for (const set of [grassPbr, asphaltPbr, pavementPbr, terracePbr]) {
+      if (set) {
+        this.urbanPbrSets.push(set);
+      }
+    }
+    const urbanGrassTex = grassPbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('urban_grass', 22, 22));
+    const urbanAsphaltTex = asphaltPbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('asphalt', 16, 16));
+    const urbanPavementTex = pavementPbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('pavement', 14, 14));
+    const urbanTerraceGrassTex = terracePbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('grass', 3, 3));
 
     const groundMesh = new THREE.Mesh(
       this.trackGeometry(new THREE.BoxGeometry(width, 1, depth)),
@@ -1610,9 +1757,13 @@ export class GameScene {
         new THREE.MeshStandardMaterial({
           color: urbanGrassTex ? 0xf2faec : palette.groundColor,
           map: urbanGrassTex,
-          roughness: 0.92,
+          roughnessMap: grassPbr?.roughnessMap,
+          aoMap: grassPbr?.aoMap,
+          aoMapIntensity: 0.55,
+          bumpMap: grassPbr?.bumpMap,
+          bumpScale: 0.032,
+          roughness: 0.88,
           metalness: 0.02,
-          flatShading: true,
         }),
       ),
     );
@@ -1625,25 +1776,66 @@ export class GameScene {
       { x: 0, y: -0.5, z: 0 },
     );
 
-    // 2. Distinct pavement colour (textured sidewalk paving slabs flanking boulevards & plazas)
+    // 2. Distinct pavement & rain-slicked damp asphalt PBR surfaces
     const pavementMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: urbanPavementTex ? 0xf7f2ea : palette.pavementColor,
         map: urbanPavementTex,
-        roughness: 0.88,
-        metalness: 0.03,
-        flatShading: true,
+        roughnessMap: pavementPbr?.roughnessMap,
+        aoMap: pavementPbr?.aoMap,
+        aoMapIntensity: 0.62,
+        bumpMap: pavementPbr?.bumpMap,
+        bumpScale: 0.036,
+        roughness: 0.78,
+        metalness: 0.04,
       }),
     );
     const roadMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: urbanAsphaltTex ? 0xe8ebf0 : palette.roadColor,
         map: urbanAsphaltTex,
-        roughness: 0.9,
-        metalness: 0.04,
-        flatShading: true,
+        roughnessMap: asphaltPbr?.roughnessMap,
+        aoMap: asphaltPbr?.aoMap,
+        aoMapIntensity: 0.65,
+        bumpMap: asphaltPbr?.bumpMap,
+        bumpScale: 0.03,
+        roughness: 0.62,
+        metalness: 0.14,
       }),
     );
+
+    // True planar reflection puddles glistening along the golden-hour boulevard & SE plaza
+    const boulevardPuddleGeo = this.trackGeometry(new THREE.CircleGeometry(3.4, 36));
+    const boulevardPuddle = createPlanarReflectionSurface({
+      geometry: boulevardPuddleGeo,
+      colorHex: 0xc2d8e8,
+      waterTintHex: 0x26323e,
+      mood: 'urban',
+      distortionScale: 0.008,
+      fresnelPower: 2.3,
+      textureSize: 512,
+      name: 'urban-boulevard-reflector',
+    });
+    boulevardPuddle.mesh.position.set(0, 0.036, -8.5);
+    boulevardPuddle.setEnabled(this.graphicsSettings.planarReflections);
+    scene.add(boulevardPuddle.mesh);
+    this.urbanReflectors.push(boulevardPuddle);
+
+    const plazaPoolGeo = this.trackGeometry(new THREE.CircleGeometry(4.2, 42));
+    const plazaPool = createPlanarReflectionSurface({
+      geometry: plazaPoolGeo,
+      colorHex: 0xbdd8ec,
+      waterTintHex: 0x1e4054,
+      mood: 'urban',
+      distortionScale: 0.012,
+      fresnelPower: 2.5,
+      textureSize: 512,
+      name: 'urban-plaza-reflector',
+    });
+    plazaPool.mesh.position.set(24.5, 0.04, 24.5);
+    plazaPool.setEnabled(this.graphicsSettings.planarReflections);
+    scene.add(plazaPool.mesh);
+    this.urbanReflectors.push(plazaPool);
     const curbMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x9b9080,
@@ -2180,7 +2372,10 @@ export class GameScene {
     // Lush faceted park grass tufts, wildflowers, mossy boulders & branching trees in NW Park (Instanced)
     const grassGeo = this.trackGeometry(createGrassTuftGeometry(0.55, 0.2));
     const grassMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x628c45, roughness: 0.9, flatShading: true }),
+      applyFoliageSSS(
+        new THREE.MeshStandardMaterial({ color: 0x628c45, roughness: 0.72 }),
+        0xaad65c,
+      ),
     );
     const grassSpots: InstancedPlacement[] = [];
     for (let i = 0; i < 120; i += 1) {
@@ -2818,24 +3013,31 @@ export class GameScene {
 
     if (this.mode === 'menu' || this.mode === 'paused') {
       if (this.mode === 'menu') {
-        // Heroic Megabonk-style 3/4 close-up showcase of the bearded ranger framed cleanly right of the menu rail
+        // Everpath-inspired heroic foreground silhouette gazing out over the golden-hour vista
         this.playerVisual.setMenuShowcasePose(this.elapsedSeconds, 'melee');
         const isCompactLandscape =
           this.lastViewportWidth <= 960 && this.lastViewportHeight <= 540;
         const swayX = this.reducedMotion
           ? 0
-          : Math.sin(this.elapsedSeconds * 0.42) * (isCompactLandscape ? 0.24 : 0.48);
-        const swayY = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.3) * 0.07;
+          : Math.sin(this.elapsedSeconds * 0.35) * (isCompactLandscape ? 0.16 : 0.28);
+        const swayY = this.reducedMotion ? 0 : Math.sin(this.elapsedSeconds * 0.26) * 0.06;
         if (isCompactLandscape) {
-          this.camera.position.set(-1.9 + swayX, 1.62 + swayY, 4.15);
-          this.camera.lookAt(-3.45, 1.18, 0.0);
+          this.camera.position.set(1.85 + swayX, 1.72 + swayY, 4.4);
+          this.camera.lookAt(0.4, 1.9, -18.0);
         } else {
-          this.camera.position.set(0.65 + swayX, 1.72 + swayY, 4.15);
-          this.camera.lookAt(-0.92, 1.24, -1.6);
+          this.camera.position.set(2.15 + swayX, 1.85 + swayY, 4.8);
+          this.camera.lookAt(0.35, 2.25, -24.0);
         }
+        this.effects.setMenuVignette(0.42);
       }
       this.sky?.update(deltaSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
       this.lights?.updateSunTarget({ x: 0, y: 0, z: 0 });
+      this.atmosphericParticles?.update(deltaSeconds, this.elapsedSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
+      this.volumetricBeams?.update(this.elapsedSeconds);
+      for (const r of this.urbanReflectors) {
+        r.update(this.elapsedSeconds);
+      }
+      this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
       this.syncTelemetry();
       this.effects.render();
       this.rafId = requestAnimationFrame((nextTimestamp: number) => {
@@ -3802,8 +4004,33 @@ export class GameScene {
       }
     }
     this.sky?.update(deltaSeconds, playerPos, this.reducedMotion);
+    this.atmosphericParticles?.update(deltaSeconds, this.elapsedSeconds, playerPos, this.reducedMotion);
+    this.volumetricBeams?.update(this.elapsedSeconds);
+    for (const r of this.urbanReflectors) {
+      r.update(this.elapsedSeconds);
+    }
     this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, playerPos, this.reducedMotion);
     this.chestManager?.update(deltaSeconds);
+
+    // Subtle grounded foley audio for player footsteps & jump landings
+    const isGroundedNow = this.playerController.isGrounded();
+    if (!this.wasPlayerGrounded && isGroundedNow && this.playerController.isAlive()) {
+      this.sound.play('land');
+    }
+    this.wasPlayerGrounded = isGroundedNow;
+    if (isGroundedNow && this.playerController.isMoving() && !this.playerController.isDashing() && this.playerController.isAlive()) {
+      this.footstepTimer -= deltaSeconds;
+      if (this.footstepTimer <= 0) {
+        this.sound.play('footstep');
+        this.footstepTimer = 0.29;
+      }
+    } else {
+      this.footstepTimer = 0.08;
+    }
+
+    // Drive radial motion blur during high-velocity dashes
+    this.effects.setDashBlurIntensity(this.playerController.isDashing() ? 0.95 : 0.0);
+    this.effects.setMenuVignette(0.22);
 
     this.hitParticles?.update(deltaSeconds);
     this.impactRings?.update(deltaSeconds);

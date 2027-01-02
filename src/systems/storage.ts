@@ -149,3 +149,79 @@ export function recordRunProgress(
   persistProgress(next, target);
   return next;
 }
+
+export interface GraphicsSettings {
+  ssao: boolean;
+  volumetrics: boolean;
+  motionBlur: boolean;
+  colorGrade: boolean;
+  planarReflections: boolean;
+}
+
+export const GRAPHICS_STORAGE_KEY = 'duskblade-graphics:v1';
+
+export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
+  ssao: true,
+  volumetrics: true,
+  motionBlur: true,
+  colorGrade: true,
+  planarReflections: true,
+};
+
+function sanitizeGraphicsSettings(raw: unknown): GraphicsSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_GRAPHICS_SETTINGS };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    ssao: typeof obj.ssao === 'boolean' ? obj.ssao : DEFAULT_GRAPHICS_SETTINGS.ssao,
+    volumetrics:
+      typeof obj.volumetrics === 'boolean'
+        ? obj.volumetrics
+        : DEFAULT_GRAPHICS_SETTINGS.volumetrics,
+    motionBlur:
+      typeof obj.motionBlur === 'boolean'
+        ? obj.motionBlur
+        : DEFAULT_GRAPHICS_SETTINGS.motionBlur,
+    colorGrade:
+      typeof obj.colorGrade === 'boolean'
+        ? obj.colorGrade
+        : DEFAULT_GRAPHICS_SETTINGS.colorGrade,
+    planarReflections:
+      typeof obj.planarReflections === 'boolean'
+        ? obj.planarReflections
+        : DEFAULT_GRAPHICS_SETTINGS.planarReflections,
+  };
+}
+
+export function loadGraphicsSettings(storage?: StorageLike | null): GraphicsSettings {
+  const target = storage === undefined ? resolveDefaultStorage() : storage;
+  if (!target) {
+    return { ...DEFAULT_GRAPHICS_SETTINGS };
+  }
+  try {
+    const raw = target.getItem(GRAPHICS_STORAGE_KEY);
+    if (!raw) {
+      return { ...DEFAULT_GRAPHICS_SETTINGS };
+    }
+    return sanitizeGraphicsSettings(JSON.parse(raw) as unknown);
+  } catch {
+    return { ...DEFAULT_GRAPHICS_SETTINGS };
+  }
+}
+
+export function saveGraphicsSettings(
+  graphics: GraphicsSettings,
+  storage?: StorageLike | null,
+): GraphicsSettings {
+  const target = storage === undefined ? resolveDefaultStorage() : storage;
+  const clean = sanitizeGraphicsSettings(graphics);
+  if (target) {
+    try {
+      target.setItem(GRAPHICS_STORAGE_KEY, JSON.stringify(clean));
+    } catch {
+      // Ignore quota or restricted-storage failures silently
+    }
+  }
+  return clean;
+}
