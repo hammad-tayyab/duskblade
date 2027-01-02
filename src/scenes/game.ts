@@ -93,6 +93,7 @@ import { DeathOverlay } from './death';
 import { MainMenuOverlay, type MenuMapChoice } from './menu';
 import { VictoryOverlay } from './victory';
 import { SoundEngine, type SoundEffect } from '../systems/audio';
+import { MemeAudioSystem } from '../systems/meme-audio';
 import {
   getTimedChestCost,
   ItemInventory,
@@ -200,6 +201,7 @@ export class GameScene {
   private savedProgress: SavedProgress;
   private mode: GameMode = 'menu';
   private readonly sound: SoundEngine;
+  private readonly memes: MemeAudioSystem;
   private readonly abortController = new AbortController();
   private readonly livingPositionsScratch: Vec3[] = [];
   private readonly aimDirScratch = new THREE.Vector3();
@@ -338,6 +340,10 @@ export class GameScene {
     };
     this.autoStart = options.autoStart ?? false;
     this.sound = new SoundEngine(this.settings.sound, this.settings.volume);
+    this.memes = new MemeAudioSystem({
+      enabled: this.settings.sound,
+      volume: this.settings.volume,
+    });
     this.onResizeBound = (): void => {
       this.handleResize();
     };
@@ -561,6 +567,7 @@ export class GameScene {
     this.mainMenuOverlay = new MainMenuOverlay(this.container, {
       onPlay: (selection) => {
         this.sound.unlock();
+        this.memes.unlock();
         this.selectedMapChoice = selection.mapChoice;
         this.selectedStartStage = selection.startStage;
         this.startNewRunFromMenu();
@@ -580,6 +587,7 @@ export class GameScene {
       },
       onOpenSettings: () => {
         this.sound.unlock();
+        this.memes.unlock();
         if (this.container.dataset.settingsFromMenu === 'true' && this.pauseOverlay?.isVisible()) {
           this.container.dataset.settingsFromMenu = 'false';
           this.pauseOverlay?.hide();
@@ -602,6 +610,7 @@ export class GameScene {
       },
       onUiClick: () => {
         this.sound.unlock();
+        this.memes.unlock();
         this.sound.play('ui_click');
       },
     });
@@ -639,6 +648,7 @@ export class GameScene {
       },
       onUiClick: () => {
         this.sound.unlock();
+        this.memes.unlock();
         this.sound.play('ui_click');
       },
     });
@@ -656,6 +666,7 @@ export class GameScene {
         },
         onUiClick: () => {
           this.sound.unlock();
+          this.memes.unlock();
           this.sound.play('ui_click');
         },
       },
@@ -674,6 +685,7 @@ export class GameScene {
         },
         onUiClick: () => {
           this.sound.unlock();
+          this.memes.unlock();
           this.sound.play('ui_click');
         },
       },
@@ -875,6 +887,18 @@ export class GameScene {
     this.container.dataset.physicsReady = 'true';
 
     window.addEventListener('resize', this.onResizeBound);
+    const unlockMedia = (): void => {
+      this.sound.unlock();
+      this.memes.unlock();
+    };
+    window.addEventListener('pointerdown', unlockMedia, {
+      once: true,
+      signal: this.abortController.signal,
+    });
+    window.addEventListener('keydown', unlockMedia, {
+      once: true,
+      signal: this.abortController.signal,
+    });
 
     this.lastTimestamp = performance.now();
     this.renderFrame(this.lastTimestamp);
@@ -931,6 +955,7 @@ export class GameScene {
     this.victoryOverlay = null;
 
     this.sound.dispose();
+    this.memes.dispose();
 
     this.damageNumbers?.dispose();
     this.damageNumbers = null;
@@ -1697,6 +1722,7 @@ export class GameScene {
     }
     this.savedProgress = recordRunProgress(cleared.stage, this.villagersKilled, false);
     this.sound.play('stage_clear');
+    this.memes.onVictory(false);
     this.startStage(cleared.stage);
     if (cleared.clearedStage !== null) {
       this.hud?.showStageBanner(cleared.clearedStage, cleared.playerLevel);
@@ -1716,6 +1742,7 @@ export class GameScene {
       true,
     );
     this.sound.play('victory');
+    this.memes.onVictory(true);
     this.input?.releasePointerLock();
     this.touchControls?.resetAllTouches();
     this.victoryOverlay?.show({
@@ -1733,6 +1760,8 @@ export class GameScene {
     this.cameraRig?.setScreenShakeEnabled(next.screenShake);
     this.sound.setEnabled(next.sound);
     this.sound.setVolume(next.volume);
+    this.memes.setEnabled(next.sound);
+    this.memes.setVolume(next.volume);
     this.savedProgress = saveSettings(next);
     this.syncTelemetry();
   }
@@ -1844,6 +1873,7 @@ export class GameScene {
       return;
     }
     this.mode = 'paused';
+    this.memes.setPaused(true);
     this.input?.releasePointerLock();
     this.touchControls?.resetAllTouches();
     this.pauseOverlay?.show(
@@ -1861,6 +1891,7 @@ export class GameScene {
     }
     this.pauseOverlay?.hide();
     this.mode = 'playing';
+    this.memes.setPaused(false);
     this.lastTimestamp = performance.now();
     this.syncTelemetry();
   }
@@ -1869,6 +1900,7 @@ export class GameScene {
     this.pauseOverlay?.hide();
     this.deathOverlay?.hide();
     this.victoryOverlay?.hide();
+    this.memes.stopAll();
     this.input?.releasePointerLock();
     this.restart();
     this.mode = 'menu';
@@ -2032,6 +2064,8 @@ export class GameScene {
     this.comboCount = 0;
     this.comboTimer = 0;
     this.hitStopRemaining = 0;
+    this.memes.setPaused(false);
+    this.memes.stopAll();
     this.deathOverlay?.hide();
     this.victoryOverlay?.hide();
     this.pauseOverlay?.hide();
@@ -4316,6 +4350,9 @@ export class GameScene {
         }
       }
       this.sound.play(hit.blockedByShield ? 'block' : 'hit');
+      if (!hit.blockedByShield && hit.applied > 0 && allowProcs) {
+        this.memes.onPlayerHitEnemy();
+      }
       this.damageNumbers?.spawn(
         { x: vPos.x, y: 1.85, z: vPos.z },
         hit.blockedByShield
@@ -4419,6 +4456,9 @@ export class GameScene {
         this.comboTimer = 3.8;
       }
       this.sound.play('hit');
+      if (hit.applied > 0) {
+        this.memes.onPlayerHitEnemy();
+      }
       this.damageNumbers?.spawn({ x: bPos.x, y: 3.1, z: bPos.z }, `${hit.applied}`, 'enemy');
       if (hit.died) {
         this.impactRings?.spawn(bPos, 0xffcf3d, {
@@ -4479,6 +4519,7 @@ export class GameScene {
             this.hud?.showBanner('All 7 Swamp Bosses Defeated!', 'stage');
             this.triggerVictory();
           } else {
+            this.memes.onVictory(false);
             this.focusedBossId = this.getPrimaryActiveBoss()?.id ?? null;
             this.hud?.showBanner(
               `${boss.name} Fallen! (${remaining} / ${this.swampBossesTotal} Bosses Remain)`,
@@ -4489,6 +4530,7 @@ export class GameScene {
         }
 
         this.bossDefeatedThisStage = true;
+        this.memes.onVictory(false);
         this.spawnChestAt('boss', bPos);
         const stage = this.xpTracker?.getSnapshot().stage ?? 5;
         const unlock = this.weaponProgression.unlockAfterBossStage(
@@ -4562,12 +4604,15 @@ export class GameScene {
             false,
           );
           this.sound.play('death');
+          this.memes.onPlayerDeath();
           this.input?.releasePointerLock();
           this.deathOverlay?.show(
             this.villagersKilled,
             this.xpTracker?.getSnapshot().stage ?? 1,
             this.gold,
           );
+        } else {
+          this.memes.onPlayerDamaged();
         }
       }
     };
@@ -5406,6 +5451,11 @@ export class GameScene {
       this.lastViewportHeight,
     );
     this.hud?.tick(deltaSeconds);
+    this.memes.updateHealth(
+      this.playerController.getHp(),
+      this.playerController.isAlive(),
+      deltaSeconds,
+    );
     this.syncHud();
 
     if (this.finialOrbMesh && !this.reducedMotion) {
@@ -5540,6 +5590,8 @@ export class GameScene {
     setDs('bloomEnabled', String(this.settings.bloom));
     setDs('screenShakeEnabled', String(this.settings.screenShake));
     setDs('soundEnabled', String(this.settings.sound));
+    setDs('coffinPlaying', String(this.memes.isCoffinPlaying()));
+    setDs('coffinVolume', this.memes.getCoffinVolume().toFixed(2));
     setDs('resolutionPreset', this.resolutionPreset);
     if (this.renderer) {
       setDs('renderWidth', String(this.renderer.domElement.width));
