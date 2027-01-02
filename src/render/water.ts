@@ -116,6 +116,8 @@ const PLANAR_WATER_SHADER = {
   `,
 };
 
+let nextReflectorPhase = 0;
+
 /**
  * Creates a true planar reflection surface (water pond, plaza fountain pool, rain puddle, or frozen glacier pond)
  * with animated ripple distortion, Schlick Fresnel reflections, and golden-hour sun speculars.
@@ -137,10 +139,10 @@ export function createPlanarReflectionSurface(
     shader: PLANAR_WATER_SHADER,
   });
 
-  // Throttle planar reflection updates to every other frame and cull when far from camera
+  // Stagger & throttle planar reflection updates (20 Hz per pond, max 1 pond/frame in multi-pond maps)
   const origBeforeRender = reflector.onBeforeRender.bind(reflector);
   const worldPosScratch = new THREE.Vector3();
-  let frameCounter = 0;
+  let frameCounter = nextReflectorPhase++;
   let hasRenderedOnce = false;
   reflector.onBeforeRender = (
     renderer: THREE.WebGLRenderer,
@@ -155,7 +157,7 @@ export function createPlanarReflectionSurface(
       return;
     }
     frameCounter += 1;
-    if (hasRenderedOnce && frameCounter % 2 !== 0) {
+    if (hasRenderedOnce && frameCounter % 3 !== 0) {
       return;
     }
     hasRenderedOnce = true;
@@ -219,12 +221,29 @@ export function createReflectivePond(
     return m;
   };
 
-  // True Fresnel planar water/ice reflection using upgraded Reflector
+  // True Fresnel planar water/ice reflection using upgraded Reflector + matte fallback disc beneath
   const waterGeo = trackGeo(new THREE.CircleGeometry(radius, 48));
+  const baseWaterColor =
+    frostiness > 0 ? 0x9ac0da : mood === 'swamp' ? 0x1e574e : 0x265f75;
+  const fallbackDisc = new THREE.Mesh(
+    waterGeo,
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: baseWaterColor,
+        roughness: frostiness > 0 ? 0.48 : 0.62,
+        metalness: 0.04,
+      }),
+    ),
+  );
+  fallbackDisc.rotation.x = -Math.PI / 2;
+  fallbackDisc.position.y = 0.036;
+  fallbackDisc.receiveShadow = true;
+  group.add(fallbackDisc);
+
   const planar = createPlanarReflectionSurface({
     geometry: waterGeo,
-    colorHex: frostiness > 0 ? 0xd2ecff : 0xc0dce8,
-    waterTintHex: frostiness > 0 ? 0x5c8eb2 : 0x1d4a5e,
+    colorHex: frostiness > 0 ? 0xd2ecff : mood === 'swamp' ? 0x9ec8bc : 0xc0dce8,
+    waterTintHex: frostiness > 0 ? 0x5c8eb2 : mood === 'swamp' ? 0x194740 : 0x1d4a5e,
     mood,
     distortionScale: frostiness > 0 ? 0.004 : 0.016,
     fresnelPower: frostiness > 0 ? 2.1 : 2.5,
@@ -249,7 +268,7 @@ export function createReflectivePond(
   shore.receiveShadow = true;
   group.add(shore);
 
-  // High-poly smooth shore boulders
+  // High-poly smooth shore boulders batched into 1 InstancedMesh (16 draw calls -> 1!)
   const stoneGeo = trackGeo(new THREE.IcosahedronGeometry(0.66, 2));
   const stoneMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -258,21 +277,27 @@ export function createReflectivePond(
       metalness: frostiness > 0 ? 0.18 : 0.04,
     }),
   );
+  const rockDummy = new THREE.Object3D();
+  const rockInst = new THREE.InstancedMesh(stoneGeo, stoneMat, 16);
+  rockInst.castShadow = true;
+  rockInst.receiveShadow = true;
   for (let i = 0; i < 16; i += 1) {
     const a = (i / 16) * Math.PI * 2 + (i % 3) * 0.14;
     const dist = radius + 0.35 + (i % 2) * 0.45;
-    const rock = new THREE.Mesh(stoneGeo, stoneMat);
-    rock.position.set(Math.cos(a) * dist, 0.2, Math.sin(a) * dist);
-    rock.scale.set(0.85 + (i % 3) * 0.32, 0.52 + (i % 2) * 0.26, 0.92);
-    rock.rotation.y = a;
-    rock.castShadow = true;
-    rock.receiveShadow = true;
-    group.add(rock);
+    rockDummy.position.set(Math.cos(a) * dist, 0.2, Math.sin(a) * dist);
+    rockDummy.scale.set(0.85 + (i % 3) * 0.32, 0.52 + (i % 2) * 0.26, 0.92);
+    rockDummy.rotation.set(0, a, 0);
+    rockDummy.updateMatrix();
+    rockInst.setMatrixAt(i, rockDummy.matrix);
   }
+  rockInst.instanceMatrix.needsUpdate = true;
+  rockInst.computeBoundingBox();
+  rockInst.computeBoundingSphere();
+  group.add(rockInst);
 
   const lilyPads: Array<{ mesh: THREE.Mesh; phase: number }> = [];
   if (frostiness <= 0.05) {
-    // Translucent SSS lily pads + cattail reeds on liquid water ponds
+    // Translucent SSS lily pads + batched instanced cattail reeds (28 reed meshes -> 2 InstancedMeshes!)
     const padGeo = trackGeo(new THREE.CylinderGeometry(0.58, 0.56, 0.045, 20));
     const padMat = trackMat(
       applyFoliageSSS(
@@ -294,6 +319,7 @@ export function createReflectivePond(
       pad.position.set(ox, 0.075, oz);
       pad.rotation.y = i * 1.1;
       pad.scale.setScalar(0.8 + (i % 3) * 0.18);
+      pad.userData.dynamicTransform = true;
       group.add(pad);
       lilyPads.push({ mesh: pad, phase: i * 0.9 });
     }
@@ -309,16 +335,29 @@ export function createReflectivePond(
     const tipMat = trackMat(
       new THREE.MeshStandardMaterial({ color: 0x633f24, roughness: 0.86 }),
     );
+    const reedInst = new THREE.InstancedMesh(reedGeo, reedMat, 14);
+    const tipInst = new THREE.InstancedMesh(tipGeo, tipMat, 14);
     for (let i = 0; i < 14; i += 1) {
       const a = 0.25 + (i / 14) * Math.PI * 1.15;
       const dist = radius + 0.15;
-      const reed = new THREE.Mesh(reedGeo, reedMat);
-      reed.position.set(Math.cos(a) * dist, 0.65, Math.sin(a) * dist);
-      const tip = new THREE.Mesh(tipGeo, tipMat);
-      tip.position.y = 0.55;
-      reed.add(tip);
-      group.add(reed);
+      const rx = Math.cos(a) * dist;
+      const rz = Math.sin(a) * dist;
+      rockDummy.position.set(rx, 0.65, rz);
+      rockDummy.rotation.set(0, 0, 0);
+      rockDummy.scale.set(1, 1, 1);
+      rockDummy.updateMatrix();
+      reedInst.setMatrixAt(i, rockDummy.matrix);
+      rockDummy.position.set(rx, 1.2, rz);
+      rockDummy.updateMatrix();
+      tipInst.setMatrixAt(i, rockDummy.matrix);
     }
+    reedInst.instanceMatrix.needsUpdate = true;
+    reedInst.computeBoundingBox();
+    reedInst.computeBoundingSphere();
+    tipInst.instanceMatrix.needsUpdate = true;
+    tipInst.computeBoundingBox();
+    tipInst.computeBoundingSphere();
+    group.add(reedInst, tipInst);
   }
 
   return {

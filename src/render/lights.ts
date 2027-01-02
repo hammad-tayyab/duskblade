@@ -23,13 +23,13 @@ const pmremCacheByRenderer = new WeakMap<
   Partial<Record<MapMood, THREE.WebGLRenderTarget>>
 >();
 
-const SHADOW_FRUSTUM_HALF = 30;
+const SHADOW_FRUSTUM_HALF = 32;
 const SHADOW_MAP_SIZE =
   typeof navigator !== 'undefined' &&
   typeof navigator.hardwareConcurrency === 'number' &&
   navigator.hardwareConcurrency <= 4
     ? 1024
-    : 1536;
+    : 2048;
 const SUN_RIG_DISTANCE = 54;
 
 function getOrCreateGoldenHourEnvTarget(
@@ -62,7 +62,10 @@ export function createLightingRig(
   options: LightingOptions,
 ): LightingRig {
   const palette = MAP_PALETTES[mood];
-  const sunDirection = new THREE.Vector3(...palette.sunPosition).normalize();
+  // High sunny midday directional angle (~57 deg) so streets, plazas, and the player
+  // stay bathed in bright sunlight while buildings, trees, and characters cast tight dark shadows
+  const sunSignX = palette.sunPosition[0] < 0 ? -1 : 1;
+  const sunDirection = new THREE.Vector3(sunSignX * 22, 42, 16).normalize();
   const sunOffset = sunDirection.clone().multiplyScalar(SUN_RIG_DISTANCE);
 
   // Sync shared SSS sun direction so all subsurface-scattered materials match the biome sun
@@ -75,7 +78,9 @@ export function createLightingRig(
   // Three.js 0.188 uses PCFShadowMap (PCFSoftShadowMap was removed); radius gives silky soft penumbras
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
-  const sunLight = new THREE.DirectionalLight(palette.sunColor, palette.sunIntensity);
+  // Strong direct midday sun (casts crisp shadows) paired with low sky fill gives
+  // a bright, cheerful sunlit scene where ONLY the cast shadows stay deep and dark
+  const sunLight = new THREE.DirectionalLight(palette.sunColor, palette.sunIntensity * 1.48);
   sunLight.name = 'sun-light';
   sunLight.position.copy(sunOffset);
   sunLight.castShadow = options.shadowsEnabled;
@@ -86,9 +91,9 @@ export function createLightingRig(
   sunLight.shadow.camera.right = SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.top = SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_HALF;
-  sunLight.shadow.bias = -0.00045;
-  sunLight.shadow.normalBias = 0.038;
-  sunLight.shadow.radius = 3.5;
+  sunLight.shadow.bias = -0.0003;
+  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.radius = 1.6;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -99,6 +104,8 @@ export function createLightingRig(
   );
   fillLight.name = 'sky-fill-light';
   scene.add(fillLight);
+
+  // Zero extra ambient light so shadows remain crisp and dark without dimming sunlit surfaces
 
   const envTarget = getOrCreateGoldenHourEnvTarget(renderer, mood);
   const envMapTexture = envTarget.texture;

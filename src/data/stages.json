@@ -1,9 +1,9 @@
 {
-  "totalStages": 35,
+  "totalStages": 36,
   "wavesPerStage": 2,
   "wave2DelayAfterClearSeconds": 4,
   "wave2ForcedStartSeconds": 35,
-  "bossStages": [5, 10, 15, 20, 25, 30, 35],
+  "bossStages": [5, 10, 15, 20, 25, 30, 35, 36],
   "player": {
     "maxHp": 100,
     "baseHealDropChance": 0.2,
@@ -96,6 +96,16 @@
       "arenaBounds": {
         "halfWidth": 46,
         "halfDepth": 46
+      }
+    },
+    {
+      "id": "swamp",
+      "name": "Swamp",
+      "stageStart": 36,
+      "stageEnd": 36,
+      "arenaBounds": {
+        "halfWidth": 52,
+        "halfDepth": 52
       }
     }
   ]

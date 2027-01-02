@@ -20,6 +20,13 @@ import {
   toFlatFaceted,
 } from '../render/lowpoly';
 import { applySnowIceSSS } from '../render/pbr-materials';
+import {
+  attachPropToBone,
+  ProceduralRigAnimator,
+  setMaterialsEmissive,
+  type QuaterniusAssetRegistry,
+  type QuaterniusModelId,
+} from '../render/quaternius-assets';
 import type { WaveArchetypeId } from '../systems/waves';
 
 export type DynamicBossId =
@@ -616,11 +623,24 @@ export class DynamicBossVisual {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
+  private readonly glbMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly glbMixer: THREE.AnimationMixer | null = null;
+  private readonly glbActions = new Map<string, THREE.AnimationAction>();
+  private activeGlbAction: string | null = null;
+  private readonly rigAnimator: ProceduralRigAnimator | null = null;
+  private readonly useGlb: boolean = false;
+  private stridePhase = 0;
+
   private readonly slamRadius: number;
   private shockwaveAge = -1;
   private deathFall = 0;
 
-  public constructor(bossId: DynamicBossId, slamRadius = 6.2, spinRadius = 4.6) {
+  public constructor(
+    bossId: DynamicBossId,
+    slamRadius = 6.2,
+    spinRadius = 4.6,
+    quaternius?: QuaterniusAssetRegistry | null,
+  ) {
     this.slamRadius = slamRadius;
     this.root.name = `boss-${bossId}`;
     this.root.add(this.bodyGroup);
@@ -645,161 +665,180 @@ export class DynamicBossVisual {
       applySnowIceSSS(basePrimaryMat, bossId === 'frost_golem' ? 0x6cd2ff : 0xcde8ff);
     }
     this.primaryMat = this.trackMat(basePrimaryMat);
-    const accentMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: p.accent,
-        metalness: bossId === 'warlord' ? 0.82 : 0.45,
-        roughness: 0.34,
-      }),
-    );
 
-    const heightScale = bossId === 'bandit_chief' ? 0.88 : 1.05;
-    const torso = new THREE.Mesh(
-      this.trackGeo(createTaperedTorsoGeometry(0.82, 0.54, 1.38 * heightScale, 0.74, 24)),
-      this.primaryMat,
-    );
-    torso.position.y = 1.75 * heightScale;
-    torso.castShadow = true;
-
-    const head = new THREE.Mesh(
-      bossId === 'harvest_golem'
-        ? this.trackGeo(createFacetedRockGeometry(0.54, 0, 5, 0.92))
-        : bossId === 'frost_golem'
-          ? this.trackGeo(createFacetedRockGeometry(0.46, 0, 8, 1.05))
-          : this.trackGeo(createSculptedHeadGeometry(0.38)),
-      bossId === 'harvest_golem' ? accentMat : this.primaryMat,
-    );
-    head.position.y = 2.75 * heightScale;
-    head.castShadow = true;
-
-    const pauldronGeo = this.trackGeo(createFacetedPauldronGeometry(0.36));
-    const lPauldron = new THREE.Mesh(pauldronGeo, accentMat);
-    lPauldron.position.set(-0.92, 2.25 * heightScale, 0);
-    lPauldron.rotation.z = 0.25;
-    lPauldron.castShadow = true;
-    const rPauldron = new THREE.Mesh(pauldronGeo, accentMat);
-    rPauldron.position.set(0.92, 2.25 * heightScale, 0);
-    rPauldron.rotation.z = -0.25;
-    rPauldron.castShadow = true;
-
-    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.24, 0.17, 1.05 * heightScale, 6));
-    const lLeg = new THREE.Mesh(legGeo, accentMat);
-    lLeg.position.set(-0.4, 0.52 * heightScale, 0);
-    lLeg.castShadow = true;
-    const rLeg = new THREE.Mesh(legGeo, accentMat);
-    rLeg.position.set(0.4, 0.52 * heightScale, 0);
-    rLeg.castShadow = true;
-
-    const armGeo = this.trackGeo(createTaperedLimbGeometry(0.22, 0.16, 1.25 * heightScale, 6));
-    const lArm = new THREE.Mesh(armGeo, this.primaryMat);
-    lArm.position.set(-0.96, 1.65 * heightScale, 0);
-    lArm.castShadow = true;
-    const rArm = new THREE.Mesh(armGeo, this.primaryMat);
-    rArm.position.set(0.96, 1.65 * heightScale, 0);
-    rArm.castShadow = true;
-
-    const weaponGeo = this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.08, 0.18, 1.72, 4)));
-    weaponGeo.scale(0.42, 1, 1.3);
-    weaponGeo.rotateX(Math.PI / 2);
-    const weapon = new THREE.Mesh(weaponGeo, accentMat);
-    weapon.position.set(1.0, 1.2 * heightScale, 0.78);
-    weapon.castShadow = true;
-
-    this.bodyGroup.add(torso, head, lPauldron, rPauldron, lLeg, rLeg, lArm, rArm, weapon);
-
-    // Expressive boss faces & signature silhouettes
-    const faceEyeColor =
-      bossId === 'harvest_golem'
-        ? 0xffb347
-        : bossId === 'frost_golem' || bossId === 'yeti'
-          ? 0x80e5ff
-          : bossId === 'warlord'
-            ? 0xff5a3d
-            : 0xf6ebe0;
-    const faceEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: faceEyeColor }));
-    const darkTrimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x1c181a, roughness: 0.64 }),
-    );
-    const faceZ = bossId === 'harvest_golem' ? 0.48 : 0.34;
-    const eyeGeo = this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.072, 0)));
-    const browGeo = this.trackGeo(createTaperedLimbGeometry(0.025, 0.02, 0.19, 4));
-    for (const ex of [-0.15, 0.15]) {
-      const eye = new THREE.Mesh(eyeGeo, faceEyeMat);
-      eye.position.set(ex, 2.8 * heightScale, faceZ);
-      eye.scale.set(1.15, 0.75, 0.5);
-      const brow = new THREE.Mesh(browGeo, darkTrimMat);
-      brow.position.set(ex, 2.89 * heightScale, faceZ + 0.01);
-      brow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.28 : 0.28);
-      this.bodyGroup.add(eye, brow);
-    }
-    if (bossId === 'harvest_golem') {
-      const grin = new THREE.Mesh(
-        this.trackGeo(createTaperedLimbGeometry(0.04, 0.04, 0.38, 4)),
-        faceEyeMat,
-      );
-      grin.rotation.z = Math.PI / 2;
-      grin.position.set(0, 2.6 * heightScale, 0.48);
-      this.bodyGroup.add(grin);
-    } else if (bossId === 'bandit_chief') {
-      const brim = new THREE.Mesh(
-        this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.64, 0.72, 0.08, 8))),
-        darkTrimMat,
-      );
-      brim.position.set(0, 3.04 * heightScale, 0);
-      const hatTop = new THREE.Mesh(
-        this.trackGeo(toFlatFaceted(new THREE.ConeGeometry(0.38, 0.42, 7))),
-        darkTrimMat,
-      );
-      hatTop.position.set(0, 3.26 * heightScale, 0);
-      const stache = new THREE.Mesh(
-        this.trackGeo(createTaperedLimbGeometry(0.04, 0.025, 0.42, 4)),
-        darkTrimMat,
-      );
-      stache.rotation.z = Math.PI / 2;
-      stache.position.set(0, 2.62 * heightScale, 0.34);
-      this.bodyGroup.add(brim, hatTop, stache);
-    } else if (bossId === 'yeti') {
-      const fangMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xf0f5fa }));
-      for (const fx of [-0.12, 0.12]) {
-        const fang = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.05, 0.16, 4)), fangMat);
-        fang.position.set(fx, 2.58 * heightScale, 0.36);
-        fang.rotation.x = Math.PI;
-        this.bodyGroup.add(fang);
+    // Cohesive Quaternius CC0 animated / rigged models for all 5 dynamic bosses
+    const bossGlbSpecs: Record<
+      DynamicBossId,
+      {
+        modelId: QuaterniusModelId;
+        height: number;
+        colorMultiply?: number;
+        materialOverrides?: Readonly<Record<string, number>>;
       }
-    } else if (bossId === 'frost_golem') {
-      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.45, 5));
-      for (const sx of [-0.24, 0, 0.24]) {
-        const sp = new THREE.Mesh(spikeGeo, faceEyeMat);
-        sp.position.set(sx, 3.25 * heightScale, 0);
-        this.bodyGroup.add(sp);
-      }
-    } else if (bossId === 'warlord') {
-      const crown = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.54, 0.55, 6)), accentMat);
-      crown.position.y = 3.35 * heightScale;
-      const cape = new THREE.Mesh(
-        this.trackGeo(toFlatFaceted(new THREE.ConeGeometry(0.92, 1.85 * heightScale, 5))),
-        darkTrimMat,
-      );
-      cape.position.set(0, 1.55 * heightScale, -0.58);
-      cape.scale.set(1.0, 1.0, 0.18);
-      cape.rotation.x = 0.14;
-      const hornGeo = this.trackGeo(new THREE.ConeGeometry(0.12, 0.52, 5));
-      const hL = new THREE.Mesh(hornGeo, accentMat);
-      hL.position.set(-0.44, 3.12 * heightScale, 0.05);
-      hL.rotation.z = 0.55;
-      const hR = new THREE.Mesh(hornGeo, accentMat);
-      hR.position.set(0.44, 3.12 * heightScale, 0.05);
-      hR.rotation.z = -0.55;
-      this.bodyGroup.add(crown, cape, hL, hR);
-    }
+    > = {
+      harvest_golem: { modelId: 'q-boss-harvest-golem', height: 3.05, colorMultiply: 0xf4ce78 },
+      bandit_chief: {
+        modelId: 'q-king',
+        height: 2.58,
+        materialOverrides: { Blue: 0x9c2c2a },
+      },
+      yeti: { modelId: 'q-boss-yeti', height: 3.15, colorMultiply: 0xebf4ff },
+      frost_golem: { modelId: 'q-boss-iron-golem', height: 3.2, colorMultiply: 0x98deff },
+      warlord: { modelId: 'q-knight-hero', height: 2.95, colorMultiply: 0x968ca8 },
+    };
+    const spec = bossGlbSpecs[bossId];
+    const charInst =
+      quaternius?.instantiateCharacter(spec.modelId, spec.height, {
+        materialColorOverrides: spec.materialOverrides,
+        colorMultiply: spec.colorMultiply,
+      }) ?? null;
 
-    const bossOutline = applyCartoonOutlines(this.bodyGroup, {
-      thickness: 0.036,
-      colorHex: 0x140f0c,
-      minRadius: 0.14,
-    });
-    if (bossOutline) {
-      this.trackMat(bossOutline);
+    if (charInst && quaternius) {
+      this.useGlb = true;
+      this.bodyGroup.add(charInst.group);
+      this.glbMaterials.push(...charInst.materials);
+
+      if (charInst.animations.length > 0) {
+        const mixer = new THREE.AnimationMixer(charInst.model);
+        this.glbMixer = mixer;
+        for (const clip of charInst.animations) {
+          this.glbActions.set(clip.name, mixer.clipAction(clip));
+        }
+        const idleClip = this.glbActions.has('Idle_swordRight')
+          ? 'Idle_swordRight'
+          : this.glbActions.has('Idle')
+            ? 'Idle'
+            : charInst.animations[0].name;
+        this.playGlbAction(idleClip, { loop: true, fade: 0 });
+      } else {
+        this.rigAnimator = new ProceduralRigAnimator(charInst.group, charInst.model);
+        this.applyBossRigPose(0, 'chase', false);
+      }
+
+      // Signature Quaternius crowns, pumpkins, crystals & great-weapons on real bones
+      if (bossId === 'harvest_golem') {
+        const pumpkin = quaternius.instantiateStatic('q-pumpkin', { targetHeight: 0.72 });
+        if (pumpkin) {
+          attachPropToBone(charInst.group, charInst.model, 'Head', pumpkin, {
+            offsetMeters: [0, 0.25, 0],
+          });
+        }
+      } else if (bossId === 'bandit_chief') {
+        const crown = quaternius.instantiateStatic('q-crown', { targetHeight: 0.36 });
+        if (crown) {
+          attachPropToBone(charInst.group, charInst.model, 'Head', crown, {
+            offsetMeters: [0, 0.28, 0],
+          });
+        }
+        const claymore = quaternius.instantiateStatic('q-claymore', { targetHeight: 1.85 });
+        if (claymore) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', claymore, {
+            offsetMeters: [0, -0.05, 0.08],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+      } else if (bossId === 'frost_golem') {
+        const crystal = quaternius.instantiateStatic('q-crystal', {
+          targetHeight: 0.85,
+          materialColorOverrides: { Purple: 0x7fd8fa },
+        });
+        if (crystal) {
+          attachPropToBone(charInst.group, charInst.model, 'Head', crystal, {
+            offsetMeters: [0, 0.26, 0],
+          });
+        }
+      } else if (bossId === 'warlord') {
+        const crown = quaternius.instantiateStatic('q-crown', { targetHeight: 0.42 });
+        if (crown) {
+          attachPropToBone(charInst.group, charInst.model, 'Head', crown, {
+            offsetMeters: [0, 0.26, 0],
+          });
+        }
+        const claymore = quaternius.instantiateStatic('q-claymore', { targetHeight: 2.2 });
+        if (claymore) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', claymore, {
+            offsetMeters: [0, -0.06, 0.1],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+        const shield = quaternius.instantiateStatic('q-shield-heater', { targetHeight: 1.4 });
+        if (shield) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.L', shield, {
+            offsetMeters: [0.08, -0.06, 0.16],
+          });
+        }
+      }
+    } else {
+      const accentMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: p.accent,
+          metalness: bossId === 'warlord' ? 0.82 : 0.45,
+          roughness: 0.34,
+        }),
+      );
+
+      const heightScale = bossId === 'bandit_chief' ? 0.88 : 1.05;
+      const torso = new THREE.Mesh(
+        this.trackGeo(createTaperedTorsoGeometry(0.82, 0.54, 1.38 * heightScale, 0.74, 24)),
+        this.primaryMat,
+      );
+      torso.position.y = 1.75 * heightScale;
+      torso.castShadow = true;
+
+      const head = new THREE.Mesh(
+        bossId === 'harvest_golem'
+          ? this.trackGeo(createFacetedRockGeometry(0.54, 0, 5, 0.92))
+          : bossId === 'frost_golem'
+            ? this.trackGeo(createFacetedRockGeometry(0.46, 0, 8, 1.05))
+            : this.trackGeo(createSculptedHeadGeometry(0.38)),
+        bossId === 'harvest_golem' ? accentMat : this.primaryMat,
+      );
+      head.position.y = 2.75 * heightScale;
+      head.castShadow = true;
+
+      const pauldronGeo = this.trackGeo(createFacetedPauldronGeometry(0.36));
+      const lPauldron = new THREE.Mesh(pauldronGeo, accentMat);
+      lPauldron.position.set(-0.92, 2.25 * heightScale, 0);
+      lPauldron.rotation.z = 0.25;
+      lPauldron.castShadow = true;
+      const rPauldron = new THREE.Mesh(pauldronGeo, accentMat);
+      rPauldron.position.set(0.92, 2.25 * heightScale, 0);
+      rPauldron.rotation.z = -0.25;
+      rPauldron.castShadow = true;
+
+      const legGeo = this.trackGeo(createTaperedLimbGeometry(0.24, 0.17, 1.05 * heightScale, 6));
+      const lLeg = new THREE.Mesh(legGeo, accentMat);
+      lLeg.position.set(-0.4, 0.52 * heightScale, 0);
+      lLeg.castShadow = true;
+      const rLeg = new THREE.Mesh(legGeo, accentMat);
+      rLeg.position.set(0.4, 0.52 * heightScale, 0);
+      rLeg.castShadow = true;
+
+      const armGeo = this.trackGeo(createTaperedLimbGeometry(0.22, 0.16, 1.25 * heightScale, 6));
+      const lArm = new THREE.Mesh(armGeo, this.primaryMat);
+      lArm.position.set(-0.96, 1.65 * heightScale, 0);
+      lArm.castShadow = true;
+      const rArm = new THREE.Mesh(armGeo, this.primaryMat);
+      rArm.position.set(0.96, 1.65 * heightScale, 0);
+      rArm.castShadow = true;
+
+      const weaponGeo = this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.08, 0.18, 1.72, 4)));
+      weaponGeo.scale(0.42, 1, 1.3);
+      weaponGeo.rotateX(Math.PI / 2);
+      const weapon = new THREE.Mesh(weaponGeo, accentMat);
+      weapon.position.set(1.0, 1.2 * heightScale, 0.78);
+      weapon.castShadow = true;
+
+      this.bodyGroup.add(torso, head, lPauldron, rPauldron, lLeg, rLeg, lArm, rArm, weapon);
+
+      const bossOutline = applyCartoonOutlines(this.bodyGroup, {
+        thickness: 0.036,
+        colorHex: 0x140f0c,
+        minRadius: 0.14,
+      });
+      if (bossOutline) {
+        this.trackMat(bossOutline);
+      }
     }
 
     // Telegraphs
@@ -882,6 +921,53 @@ export class DynamicBossVisual {
     this.shockwaveMat.opacity = 0.9;
   }
 
+  private playGlbAction(
+    name: string,
+    options?: { loop?: boolean; timeScale?: number; fade?: number },
+  ): void {
+    const action = this.glbActions.get(name);
+    if (!action) return;
+    const loop = options?.loop ?? true;
+    const timeScale = options?.timeScale ?? 1;
+    const fade = options?.fade ?? 0.12;
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.timeScale = timeScale;
+    if (this.activeGlbAction === name) return;
+    const prev = this.activeGlbAction ? this.glbActions.get(this.activeGlbAction) : null;
+    action.reset();
+    action.play();
+    if (prev && prev !== action && fade > 0) {
+      prev.crossFadeTo(action, fade, false);
+    } else if (prev && prev !== action) {
+      prev.stop();
+    }
+    this.activeGlbAction = name;
+  }
+
+  private applyBossRigPose(swing: number, state: DynamicBossState, moving: boolean): void {
+    if (!this.rigAnimator) return;
+    const legA = moving ? swing : 0;
+    this.rigAnimator.setBoneRootEuler('UpperLeg.L', legA, 0, 0);
+    this.rigAnimator.setBoneRootEuler('UpperLeg.R', -legA, 0, 0);
+    this.rigAnimator.setBoneRootEuler('LowerLeg.L', moving ? Math.max(0, -swing) * 0.6 : 0.05, 0, 0);
+    this.rigAnimator.setBoneRootEuler('LowerLeg.R', moving ? Math.max(0, swing) * 0.6 : 0.05, 0, 0);
+    if (state === 'swipe_windup' || state === 'slam_windup' || state === 'charge_windup') {
+      this.rigAnimator.setBoneRootEuler('UpperArm.R', -2.2, 0, 1.15);
+      this.rigAnimator.setBoneRootEuler('UpperArm.L', -1.4, 0, -1.15);
+      this.rigAnimator.setBoneRootEuler('Torso', -0.14, 0, 0);
+    } else if (state === 'spinning') {
+      this.rigAnimator.setBoneRootEuler('UpperArm.R', -1.5, 0.3, 0.4);
+      this.rigAnimator.setBoneRootEuler('UpperArm.L', -1.5, -0.3, -0.4);
+      this.rigAnimator.setBoneRootEuler('Torso', 0.1, 0, 0);
+    } else {
+      const armA = moving ? swing * 0.65 : 0;
+      this.rigAnimator.setBoneRootEuler('UpperArm.L', -armA - 0.2, 0, -1.22);
+      this.rigAnimator.setBoneRootEuler('UpperArm.R', armA - 0.32, 0, 1.22);
+      this.rigAnimator.setBoneRootEuler('Torso', moving ? 0.08 : 0.02, 0, 0);
+    }
+  }
+
   public sync(controller: DynamicBossController, deltaSeconds: number): void {
     const pos = controller.getPosition();
     this.root.position.set(pos.x, 0, pos.z);
@@ -893,8 +979,14 @@ export class DynamicBossVisual {
       this.telegraphRing.visible = false;
       this.chargeLane.visible = false;
       this.spinRing.visible = false;
-      this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-7 * deltaSeconds));
-      this.bodyGroup.rotation.x = this.deathFall;
+      if (this.glbMixer && this.glbActions.has('Death')) {
+        this.playGlbAction('Death', { loop: false, timeScale: 1.0, fade: 0.12 });
+        this.glbMixer.update(deltaSeconds);
+        this.bodyGroup.rotation.x = 0;
+      } else {
+        this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-7 * deltaSeconds));
+        this.bodyGroup.rotation.x = this.deathFall;
+      }
       const s = Math.max(0.01, 1 - Math.max(0, controller.getDeathTimer() - 0.9) / 0.6);
       this.root.scale.setScalar(s);
       this.root.visible = controller.getDeathTimer() < 1.5;
@@ -911,17 +1003,56 @@ export class DynamicBossVisual {
         this.chargeLane.visible = false;
       }
       this.spinRing.visible = state === 'spin_windup' || state === 'spinning';
+
+      if (this.glbMixer) {
+        const isKnight = this.glbActions.has('Idle_swordRight');
+        if (state === 'slam_windup') {
+          this.playGlbAction(this.glbActions.has('Jump') ? 'Jump' : 'Punch', { loop: true, timeScale: 1.2 });
+        } else if (state === 'swipe_windup' || state === 'spinning' || state === 'spin_windup') {
+          const atk = isKnight
+            ? 'Run_swordAttack'
+            : this.glbActions.has('SwordSlash')
+              ? 'SwordSlash'
+              : 'Punch';
+          this.playGlbAction(atk, { loop: true, timeScale: 1.35 });
+        } else if (state === 'charging' || controller.isMoving()) {
+          const runClip = isKnight ? 'Run_swordRight' : this.glbActions.has('Run') ? 'Run' : 'Walk';
+          this.playGlbAction(runClip, { loop: true, timeScale: state === 'charging' ? 1.55 : 1.1 });
+        } else {
+          const idleClip = isKnight ? 'Idle_swordRight' : 'Idle';
+          this.playGlbAction(idleClip, { loop: true, timeScale: 1.0 });
+        }
+        this.glbMixer.update(deltaSeconds);
+      } else if (this.rigAnimator) {
+        if (controller.isMoving()) {
+          this.stridePhase += deltaSeconds * 8.5;
+        }
+        this.applyBossRigPose(Math.sin(this.stridePhase) * 0.58, state, controller.isMoving());
+      }
     }
 
     if (controller.isHitFlashing()) {
-      this.primaryMat.emissive.setHex(0xffffff);
-      this.primaryMat.emissiveIntensity = 0.85;
+      if (this.useGlb) {
+        setMaterialsEmissive(this.glbMaterials, 0xffffff, 0.82);
+      } else {
+        this.primaryMat.emissive.setHex(0xffffff);
+        this.primaryMat.emissiveIntensity = 0.85;
+      }
     } else if (controller.bossId === 'warlord' && controller.getPhase() >= 2) {
-      this.primaryMat.emissive.setHex(controller.getPhase() === 3 ? 0xc92a2a : 0xa36418);
-      this.primaryMat.emissiveIntensity = 0.42;
+      const hex = controller.getPhase() === 3 ? 0xc92a2a : 0xa36418;
+      if (this.useGlb) {
+        setMaterialsEmissive(this.glbMaterials, hex, 0.36);
+      } else {
+        this.primaryMat.emissive.setHex(hex);
+        this.primaryMat.emissiveIntensity = 0.42;
+      }
     } else {
-      this.primaryMat.emissive.setHex(0x000000);
-      this.primaryMat.emissiveIntensity = 0;
+      if (this.useGlb) {
+        setMaterialsEmissive(this.glbMaterials, 0x000000, 0);
+      } else {
+        this.primaryMat.emissive.setHex(0x000000);
+        this.primaryMat.emissiveIntensity = 0;
+      }
     }
 
     if (this.shockwaveAge >= 0) {
@@ -940,6 +1071,8 @@ export class DynamicBossVisual {
   public dispose(): void {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
+    for (const m of this.glbMaterials) m.dispose();
+    this.glbMaterials.length = 0;
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(g: T): T {

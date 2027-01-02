@@ -24,12 +24,22 @@ export interface HudState {
   ammoLow: boolean;
   dashCooldownProgress?: number;
   medkitCharges?: number;
+  throwableUnlocked?: boolean;
+  throwableCharges?: number;
+  throwableMax?: number;
   slowed: boolean;
   wave: WaveStatusSnapshot;
   xp: XpSnapshot;
   timedChestCountdownSeconds: number;
   interactPrompt: { label: string; affordable: boolean } | null;
-  boss: { name: string; hp: number; maxHp: number; phase?: number } | null;
+  boss: {
+    name: string;
+    hp: number;
+    maxHp: number;
+    phase?: number;
+    remainingCount?: number;
+    totalCount?: number;
+  } | null;
   items: HudItemEntry[];
   reviveCharges: number;
   godMode: boolean;
@@ -50,6 +60,7 @@ const WEAPON_SLOT_ORDER = [
   'greatsword',
   'frost_glaive',
   'sunblade',
+  'ar',
 ] as const;
 
 function formatClock(totalSeconds: number): string {
@@ -91,6 +102,7 @@ export class HudOverlay {
 
   private readonly bossBarEl: HTMLDivElement;
   private readonly bossNameEl: HTMLSpanElement;
+  private readonly bossGauntletEl: HTMLSpanElement;
   private readonly bossPhasesEl: HTMLDivElement;
   private readonly bossHpTextEl: HTMLSpanElement;
   private readonly bossTrailEl: HTMLDivElement;
@@ -115,6 +127,8 @@ export class HudOverlay {
   private readonly dashFillEl: HTMLDivElement;
   private readonly medkitSlotEl: HTMLDivElement;
   private readonly medkitCountEl: HTMLSpanElement;
+  private readonly throwableSlotEl: HTMLDivElement;
+  private readonly throwableCountEl: HTMLSpanElement;
   private readonly goldValueEl: HTMLSpanElement;
   private readonly weaponIconWrap: HTMLSpanElement;
   private readonly weaponValueEl: HTMLSpanElement;
@@ -129,6 +143,10 @@ export class HudOverlay {
   private lastMapId = '';
   private lastWeaponId = '';
   private lastWeaponSlotsSig = '';
+  private lastBossPhaseKey = '';
+  private lastBossVisible = 'false';
+  private lastInteractVisible = 'false';
+  private lastInteractAffordable = 'true';
   private hpGhostPct = 100;
   private bossGhostPct = 100;
   private bannerRemaining = 0;
@@ -206,9 +224,13 @@ export class HudOverlay {
     bossTitleWrap.append(createSvgIcon('skull', 'ui-icon hud-boss-icon'));
     this.bossNameEl = document.createElement('span');
     this.bossNameEl.textContent = 'Iron Golem';
+    this.bossGauntletEl = document.createElement('span');
+    this.bossGauntletEl.id = 'hud-boss-gauntlet';
+    this.bossGauntletEl.className = 'hud-boss-gauntlet-pill';
+    this.bossGauntletEl.dataset.visible = 'false';
     this.bossPhasesEl = document.createElement('div');
     this.bossPhasesEl.className = 'hud-boss-phases';
-    bossTitleWrap.append(this.bossNameEl, this.bossPhasesEl);
+    bossTitleWrap.append(this.bossNameEl, this.bossGauntletEl, this.bossPhasesEl);
 
     this.bossHpTextEl = document.createElement('span');
     this.bossHpTextEl.className = 'hud-boss-hp-num';
@@ -356,6 +378,26 @@ export class HudOverlay {
       this.medkitCountEl,
     );
 
+    // Throwable Hatchet slot ([Q] key, unlocks at Level 10, refills from Ammo Crates)
+    this.throwableSlotEl = document.createElement('div');
+    this.throwableSlotEl.id = 'hud-throwable-slot';
+    this.throwableSlotEl.className = 'hud-throwable-slot';
+    this.throwableSlotEl.dataset.unlocked = 'false';
+    this.throwableSlotEl.dataset.ready = 'false';
+    this.throwableSlotEl.title = 'Press Q to throw Hatchet at closest enemy (Unlocks Lv 10 · Refills from Ammo Crates)';
+    const qKey = document.createElement('kbd');
+    qKey.className = 'ui-keycap hud-throwable-key';
+    qKey.textContent = 'Q';
+    this.throwableCountEl = document.createElement('span');
+    this.throwableCountEl.id = 'hud-throwable-count';
+    this.throwableCountEl.className = 'hud-throwable-count';
+    this.throwableCountEl.textContent = 'LV10';
+    this.throwableSlotEl.append(
+      qKey,
+      createSvgIcon('throwable_hatchet', 'ui-icon hud-throwable-icon'),
+      this.throwableCountEl,
+    );
+
     const goldChip = document.createElement('div');
     goldChip.className = 'hud-gold-chip';
     goldChip.append(createSvgIcon('coin', 'ui-icon hud-coin-icon'));
@@ -365,7 +407,7 @@ export class HudOverlay {
     this.goldValueEl.textContent = '0';
     goldChip.append(this.goldValueEl);
 
-    utilRow.append(this.dashMeterEl, this.medkitSlotEl, goldChip);
+    utilRow.append(this.dashMeterEl, this.medkitSlotEl, this.throwableSlotEl, goldChip);
 
     // 3. Active Weapon Card + 1–7 slot strip
     const weaponCard = document.createElement('div');
@@ -469,40 +511,68 @@ export class HudOverlay {
     setText(this.timedChestEl, formatClock(state.timedChestCountdownSeconds));
 
     if (state.boss) {
-      this.bossBarEl.dataset.visible = 'true';
-      this.bossNameEl.textContent = state.boss.name;
+      if (this.lastBossVisible !== 'true') {
+        this.lastBossVisible = 'true';
+        this.bossBarEl.dataset.visible = 'true';
+      }
+      setText(this.bossNameEl, state.boss.name);
+      if (state.boss.totalCount && state.boss.totalCount > 1) {
+        const rem = Math.max(0, state.boss.remainingCount ?? 1);
+        if (this.bossGauntletEl.dataset.visible !== 'true') {
+          this.bossGauntletEl.dataset.visible = 'true';
+        }
+        setText(this.bossGauntletEl, `SWAMP · ${rem}/${state.boss.totalCount} ALIVE`);
+      } else if (this.bossGauntletEl.dataset.visible !== 'false') {
+        this.bossGauntletEl.dataset.visible = 'false';
+      }
       const bHp = Math.max(0, Math.ceil(state.boss.hp));
       const bMax = Math.max(1, Math.ceil(state.boss.maxHp));
       const bossPct = Math.max(0, Math.min(100, (bHp / bMax) * 100));
-      this.bossHpTextEl.textContent = `${bHp} / ${bMax}`;
-      this.bossFillEl.style.width = `${bossPct.toFixed(1)}%`;
+      setText(this.bossHpTextEl, `${bHp} / ${bMax}`);
+      setWidth(this.bossFillEl, bossPct);
 
       if (bossPct >= this.bossGhostPct) {
         this.bossGhostPct = bossPct;
       } else {
         this.bossGhostPct += (bossPct - this.bossGhostPct) * 0.08;
       }
-      this.bossTrailEl.style.width = `${this.bossGhostPct.toFixed(1)}%`;
+      setWidth(this.bossTrailEl, this.bossGhostPct);
 
-      this.bossPhasesEl.replaceChildren();
-      if (state.boss.phase !== undefined) {
-        for (let p = 1; p <= 3; p += 1) {
-          const pip = document.createElement('span');
-          pip.className = 'hud-phase-pip';
-          pip.dataset.lit = p <= state.boss.phase ? 'true' : 'false';
-          this.bossPhasesEl.append(pip);
+      const phaseKey = state.boss.phase !== undefined ? String(state.boss.phase) : 'none';
+      if (phaseKey !== this.lastBossPhaseKey) {
+        this.lastBossPhaseKey = phaseKey;
+        this.bossPhasesEl.replaceChildren();
+        if (state.boss.phase !== undefined) {
+          for (let p = 1; p <= 3; p += 1) {
+            const pip = document.createElement('span');
+            pip.className = 'hud-phase-pip';
+            pip.dataset.lit = p <= state.boss.phase ? 'true' : 'false';
+            this.bossPhasesEl.append(pip);
+          }
         }
       }
-    } else {
+    } else if (this.lastBossVisible !== 'false') {
+      this.lastBossVisible = 'false';
       this.bossBarEl.dataset.visible = 'false';
       this.bossGhostPct = 100;
     }
 
     if (state.interactPrompt) {
-      this.interactLabelEl.textContent = state.interactPrompt.label.replace(/^Press E\s*—\s*/i, '');
-      this.interactEl.dataset.affordable = String(state.interactPrompt.affordable);
-      this.interactEl.dataset.visible = 'true';
-    } else {
+      setText(
+        this.interactLabelEl,
+        state.interactPrompt.label.replace(/^Press E\s*—\s*/i, ''),
+      );
+      const affStr = String(state.interactPrompt.affordable);
+      if (this.lastInteractAffordable !== affStr) {
+        this.lastInteractAffordable = affStr;
+        this.interactEl.dataset.affordable = affStr;
+      }
+      if (this.lastInteractVisible !== 'true') {
+        this.lastInteractVisible = 'true';
+        this.interactEl.dataset.visible = 'true';
+      }
+    } else if (this.lastInteractVisible !== 'false') {
+      this.lastInteractVisible = 'false';
       this.interactEl.dataset.visible = 'false';
     }
 
@@ -541,6 +611,19 @@ export class HudOverlay {
     }
     if (this.medkitSlotEl.dataset.urgent !== nextKitUrgent) {
       this.medkitSlotEl.dataset.urgent = nextKitUrgent;
+    }
+
+    // Throwing Hatchet slot ([Q], unlocks Level 10)
+    const throwUnlocked = Boolean(state.throwableUnlocked);
+    const throwCharges = Math.max(0, Math.floor(state.throwableCharges ?? 0));
+    setText(this.throwableCountEl, throwUnlocked ? `×${throwCharges}` : 'LV10');
+    const nextThrowUnlocked = throwUnlocked ? 'true' : 'false';
+    const nextThrowReady = throwUnlocked && throwCharges > 0 ? 'true' : 'false';
+    if (this.throwableSlotEl.dataset.unlocked !== nextThrowUnlocked) {
+      this.throwableSlotEl.dataset.unlocked = nextThrowUnlocked;
+    }
+    if (this.throwableSlotEl.dataset.ready !== nextThrowReady) {
+      this.throwableSlotEl.dataset.ready = nextThrowReady;
     }
 
     // Gold & active weapon

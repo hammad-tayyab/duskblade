@@ -54,7 +54,7 @@ export class VictoryOverlay {
     title.textContent = 'VICTORY';
     const subtitle = document.createElement('p');
     subtitle.className = 'menu-scenic-subtitle';
-    subtitle.textContent = 'All 35 Stages Conquered · Level 35';
+    subtitle.textContent = 'All 36 Stages & The Swamp Conquered';
     titleWrap.append(title, subtitle);
 
     const topFiligree = createFiligreeDivider('top', 'gold');

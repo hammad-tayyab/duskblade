@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import type { QuaterniusAssetRegistry } from '../render/quaternius-assets';
 import type { PhysicsWorld, Vec3 } from '../systems/physics';
 
-export type PlayerProjectileKind = 'arrow' | 'bullet' | 'pellet' | 'rocket';
+export type PlayerProjectileKind = 'arrow' | 'bullet' | 'pellet' | 'rocket' | 'hatchet';
 
 export interface PlayerProjectileSpawnOptions {
   origin: Vec3;
@@ -107,6 +108,8 @@ export class ProjectileManager {
   private readonly pelletGeo: THREE.BufferGeometry;
   private readonly rocketGeo: THREE.BufferGeometry;
   private readonly rocketTipGeo: THREE.BufferGeometry;
+  private readonly hatchetHandleGeo: THREE.BufferGeometry;
+  private readonly hatchetBladeGeo: THREE.BufferGeometry;
   private readonly rockGeo: THREE.BufferGeometry;
   private readonly blastGeo: THREE.BufferGeometry;
 
@@ -114,13 +117,16 @@ export class ProjectileManager {
   private readonly bulletMat: THREE.MeshBasicMaterial;
   private readonly rocketMat: THREE.MeshStandardMaterial;
   private readonly tipMat: THREE.MeshBasicMaterial;
+  private readonly hatchetWoodMat: THREE.MeshStandardMaterial;
+  private readonly hatchetSteelMat: THREE.MeshStandardMaterial;
   private readonly rockMat: THREE.MeshStandardMaterial;
+  private readonly hatchetPrototype: THREE.Object3D | null = null;
 
   private projectiles: ActiveProjectile[] = [];
   private blasts: BlastRingFx[] = [];
   private disposed = false;
 
-  public constructor() {
+  public constructor(quaternius?: QuaterniusAssetRegistry | null) {
     this.group.name = 'projectiles-group';
 
     this.arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 0.85);
@@ -130,6 +136,8 @@ export class ProjectileManager {
     this.rocketGeo.rotateX(Math.PI / 2);
     this.rocketTipGeo = new THREE.ConeGeometry(0.11, 0.24, 6);
     this.rocketTipGeo.rotateX(Math.PI / 2);
+    this.hatchetHandleGeo = new THREE.BoxGeometry(0.06, 0.62, 0.08);
+    this.hatchetBladeGeo = new THREE.BoxGeometry(0.04, 0.24, 0.34);
     this.rockGeo = new THREE.IcosahedronGeometry(0.22, 0);
     this.blastGeo = new THREE.RingGeometry(0.55, 1.0, 28);
     this.blastGeo.rotateX(-Math.PI / 2);
@@ -147,11 +155,29 @@ export class ProjectileManager {
       flatShading: true,
     });
     this.tipMat = new THREE.MeshBasicMaterial({ color: 0xff7b3b });
+    this.hatchetWoodMat = new THREE.MeshStandardMaterial({
+      color: 0x6e472b,
+      roughness: 0.86,
+      flatShading: true,
+    });
+    this.hatchetSteelMat = new THREE.MeshStandardMaterial({
+      color: 0xc2ccd6,
+      metalness: 0.55,
+      roughness: 0.36,
+      flatShading: true,
+    });
     this.rockMat = new THREE.MeshStandardMaterial({
       color: 0x7a7672,
       roughness: 0.9,
       flatShading: true,
     });
+
+    if (quaternius) {
+      this.hatchetPrototype = quaternius.instantiateStatic('q-throwing-hatchet', {
+        targetHeight: 0.76,
+        cloneMaterials: false,
+      });
+    }
   }
 
   public spawnPlayerProjectile(opts: PlayerProjectileSpawnOptions): void {
@@ -234,7 +260,7 @@ export class ProjectileManager {
     dt: number,
     physics: PhysicsWorld,
     enemies: readonly ProjectileEnemyTarget[],
-    boss: ProjectileEnemyTarget | null,
+    boss: ProjectileEnemyTarget | readonly ProjectileEnemyTarget[] | null,
     playerPos: Vec3,
     playerRadius: number,
     playerAlive: boolean,
@@ -244,6 +270,8 @@ export class ProjectileManager {
     const bossHits: ProjectileHitEvent[] = [];
     const playerHits: ProjectilePlayerHitEvent[] = [];
     const explosions: ProjectileExplosionEvent[] = [];
+    const bossList: readonly ProjectileEnemyTarget[] =
+      boss === null ? [] : Array.isArray(boss) ? boss : [boss as ProjectileEnemyTarget];
 
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const p = this.projectiles[i];
@@ -285,6 +313,12 @@ export class ProjectileManager {
       }
 
       if (p.source === 'player') {
+        if (p.kind === 'hatchet') {
+          const spinChild = p.mesh.userData.spinChild as THREE.Object3D | undefined;
+          if (spinChild) {
+            spinChild.rotation.x += safeDt * 22;
+          }
+        }
         const speedXZ = Math.hypot(p.vx, p.vz);
         const kbDirX = speedXZ > 1e-4 ? p.vx / speedXZ : 0;
         const kbDirZ = speedXZ > 1e-4 ? p.vz / speedXZ : -1;
@@ -296,7 +330,7 @@ export class ProjectileManager {
             }
             const distXZ = Math.hypot(p.x - enemy.position.x, p.z - enemy.position.z);
             const inHeight = p.y >= enemy.position.y - 0.3 && p.y <= enemy.position.y + enemy.height + 0.45;
-            const hitPad = p.kind === 'arrow' ? 0.55 : 0.35;
+            const hitPad = p.kind === 'hatchet' ? 0.62 : p.kind === 'arrow' ? 0.55 : 0.35;
             if (distXZ <= enemy.radius + hitPad && inHeight) {
               p.hitIds.add(enemy.id);
               p.pierceRemaining -= 1;
@@ -321,17 +355,23 @@ export class ProjectileManager {
           }
         }
 
-        if (!impacted && !expired && boss && !p.hitIds.has(-boss.id)) {
-          const distXZ = Math.hypot(p.x - boss.position.x, p.z - boss.position.z);
-          const inHeight = p.y >= boss.position.y - 0.4 && p.y <= boss.position.y + boss.height + 0.5;
-          const bossPad = p.kind === 'arrow' ? 0.55 : 0.4;
-          if (distXZ <= boss.radius + bossPad && inHeight) {
-            p.hitIds.add(-boss.id);
-            if (p.blastRadius > 0) {
-              impacted = true;
-            } else {
+        if (!impacted && !expired && bossList.length > 0) {
+          const bossPad = p.kind === 'hatchet' ? 0.64 : p.kind === 'arrow' ? 0.55 : 0.4;
+          for (const b of bossList) {
+            if (p.hitIds.has(-b.id)) {
+              continue;
+            }
+            const distXZ = Math.hypot(p.x - b.position.x, p.z - b.position.z);
+            const inHeight = p.y >= b.position.y - 0.4 && p.y <= b.position.y + b.height + 0.5;
+            if (distXZ <= b.radius + bossPad && inHeight) {
+              p.hitIds.add(-b.id);
+              p.pierceRemaining -= 1;
+              if (p.blastRadius > 0) {
+                impacted = true;
+                break;
+              }
               bossHits.push({
-                targetId: boss.id,
+                targetId: b.id,
                 position: { x: p.x, y: p.y, z: p.z },
                 damage: p.damage,
                 knockbackX: kbDirX * p.knockback,
@@ -339,7 +379,10 @@ export class ProjectileManager {
                 attackerOrigin: { x: p.originX, y: p.y, z: p.originZ },
                 isSplash: false,
               });
-              expired = true;
+              if (p.pierceRemaining <= 0) {
+                expired = true;
+                break;
+              }
             }
           }
         }
@@ -367,17 +410,17 @@ export class ProjectileManager {
               });
             }
           }
-          if (boss) {
-            const dx = boss.position.x - p.x;
-            const dz = boss.position.z - p.z;
+          for (const b of bossList) {
+            const dx = b.position.x - p.x;
+            const dz = b.position.z - p.z;
             const d = Math.hypot(dx, dz);
-            if (d <= p.blastRadius + boss.radius) {
-              const falloff = Math.max(0.5, 1 - (d / (p.blastRadius + boss.radius)) * 0.5);
+            if (d <= p.blastRadius + b.radius) {
+              const falloff = Math.max(0.5, 1 - (d / (p.blastRadius + b.radius)) * 0.5);
               const nx = d > 1e-4 ? dx / d : kbDirX;
               const nz = d > 1e-4 ? dz / d : kbDirZ;
               bossHits.push({
-                targetId: boss.id,
-                position: { x: boss.position.x, y: boss.position.y + 1.5, z: boss.position.z },
+                targetId: b.id,
+                position: { x: b.position.x, y: b.position.y + 1.5, z: b.position.z },
                 damage: Math.round(p.damage * falloff),
                 knockbackX: nx * p.knockback,
                 knockbackZ: nz * p.knockback,
@@ -487,12 +530,16 @@ export class ProjectileManager {
     this.pelletGeo.dispose();
     this.rocketGeo.dispose();
     this.rocketTipGeo.dispose();
+    this.hatchetHandleGeo.dispose();
+    this.hatchetBladeGeo.dispose();
     this.rockGeo.dispose();
     this.blastGeo.dispose();
     this.arrowMat.dispose();
     this.bulletMat.dispose();
     this.rocketMat.dispose();
     this.tipMat.dispose();
+    this.hatchetWoodMat.dispose();
+    this.hatchetSteelMat.dispose();
     this.rockMat.dispose();
   }
 
@@ -504,13 +551,32 @@ export class ProjectileManager {
       mesh.material !== this.arrowMat &&
       mesh.material !== this.bulletMat &&
       mesh.material !== this.rocketMat &&
-      mesh.material !== this.tipMat
+      mesh.material !== this.tipMat &&
+      mesh.material !== this.hatchetWoodMat &&
+      mesh.material !== this.hatchetSteelMat
     ) {
       mesh.material.dispose();
     }
   }
 
   private createPlayerMesh(kind: PlayerProjectileKind): THREE.Object3D {
+    if (kind === 'hatchet') {
+      const wrapper = new THREE.Group();
+      const spinGroup = new THREE.Group();
+      if (this.hatchetPrototype) {
+        const axe = this.hatchetPrototype.clone(true);
+        axe.position.y = -0.34;
+        spinGroup.add(axe);
+      } else {
+        const handle = new THREE.Mesh(this.hatchetHandleGeo, this.hatchetWoodMat);
+        const blade = new THREE.Mesh(this.hatchetBladeGeo, this.hatchetSteelMat);
+        blade.position.set(0, 0.2, 0.14);
+        spinGroup.add(handle, blade);
+      }
+      wrapper.add(spinGroup);
+      wrapper.userData.spinChild = spinGroup;
+      return wrapper;
+    }
     if (kind === 'arrow') {
       return new THREE.Mesh(this.arrowGeo, this.arrowMat);
     }

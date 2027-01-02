@@ -36,8 +36,19 @@ import {
 import { HazardManager } from '../entities/hazard';
 import { PickupManager } from '../entities/pickup';
 import { PlayerController, PlayerVisual } from '../entities/player';
-import { ProjectileManager, type PlayerProjectileKind } from '../entities/projectile';
+import {
+  ProjectileManager,
+  type PlayerProjectileKind,
+  type ProjectileEnemyTarget,
+} from '../entities/projectile';
 import { loadModelRegistry, type LoadedModelRegistry } from '../render/assets';
+import {
+  loadQuaterniusAssetRegistry,
+  type QuaterniusAssetRegistry,
+  type QuaterniusModelId,
+  type TileGridPlacement,
+  type UniformInstancedPlacement,
+} from '../render/quaternius-assets';
 import {
   ChainLightningEffect,
   DamageNumberOverlay,
@@ -57,11 +68,18 @@ import {
   createGrassTuftGeometry,
   createStylizedSurfaceTexture,
   createWildflowerClusterGeometry,
+  freezeStaticTransforms,
   perturbGeometry,
   toFlatFaceted,
+  type HorizonVistaHandle,
   type InstancedPlacement,
 } from '../render/lowpoly';
-import { buildCountrysideMap, buildSnowMap, type MapBuildResult } from '../render/maps';
+import {
+  buildCountrysideMap,
+  buildSnowMap,
+  buildSwampMap,
+  type MapBuildResult,
+} from '../render/maps';
 import { createAtmosphericParticles, type AtmosphericParticlesHandle } from '../render/particles';
 import {
   applyFoliageSSS,
@@ -82,7 +100,14 @@ import {
   TimedChestTimer,
   type ChestKind,
 } from '../systems/chests';
-import { computeKnockback, isTargetInMeleeArc } from '../systems/combat';
+import {
+  computeKnockback,
+  isTargetInMeleeArc,
+  isThrowingEnemyArchetype,
+  selectClosestAutoTarget,
+  selectHatchetTarget,
+  type AutoTargetCandidate,
+} from '../systems/combat';
 import { OrbitCameraRig } from '../systems/camera';
 import { scaleEnemyStats } from '../systems/difficulty';
 import { DesktopInput } from '../systems/input';
@@ -93,15 +118,19 @@ import {
   WeaponProgression,
 } from '../systems/progression';
 import {
+  computeResolutionPixelRatio,
   DEFAULT_GRAPHICS_SETTINGS,
   DEFAULT_SETTINGS,
   loadGraphicsSettings,
+  loadResolutionPreset,
   loadSaveData,
   recordRunProgress,
   saveGraphicsSettings,
+  saveResolutionPreset,
   saveSettings,
   type GameSettings,
   type GraphicsSettings,
+  type ResolutionPreset,
   type SavedProgress,
 } from '../systems/storage';
 import { computeStageComposition, WaveManager } from '../systems/waves';
@@ -135,11 +164,20 @@ interface ActiveVillager {
 }
 
 type ActiveBoss =
-  | { kind: 'iron_golem'; controller: IronGolemController; visual: IronGolemVisual; name: string }
-  | { kind: 'butcher'; controller: ButcherController; visual: ButcherVisual; name: string }
-  | { kind: 'dynamic'; controller: DynamicBossController; visual: DynamicBossVisual; name: string };
+  | { id: number; kind: 'iron_golem'; controller: IronGolemController; visual: IronGolemVisual; name: string }
+  | { id: number; kind: 'butcher'; controller: ButcherController; visual: ButcherVisual; name: string }
+  | { id: number; kind: 'dynamic'; controller: DynamicBossController; visual: DynamicBossVisual; name: string };
 
 const VILLAGER_TUNICS = [0x8c563a, 0x5c6d48, 0x6f556f, 0x9c7242, 0x4d626e];
+const SWAMP_REVIVED_BOSS_IDS = [
+  'iron_golem',
+  'butcher',
+  'harvest_golem',
+  'bandit_chief',
+  'yeti',
+  'frost_golem',
+  'warlord',
+] as const;
 const PLAYABLE_WEAPON_IDS = [
   'fists',
   'melee',
@@ -149,6 +187,7 @@ const PLAYABLE_WEAPON_IDS = [
   'greatsword',
   'frost_glaive',
   'sunblade',
+  'ar',
 ] as const;
 
 export class GameScene {
@@ -157,12 +196,17 @@ export class GameScene {
   private readonly autoStart: boolean;
   private settings: GameSettings;
   private graphicsSettings: GraphicsSettings;
+  private resolutionPreset: ResolutionPreset;
   private savedProgress: SavedProgress;
   private mode: GameMode = 'menu';
   private readonly sound: SoundEngine;
   private readonly abortController = new AbortController();
   private readonly livingPositionsScratch: Vec3[] = [];
   private readonly aimDirScratch = new THREE.Vector3();
+  private readonly autoTargetsScratch: AutoTargetCandidate[] = [];
+  private readonly projEnemyTargetsScratch: ProjectileEnemyTarget[] = [];
+  private readonly projBossTargetsScratch: ProjectileEnemyTarget[] = [];
+  private lastContinuousTelemetryAt = -1;
 
   private scene: THREE.Scene | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
@@ -181,6 +225,7 @@ export class GameScene {
   private slowFrameStreak = 0;
   private fastFrameStreak = 0;
   private modelRegistry: LoadedModelRegistry | null = null;
+  private quaterniusRegistry: QuaterniusAssetRegistry | null = null;
   private physics: PhysicsWorld | null = null;
   private input: DesktopInput | null = null;
   private cameraRig: OrbitCameraRig | null = null;
@@ -206,7 +251,14 @@ export class GameScene {
   private damageNumbers: DamageNumberOverlay | null = null;
   private villagerAssets: VillagerSharedAssets | null = null;
   private villagers: ActiveVillager[] = [];
-  private activeBoss: ActiveBoss | null = null;
+  private activeBosses: ActiveBoss[] = [];
+  private nextBossId = 1;
+  private focusedBossId: number | null = null;
+  private swampBossesTotal = 0;
+  private swampBossesDefeated = 0;
+  private swampCrateTimer = 0;
+  private throwableUnlocked = false;
+  private throwableCooldown = 0;
   private pickupManager: PickupManager | null = null;
   private chestManager: ChestManager | null = null;
   private projectileManager: ProjectileManager | null = null;
@@ -225,6 +277,7 @@ export class GameScene {
   private activeMapGroup: THREE.Group | null = null;
   private activeMapColliders: RAPIER.Collider[] = [];
   private activeMapHandle: MapBuildResult | null = null;
+  private urbanVista: HorizonVistaHandle | null = null;
   private arenaBounds: ArenaBounds | null = null;
   private villagerSpawns: Array<[number, number]> = [];
   private enemyBaseStats = new Map<UrbanEnemyArchetypeId, VillagerStats>();
@@ -275,6 +328,7 @@ export class GameScene {
     this.gameData = options.gameData;
     this.savedProgress = loadSaveData();
     this.graphicsSettings = loadGraphicsSettings();
+    this.resolutionPreset = loadResolutionPreset();
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...this.savedProgress.settings,
@@ -468,7 +522,11 @@ export class GameScene {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    const pixelRatio = computeResolutionPixelRatio(
+      this.resolutionPreset,
+      height,
+      window.devicePixelRatio || 1,
+    );
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(pixelRatio);
@@ -512,11 +570,31 @@ export class GameScene {
         const previewStage = this.xpTracker?.getSnapshot().stage ?? 1;
         this.switchMapIfNeeded(previewStage, true);
       },
+      onDrawerChange: (drawer) => {
+        if (drawer !== 'none' && this.container.dataset.settingsFromMenu === 'true') {
+          this.container.dataset.settingsFromMenu = 'false';
+          this.pauseOverlay?.hide();
+          this.mainMenuOverlay?.setSettingsOpen(false);
+          this.syncTelemetry();
+        }
+      },
       onOpenSettings: () => {
         this.sound.unlock();
+        if (this.container.dataset.settingsFromMenu === 'true' && this.pauseOverlay?.isVisible()) {
+          this.container.dataset.settingsFromMenu = 'false';
+          this.pauseOverlay?.hide();
+          this.mainMenuOverlay?.setSettingsOpen(false);
+          this.syncTelemetry();
+          return;
+        }
         this.container.dataset.settingsFromMenu = 'true';
-        this.mainMenuOverlay?.hide();
-        this.pauseOverlay?.show('settings_only', this.settings, this.graphicsSettings);
+        this.mainMenuOverlay?.setSettingsOpen(true);
+        this.pauseOverlay?.show(
+          'settings_only',
+          this.settings,
+          this.graphicsSettings,
+          this.resolutionPreset,
+        );
         this.syncTelemetry();
       },
       onUiHover: () => {
@@ -541,7 +619,10 @@ export class GameScene {
       onBackFromSettings: () => {
         this.container.dataset.settingsFromMenu = 'false';
         this.pauseOverlay?.hide();
-        this.mainMenuOverlay?.show(this.savedProgress);
+        this.mainMenuOverlay?.setSettingsOpen(false);
+        if (!this.mainMenuOverlay?.isVisible()) {
+          this.mainMenuOverlay?.show(this.savedProgress);
+        }
         this.syncTelemetry();
       },
       onSettingsChange: (next) => {
@@ -549,6 +630,9 @@ export class GameScene {
       },
       onGraphicsChange: (next) => {
         this.applyGraphicsSettings(next);
+      },
+      onResolutionChange: (next) => {
+        this.applyResolutionPreset(next);
       },
       onUiHover: () => {
         this.sound.play('ui_hover');
@@ -632,19 +716,22 @@ export class GameScene {
       mood: 'urban',
       graphics: this.graphicsSettings,
     });
-    this.effects.setMenuVignette(this.autoStart ? 0.24 : 0.42);
+    this.effects.setMenuVignette(0.0);
     this.rebuildBiomeAtmosphere('urban');
 
-    const [rapier, registry] = await Promise.all([
+    const [rapier, registry, quaternius] = await Promise.all([
       initPhysics(),
       loadModelRegistry(urbanStreetLayout.models, this.abortController.signal),
+      loadQuaterniusAssetRegistry(this.abortController.signal),
     ]);
     if (this.disposed) {
       registry.dispose();
+      quaternius.dispose();
       return;
     }
 
     this.modelRegistry = registry;
+    this.quaterniusRegistry = quaternius;
     this.container.dataset.modelsLoaded = String(registry.loadedCount);
     this.container.dataset.modelsReady = 'true';
 
@@ -666,6 +753,7 @@ export class GameScene {
       urbanStreetLayout,
       registry,
     );
+    freezeStaticTransforms(urbanGroup);
     scene.add(urbanGroup);
     this.activeMapGroup = urbanGroup;
     this.activeMapColliders = urbanColliders;
@@ -680,7 +768,7 @@ export class GameScene {
       arenaBounds,
       spawn: { x: 0, z: 0 },
     });
-    this.playerVisual = new PlayerVisual();
+    this.playerVisual = new PlayerVisual(this.quaterniusRegistry);
     scene.add(this.playerVisual.root);
 
     this.hitParticles = new HitParticlePool();
@@ -707,13 +795,17 @@ export class GameScene {
     );
 
     this.villagerAssets = createVillagerSharedAssets();
-    this.pickupManager = new PickupManager(this.gameData.stages.pickups, arenaBounds);
+    this.pickupManager = new PickupManager(
+      this.gameData.stages.pickups,
+      arenaBounds,
+      this.quaterniusRegistry,
+    );
     scene.add(this.pickupManager.group);
 
-    this.chestManager = new ChestManager(arenaBounds);
+    this.chestManager = new ChestManager(arenaBounds, this.quaterniusRegistry);
     scene.add(this.chestManager.group);
 
-    this.projectileManager = new ProjectileManager();
+    this.projectileManager = new ProjectileManager(this.quaterniusRegistry);
     scene.add(this.projectileManager.group);
 
     this.hazardManager = new HazardManager();
@@ -762,6 +854,7 @@ export class GameScene {
       onJump: () => this.input?.triggerJump(),
       onDash: () => this.input?.triggerDash(),
       onMedkit: () => this.input?.triggerMedkit(),
+      onThrow: () => this.input?.triggerThrow(),
       onInteract: () => this.input?.triggerInteract(),
       onSelectWeaponSlot: (slotIndex) => this.input?.triggerWeaponSlot(slotIndex),
       onTouchModeChange: (enabled) => this.input?.setTouchMode(enabled),
@@ -856,6 +949,7 @@ export class GameScene {
 
     this.activeMapHandle?.dispose();
     this.activeMapHandle = null;
+    this.urbanVista = null;
     this.activeMapGroup = null;
     this.activeMapColliders = [];
 
@@ -909,6 +1003,9 @@ export class GameScene {
     this.modelRegistry?.dispose();
     this.modelRegistry = null;
 
+    this.quaterniusRegistry?.dispose();
+    this.quaterniusRegistry = null;
+
     this.effects?.dispose();
     this.effects = null;
 
@@ -950,7 +1047,7 @@ export class GameScene {
     const lockHint = document.createElement('div');
     lockHint.className = 'lock-hint';
     lockHint.textContent =
-      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · M medkit · E chest · 1-8 weapons';
+      'Click to look · WASD · Space jump · Shift dash · LMB/F attack · Q hatchet · M medkit · E chest · 1-9 weapons';
 
     return { crosshair, lockHint };
   }
@@ -999,6 +1096,7 @@ export class GameScene {
     }
     this.activeMapHandle?.dispose();
     this.activeMapHandle = null;
+    this.urbanVista = null;
     this.disposeUrbanAtmosphere();
     for (const col of this.activeMapColliders) {
       this.physics.removeStaticCollider(col);
@@ -1039,12 +1137,21 @@ export class GameScene {
         this.urbanStreetLayout,
         this.modelRegistry,
       );
+      freezeStaticTransforms(urbanGroup);
       this.scene.add(urbanGroup);
       this.activeMapGroup = urbanGroup;
       this.activeMapColliders = urbanColliders;
       this.villagerSpawns = this.urbanStreetLayout.sprint3VillagerSpawns;
     } else if (targetMap.id === 'countryside') {
-      const built = buildCountrysideMap(this.physics, bounds);
+      const built = buildCountrysideMap(this.physics, bounds, this.quaterniusRegistry);
+      built.setReflectionsEnabled?.(this.graphicsSettings.planarReflections);
+      this.scene.add(built.group);
+      this.activeMapHandle = built;
+      this.activeMapGroup = built.group;
+      this.activeMapColliders = built.staticColliders;
+      this.villagerSpawns = built.spawnPoints;
+    } else if (targetMap.id === 'swamp') {
+      const built = buildSwampMap(this.physics, bounds, this.quaterniusRegistry);
       built.setReflectionsEnabled?.(this.graphicsSettings.planarReflections);
       this.scene.add(built.group);
       this.activeMapHandle = built;
@@ -1052,7 +1159,7 @@ export class GameScene {
       this.activeMapColliders = built.staticColliders;
       this.villagerSpawns = built.spawnPoints;
     } else {
-      const built = buildSnowMap(this.physics, bounds);
+      const built = buildSnowMap(this.physics, bounds, this.quaterniusRegistry);
       built.setReflectionsEnabled?.(this.graphicsSettings.planarReflections);
       this.scene.add(built.group);
       this.activeMapHandle = built;
@@ -1075,6 +1182,154 @@ export class GameScene {
     }
   }
 
+  private isSwampEncounter(): boolean {
+    return this.currentMapId === 'swamp';
+  }
+
+  private getAliveBossCount(): number {
+    let count = 0;
+    for (const b of this.activeBosses) {
+      if (b.controller.isAlive()) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private getPrimaryActiveBoss(): ActiveBoss | null {
+    if (this.focusedBossId !== null) {
+      const focused = this.activeBosses.find(
+        (b) => b.id === this.focusedBossId && b.controller.isAlive(),
+      );
+      if (focused) {
+        return focused;
+      }
+    }
+    const pPos = this.playerController?.getPosition();
+    let closest: ActiveBoss | null = null;
+    let closestDistSq = Number.POSITIVE_INFINITY;
+    for (const b of this.activeBosses) {
+      if (!b.controller.isAlive()) {
+        continue;
+      }
+      if (!pPos) {
+        return b;
+      }
+      const bp = b.controller.getPosition();
+      const dSq = (bp.x - pPos.x) ** 2 + (bp.z - pPos.z) ** 2;
+      if (dSq < closestDistSq) {
+        closestDistSq = dSq;
+        closest = b;
+      }
+    }
+    return closest;
+  }
+
+  private createBossById(bossId: string, spawnPt: [number, number]): ActiveBoss | null {
+    if (!this.physics || !this.scene || !this.arenaBounds) {
+      return null;
+    }
+    const id = this.nextBossId;
+    this.nextBossId += 1;
+    if (bossId === 'iron_golem' && this.ironGolemBaseStats) {
+      const controller = new IronGolemController(
+        this.physics,
+        this.ironGolemBaseStats,
+        this.arenaBounds,
+        { x: spawnPt[0], z: spawnPt[1] },
+      );
+      const visual = new IronGolemVisual(this.ironGolemBaseStats.slamRadius, this.quaterniusRegistry);
+      this.scene.add(visual.root);
+      return { id, kind: 'iron_golem', controller, visual, name: this.ironGolemName };
+    }
+    if (bossId === 'butcher' && this.butcherBaseStats) {
+      const controller = new ButcherController(
+        this.physics,
+        this.butcherBaseStats,
+        this.arenaBounds,
+        { x: spawnPt[0], z: spawnPt[1] },
+      );
+      const visual = new ButcherVisual(this.butcherBaseStats.spinRadius, this.quaterniusRegistry);
+      this.scene.add(visual.root);
+      return { id, kind: 'butcher', controller, visual, name: this.butcherName };
+    }
+    const cfg = this.bossConfigs.get(bossId);
+    if (cfg) {
+      const dynId = bossId as DynamicBossId;
+      const controller = new DynamicBossController(
+        this.physics,
+        dynId,
+        cfg,
+        this.arenaBounds,
+        { x: spawnPt[0], z: spawnPt[1] },
+      );
+      const visual = new DynamicBossVisual(
+        dynId,
+        cfg.slamRadius ?? 6.2,
+        cfg.spinRadius ?? 4.6,
+        this.quaterniusRegistry,
+      );
+      this.scene.add(visual.root);
+      return { id, kind: 'dynamic', controller, visual, name: cfg.name };
+    }
+    return null;
+  }
+
+  private spawnSwampRevivedBosses(): void {
+    if (!this.physics || !this.scene || !this.arenaBounds) {
+      return;
+    }
+    const fallbackShrines: Array<[number, number]> = [
+      [0, -34],
+      [29, -18],
+      [29, 18],
+      [0, 34],
+      [-29, 18],
+      [-29, -18],
+      [0, -18],
+    ];
+    for (let i = 0; i < SWAMP_REVIVED_BOSS_IDS.length; i += 1) {
+      const bossId = SWAMP_REVIVED_BOSS_IDS[i];
+      const pt = this.villagerSpawns[i] ?? fallbackShrines[i];
+      const created = this.createBossById(bossId, pt);
+      if (created) {
+        this.activeBosses.push(created);
+      }
+    }
+    this.swampBossesTotal = this.activeBosses.length;
+    this.swampBossesDefeated = 0;
+    this.focusedBossId = this.activeBosses[0]?.id ?? null;
+    this.bossSpawnedThisStage = true;
+    this.bossDefeatedThisStage = false;
+    this.swampCrateTimer = 18;
+
+    // Place 2 starter wooden Ammo Crates near the central sanctuary for AR & Q Hatchet refills
+    if (this.pickupManager) {
+      const arEntry = this.weaponEntries.get('ar');
+      const arUnlocked = this.weaponProgression.getUnlockedIds().includes('ar');
+      if (arUnlocked && arEntry && arEntry.ammoDrop) {
+        this.pickupManager.spawnAmmoCrate(
+          { x: -5.5, y: 0, z: -5.5 },
+          arEntry.ammoDrop,
+          arEntry.ammoDropAmount ?? 24,
+          this.rng,
+        );
+      } else {
+        this.pickupManager.spawnAmmoCrate({ x: -5.5, y: 0, z: -5.5 }, 'arrows', 12, this.rng);
+      }
+      this.pickupManager.spawnAmmoCrate(
+        { x: 5.5, y: 0, z: -5.5 },
+        this.throwableUnlocked ? 'hatchets' : 'arrows',
+        this.throwableUnlocked ? this.gameData.weapons.throwable.crateRefillAmount : 12,
+        this.rng,
+      );
+    }
+
+    this.sound.play('boss_spawn');
+    this.cameraRig?.addShake(0.45);
+    this.hud?.showBanner('THE SWAMP — All 7 Fallen Bosses Have Revived!', 'boss');
+  }
+
   private startStage(stage: number): void {
     this.switchMapIfNeeded(stage);
     this.clearVillagers();
@@ -1085,10 +1340,28 @@ export class GameScene {
     this.chestManager?.removeTimedChests();
     this.bossSpawnedThisStage = false;
     this.bossDefeatedThisStage = false;
+    this.swampBossesTotal = 0;
+    this.swampBossesDefeated = 0;
+    this.focusedBossId = null;
+    this.swampCrateTimer = 0;
     const mapOverride =
       this.selectedMapChoice === 'campaign' ? undefined : this.selectedMapChoice;
     this.waveManager?.startStage(stage, mapOverride);
     this.lastKillPosition = { x: 0, y: 0, z: -4 };
+
+    // Unlock Level 10 Q Throwing Hatchet on reaching unlock stage
+    const throwCfg = this.gameData.weapons.throwable;
+    if (!this.throwableUnlocked && stage >= throwCfg.unlockStage) {
+      this.throwableUnlocked = true;
+      const itemMods = this.itemInventory.getModifiers(this.gameData.items);
+      this.weaponLoadout.refillThrowable(throwCfg.baseMaxAmmo, itemMods.ammoCapacityMultiplier);
+      if (!this.isSwampEncounter()) {
+        this.hud?.showBanner(
+          `Unlocked: ${throwCfg.name} [Q] (${this.weaponLoadout.getThrowableAmmo()} charges)!`,
+          'weapon',
+        );
+      }
+    }
 
     // Apply character milestone power spike every 5 levels (+25 Max HP, +15% character damage)
     const milestone = computeCharacterMilestoneBonuses(stage, this.gameData.stages.player);
@@ -1103,10 +1376,17 @@ export class GameScene {
         `+${hpGain} MAX HP`,
         'heal',
       );
-      this.hud?.showBanner(
-        `Level ${stage} Power Spike: +${hpGain} Max HP · +${Math.round(gainedTiers * (this.gameData.stages.player.milestoneDamageBonusPct ?? 0.15) * 100)}% Damage!`,
-        'weapon',
-      );
+      if (!this.isSwampEncounter()) {
+        this.hud?.showBanner(
+          `Level ${stage} Power Spike: +${hpGain} Max HP · +${Math.round(gainedTiers * (this.gameData.stages.player.milestoneDamageBonusPct ?? 0.15) * 100)}% Damage!`,
+          'weapon',
+        );
+      }
+    }
+
+    // Final Swamp stage revives all 7 fallen bosses simultaneously
+    if (this.isSwampEncounter()) {
+      this.spawnSwampRevivedBosses();
     }
   }
 
@@ -1152,6 +1432,8 @@ export class GameScene {
       VILLAGER_TUNICS[colorIdx],
       archetypeId,
       stage,
+      this.quaterniusRegistry,
+      this.villagerSpawnIndex,
     );
     this.scene.add(visual.root);
     const id = this.nextEnemyId;
@@ -1169,84 +1451,43 @@ export class GameScene {
     ) {
       return;
     }
+    if (this.isSwampEncounter()) {
+      this.spawnSwampRevivedBosses();
+      return;
+    }
     const pPos = this.playerController.getPosition();
     const spawnPt = this.pickDistantPoint(pPos, 16);
 
-    if (stage === 10 && this.butcherBaseStats) {
-      const controller = new ButcherController(
-        this.physics,
-        this.butcherBaseStats,
-        this.arenaBounds,
-        { x: spawnPt[0], z: spawnPt[1] },
-      );
-      const visual = new ButcherVisual(this.butcherBaseStats.spinRadius);
-      this.scene.add(visual.root);
-      this.activeBoss = { kind: 'butcher', controller, visual, name: this.butcherName };
-      this.bossSpawnedThisStage = true;
-    this.sound.play('boss_spawn');
-    this.cameraRig?.addShake(0.35);
-    this.hud?.showBanner(`Boss Approaching: ${this.butcherName}!`, 'boss');
-      return;
-    }
-
-    const dynamicMap: Record<number, DynamicBossId> = {
+    const stageToBossId: Record<number, string> = {
+      5: 'iron_golem',
+      10: 'butcher',
       15: 'harvest_golem',
       20: 'bandit_chief',
       25: 'yeti',
       30: 'frost_golem',
       35: 'warlord',
     };
-    const dynId = dynamicMap[stage];
-    if (dynId) {
-      const cfg = this.bossConfigs.get(dynId);
-      if (cfg) {
-        const controller = new DynamicBossController(
-          this.physics,
-          dynId,
-          cfg,
-          this.arenaBounds,
-          { x: spawnPt[0], z: spawnPt[1] },
-        );
-        const visual = new DynamicBossVisual(
-          dynId,
-          cfg.slamRadius ?? 6.2,
-          cfg.spinRadius ?? 4.6,
-        );
-        this.scene.add(visual.root);
-        this.activeBoss = { kind: 'dynamic', controller, visual, name: cfg.name };
-        this.bossSpawnedThisStage = true;
-        this.sound.play('boss_spawn');
-        this.cameraRig?.addShake(0.35);
-        this.hud?.showBanner(`Boss Approaching: ${cfg.name}!`, 'boss');
-        return;
-      }
+    const bossId = stageToBossId[stage] ?? 'iron_golem';
+    const created = this.createBossById(bossId, spawnPt);
+    if (!created) {
+      return;
     }
-
-    if (this.ironGolemBaseStats) {
-      const controller = new IronGolemController(
-        this.physics,
-        this.ironGolemBaseStats,
-        this.arenaBounds,
-        { x: spawnPt[0], z: spawnPt[1] },
-      );
-      const visual = new IronGolemVisual(this.ironGolemBaseStats.slamRadius);
-      this.scene.add(visual.root);
-      this.activeBoss = { kind: 'iron_golem', controller, visual, name: this.ironGolemName };
-      this.bossSpawnedThisStage = true;
-      this.sound.play('boss_spawn');
-      this.cameraRig?.addShake(0.35);
-      this.hud?.showBanner(`Boss Approaching: ${this.ironGolemName}!`, 'boss');
-    }
+    this.activeBosses.push(created);
+    this.focusedBossId = created.id;
+    this.bossSpawnedThisStage = true;
+    this.sound.play('boss_spawn');
+    this.cameraRig?.addShake(0.35);
+    this.hud?.showBanner(`Boss Approaching: ${created.name}!`, 'boss');
   }
 
   private clearBoss(): void {
-    if (!this.activeBoss) {
-      return;
+    for (const b of this.activeBosses) {
+      this.scene?.remove(b.visual.root);
+      b.visual.dispose();
+      b.controller.dispose();
     }
-    this.scene?.remove(this.activeBoss.visual.root);
-    this.activeBoss.visual.dispose();
-    this.activeBoss.controller.dispose();
-    this.activeBoss = null;
+    this.activeBosses = [];
+    this.focusedBossId = null;
   }
 
   private clearVillagers(): void {
@@ -1341,6 +1582,44 @@ export class GameScene {
         );
       }
     }
+    // Opening chests also refills Q Throwing Hatchets & tops up AR rounds if unlocked
+    const itemMods = this.itemInventory.getModifiers(this.gameData.items);
+    if (this.throwableUnlocked) {
+      const throwCfg = this.gameData.weapons.throwable;
+      const addedThrow = this.weaponLoadout.addThrowableAmmo(
+        throwCfg.chestRefillAmount,
+        throwCfg.baseMaxAmmo,
+        itemMods.ammoCapacityMultiplier,
+      );
+      if (addedThrow.added > 0) {
+        const pPos = this.playerController.getPosition();
+        this.damageNumbers?.spawn(
+          { x: pPos.x, y: pPos.y + 2.65, z: pPos.z },
+          `+${addedThrow.added} Hatchets`,
+          'ammo',
+        );
+      }
+    }
+    if (this.weaponProgression.getUnlockedIds().includes('ar')) {
+      const arEntry = this.weaponEntries.get('ar');
+      if (arEntry && arEntry.ammoDrop) {
+        const arAdd = this.weaponLoadout.addAmmo(
+          arEntry.ammoDrop,
+          arEntry.ammoDropAmount ?? 24,
+          this.gameData.weapons.weapons,
+          itemMods.ammoCapacityMultiplier,
+          this.weaponProgression.getActiveWeaponId(),
+        );
+        if (arAdd.added > 0) {
+          const pPos = this.playerController.getPosition();
+          this.damageNumbers?.spawn(
+            { x: pPos.x, y: pPos.y + 2.9, z: pPos.z },
+            `+${arAdd.added} Rifle rounds`,
+            'ammo',
+          );
+        }
+      }
+    }
     this.hitParticles?.burst({ x: opened.position.x, y: 0.9, z: opened.position.z }, 0xffd27d, 10);
     const rarityLabel = item.rarity.charAt(0).toUpperCase() + item.rarity.slice(1);
     if (added.medkitAdded) {
@@ -1356,6 +1635,12 @@ export class GameScene {
 
   private tryAdvanceStageIfReady(): void {
     if (!this.xpTracker || !this.waveManager || !this.chestManager) {
+      return;
+    }
+    if (this.isSwampEncounter()) {
+      if (this.swampBossesTotal > 0 && this.bossDefeatedThisStage && this.getAliveBossCount() === 0) {
+        this.triggerVictory();
+      }
       return;
     }
     const stage = this.xpTracker.getSnapshot().stage;
@@ -1464,6 +1749,17 @@ export class GameScene {
     this.syncTelemetry();
   }
 
+  private applyResolutionPreset(next: ResolutionPreset): void {
+    this.resolutionPreset = saveResolutionPreset(next);
+    if (this.effects) {
+      this.effects.setRenderScale(1.0);
+    }
+    this.slowFrameStreak = 0;
+    this.fastFrameStreak = 0;
+    this.handleResize();
+    this.syncTelemetry();
+  }
+
   private disposeUrbanAtmosphere(): void {
     for (const r of this.urbanReflectors) {
       r.dispose();
@@ -1510,12 +1806,19 @@ export class GameScene {
               [-15, 3.0, -4.8],
               [15, 3.0, -4.8],
             ]
-          : [
-              [-4.8, 3.0, -12],
-              [4.8, 3.0, 12],
-              [-15, 3.0, -4.8],
-              [15, 3.0, -4.8],
-            ];
+          : mood === 'swamp'
+            ? [
+                [-12, 3.2, -12],
+                [12, 3.2, -12],
+                [-12, 3.2, 12],
+                [12, 3.2, 12],
+              ]
+            : [
+                [-4.8, 3.0, -12],
+                [4.8, 3.0, 12],
+                [-15, 3.0, -4.8],
+                [15, 3.0, -4.8],
+              ];
     const beams = createVolumetricBeams(mood, lampPositions);
     beams.setVisible(this.graphicsSettings.volumetrics);
     this.scene.add(beams.group);
@@ -1529,7 +1832,7 @@ export class GameScene {
     this.container.dataset.settingsFromMenu = 'false';
     this.mainMenuOverlay?.hide();
     this.pauseOverlay?.hide();
-    this.effects?.setMenuVignette(0.22);
+    this.effects?.setMenuVignette(0.0);
     this.effects?.resetMotionHistory();
     this.restart();
     this.mode = 'playing';
@@ -1543,7 +1846,12 @@ export class GameScene {
     this.mode = 'paused';
     this.input?.releasePointerLock();
     this.touchControls?.resetAllTouches();
-    this.pauseOverlay?.show('pause', this.settings, this.graphicsSettings);
+    this.pauseOverlay?.show(
+      'pause',
+      this.settings,
+      this.graphicsSettings,
+      this.resolutionPreset,
+    );
     this.syncTelemetry();
   }
 
@@ -1572,13 +1880,21 @@ export class GameScene {
     if (!this.xpTracker || !this.waveManager || !this.chestManager) {
       return null;
     }
+    if (this.isSwampEncounter()) {
+      const alive = this.getAliveBossCount();
+      if (alive > 0) {
+        return `Swamp · ${alive} / ${this.swampBossesTotal} Bosses Left`;
+      }
+      return 'Swamp Cleared!';
+    }
     const stage = this.xpTracker.getSnapshot().stage;
     const unopenedWave = this.chestManager.getUnopenedCount('wave');
     const unopenedBoss = this.chestManager.getUnopenedCount('boss');
 
     if (this.isBossStage(stage)) {
-      if (this.activeBoss?.controller.isAlive()) {
-        return `Defeat ${this.activeBoss.name}!`;
+      const primary = this.getPrimaryActiveBoss();
+      if (primary) {
+        return `Defeat ${primary.name}!`;
       }
       if (unopenedBoss > 0) {
         return 'Open Boss Chest to advance';
@@ -1611,28 +1927,39 @@ export class GameScene {
     const itemMods = this.itemInventory.getModifiers(this.gameData.items);
     const maxAmmo = this.weaponLoadout.getMaxAmmo(activeWeapon, itemMods.ammoCapacityMultiplier);
     const curAmmo = this.weaponLoadout.getAmmo(activeWeapon.ammoDrop);
+    const compactAmmoName =
+      activeWeapon.ammoDrop === 'rifle_rounds'
+        ? 'RDS'
+        : activeWeapon.ammoDrop === 'arrows'
+          ? 'ARW'
+          : activeWeapon.ammoDrop !== null
+            ? AMMO_DISPLAY_NAMES[activeWeapon.ammoDrop]
+            : '';
     const ammoLabel =
       activeWeapon.ammoDrop === null || curAmmo === null
         ? '∞'
-        : `${curAmmo} / ${maxAmmo} ${AMMO_DISPLAY_NAMES[activeWeapon.ammoDrop]}`;
+        : `${curAmmo} / ${maxAmmo} ${compactAmmoName}`;
     const ammoLow = curAmmo !== null && maxAmmo > 0 && curAmmo <= Math.ceil(maxAmmo * 0.25);
 
     const nearestChest = this.chestManager?.findNearestInteractable(
       this.playerController.getPosition(),
       this.gameData.stages.chests.interactRadius,
     ) ?? null;
-    const bossInfo =
-      this.activeBoss && this.activeBoss.controller.isAlive()
-        ? {
-            name: this.activeBoss.name,
-            hp: this.activeBoss.controller.getHp(),
-            maxHp: this.activeBoss.controller.getMaxHp(),
-            phase:
-              this.activeBoss.kind === 'dynamic' && this.activeBoss.controller.bossId === 'warlord'
-                ? this.activeBoss.controller.getPhase()
-                : undefined,
-          }
-        : null;
+    const primaryBoss = this.getPrimaryActiveBoss();
+    const aliveBossCount = this.getAliveBossCount();
+    const bossInfo = primaryBoss
+      ? {
+          name: primaryBoss.name,
+          hp: primaryBoss.controller.getHp(),
+          maxHp: primaryBoss.controller.getMaxHp(),
+          phase:
+            primaryBoss.kind === 'dynamic' && primaryBoss.controller.bossId === 'warlord'
+              ? primaryBoss.controller.getPhase()
+              : undefined,
+          remainingCount: this.swampBossesTotal > 1 ? aliveBossCount : undefined,
+          totalCount: this.swampBossesTotal > 1 ? this.swampBossesTotal : undefined,
+        }
+      : null;
     const mapRange = this.getActiveMapConfig(this.xpTracker.getSnapshot().stage);
 
     const interactPrompt = this.formatInteractPrompt(nearestChest);
@@ -1641,6 +1968,12 @@ export class GameScene {
     const maxHp = this.playerController.getMaxHp();
     const medkitCharges = this.itemInventory.getMedkitCharges();
     const dashProgress = this.playerController.getDashCooldownProgress();
+    const throwCfg = this.gameData.weapons.throwable;
+    const throwMax = this.weaponLoadout.getThrowableMaxAmmo(
+      throwCfg.baseMaxAmmo,
+      itemMods.ammoCapacityMultiplier,
+    );
+    const throwCharges = this.weaponLoadout.getThrowableAmmo();
 
     this.hud.update({
       hp: curHp,
@@ -1655,6 +1988,9 @@ export class GameScene {
       ammoLow,
       dashCooldownProgress: dashProgress,
       medkitCharges,
+      throwableUnlocked: this.throwableUnlocked,
+      throwableCharges: throwCharges,
+      throwableMax: throwMax,
       slowed: this.playerController.getSlowMultiplier() < 0.99,
       wave: this.waveManager.getStatus(),
       xp: this.xpTracker.getSnapshot(),
@@ -1672,6 +2008,8 @@ export class GameScene {
       activeWeaponId: activeWeapon.id,
       unlockedWeaponIds: unlockedIds,
       medkitCharges,
+      throwableUnlocked: this.throwableUnlocked,
+      throwableCharges: throwCharges,
       lowHp: maxHp > 0 && curHp / maxHp < 0.4,
       dashCooldownProgress: dashProgress,
       interactPrompt,
@@ -1719,6 +2057,8 @@ export class GameScene {
     );
     this.weaponProgression.reset();
     this.weaponLoadout.reset();
+    this.throwableUnlocked = false;
+    this.throwableCooldown = 0;
     const startStage = this.selectedStartStage;
     const startMilestone = computeCharacterMilestoneBonuses(startStage, this.gameData.stages.player);
     this.appliedMilestoneTier = startMilestone.tier;
@@ -1730,6 +2070,11 @@ export class GameScene {
           this.weaponLoadout.refillWeaponAmmo(w, 1);
         }
       }
+    }
+    const throwCfg = this.gameData.weapons.throwable;
+    if (startStage >= throwCfg.unlockStage) {
+      this.throwableUnlocked = true;
+      this.weaponLoadout.refillThrowable(throwCfg.baseMaxAmmo, 1);
     }
     this.timedChestTimer?.reset();
     // Start fresh run with exact stage-tier Max HP: 1-5=100, 6-10=125, 11-15=150, 16-20=175, etc.
@@ -1766,9 +2111,9 @@ export class GameScene {
       this.trackGeometry(new THREE.BoxGeometry(width + 120, 0.8, depth + 120)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
-          color: 0x4b5c3c,
-          roughness: 0.94,
-          metalness: 0.02,
+          color: 0x568c36,
+          roughness: 0.95,
+          metalness: 0.0,
           flatShading: true,
         }),
       ),
@@ -1777,18 +2122,18 @@ export class GameScene {
     apronMesh.receiveShadow = true;
     scene.add(apronMesh);
 
-    // 1. Distinct ground colour (full PBR grass maps with roughness, AO & bump)
+    // 1. Rich sunlit meadow grass, warm cobblestone mortar bed & limestone sidewalks
     const grassPbr = createPbrTextureSet('urban_grass', 22, 22);
-    const asphaltPbr = createPbrTextureSet('asphalt', 16, 16);
+    const cobblePbr = createPbrTextureSet('cobble', 18, 18);
     const pavementPbr = createPbrTextureSet('pavement', 14, 14);
     const terracePbr = createPbrTextureSet('grass', 3, 3);
-    for (const set of [grassPbr, asphaltPbr, pavementPbr, terracePbr]) {
+    for (const set of [grassPbr, cobblePbr, pavementPbr, terracePbr]) {
       if (set) {
         this.urbanPbrSets.push(set);
       }
     }
     const urbanGrassTex = grassPbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('urban_grass', 22, 22));
-    const urbanAsphaltTex = asphaltPbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('asphalt', 16, 16));
+    const urbanCobbleTex = cobblePbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('cobble', 18, 18));
     const urbanPavementTex = pavementPbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('pavement', 14, 14));
     const urbanTerraceGrassTex = terracePbr?.map ?? this.trackTexture(createStylizedSurfaceTexture('grass', 3, 3));
 
@@ -1796,15 +2141,15 @@ export class GameScene {
       this.trackGeometry(new THREE.BoxGeometry(width, 1, depth)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
-          color: urbanGrassTex ? 0xf2faec : palette.groundColor,
+          color: urbanGrassTex ? 0xffffff : palette.groundColor,
           map: urbanGrassTex,
-          roughnessMap: grassPbr?.roughnessMap,
           aoMap: grassPbr?.aoMap,
-          aoMapIntensity: 0.55,
+          aoMapIntensity: 0.25,
           bumpMap: grassPbr?.bumpMap,
-          bumpScale: 0.032,
-          roughness: 0.88,
-          metalness: 0.02,
+          bumpScale: 0.018,
+          roughness: 0.96,
+          metalness: 0.0,
+          envMapIntensity: 0.14,
         }),
       ),
     );
@@ -1817,40 +2162,41 @@ export class GameScene {
       { x: 0, y: -0.5, z: 0 },
     );
 
-    // 2. Distinct pavement & rain-slicked damp asphalt PBR surfaces
+    // 2. Warm sunlit European limestone sidewalks & cobblestone mortar bed (matching menu backdrop)
     const pavementMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: urbanPavementTex ? 0xf7f2ea : palette.pavementColor,
+        color: urbanPavementTex ? 0xf6f1e8 : palette.pavementColor,
         map: urbanPavementTex,
-        roughnessMap: pavementPbr?.roughnessMap,
         aoMap: pavementPbr?.aoMap,
-        aoMapIntensity: 0.62,
+        aoMapIntensity: 0.28,
         bumpMap: pavementPbr?.bumpMap,
-        bumpScale: 0.036,
-        roughness: 0.78,
-        metalness: 0.04,
+        bumpScale: 0.018,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.14,
       }),
     );
     const roadMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: urbanAsphaltTex ? 0xe8ebf0 : palette.roadColor,
-        map: urbanAsphaltTex,
-        roughnessMap: asphaltPbr?.roughnessMap,
-        aoMap: asphaltPbr?.aoMap,
-        aoMapIntensity: 0.65,
-        bumpMap: asphaltPbr?.bumpMap,
-        bumpScale: 0.03,
-        roughness: 0.62,
-        metalness: 0.14,
+        color: urbanCobbleTex ? 0xeae4da : palette.roadColor,
+        map: urbanCobbleTex,
+        aoMap: cobblePbr?.aoMap,
+        aoMapIntensity: 0.42,
+        bumpMap: cobblePbr?.bumpMap,
+        bumpScale: 0.025,
+        roughness: 0.95,
+        metalness: 0.0,
+        envMapIntensity: 0.14,
       }),
     );
 
-    // Curb material shared across sidewalks and courtyard fountain rim
+    // Raised beveled stone curb material framing every cobblestone boulevard
     const curbMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x9b9080,
-        roughness: 0.86,
-        metalness: 0.04,
+        color: 0xc2b9ab,
+        roughness: 0.92,
+        metalness: 0.0,
+        envMapIntensity: 0.14,
         flatShading: true,
       }),
     );
@@ -1868,7 +2214,7 @@ export class GameScene {
       maxDistance: 46,
       name: 'urban-plaza-reflector',
     });
-    plazaPool.mesh.position.set(24.5, 0.04, 24.5);
+    plazaPool.mesh.position.set(24.5, 0.06, 24.5);
     plazaPool.setEnabled(this.graphicsSettings.planarReflections);
     scene.add(plazaPool.mesh);
     this.urbanReflectors.push(plazaPool);
@@ -1876,18 +2222,10 @@ export class GameScene {
     const plazaRimGeo = this.trackGeometry(new THREE.RingGeometry(4.15, 4.65, 32));
     plazaRimGeo.rotateX(-Math.PI / 2);
     const plazaRimMesh = new THREE.Mesh(plazaRimGeo, curbMat);
-    plazaRimMesh.position.set(24.5, 0.05, 24.5);
+    plazaRimMesh.position.set(24.5, 0.068, 24.5);
     plazaRimMesh.receiveShadow = true;
     plazaRimMesh.name = 'urban-plaza-rim';
     scene.add(plazaRimMesh);
-    const paintMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0xb5aa98,
-        roughness: 0.88,
-        metalness: 0.02,
-        flatShading: true,
-      }),
-    );
 
     const addFlatSlab = (
       x: number,
@@ -1898,9 +2236,11 @@ export class GameScene {
       d: number,
       mat: THREE.Material,
       name?: string,
+      castShadow = false,
     ): void => {
       const mesh = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(w, h, d)), mat);
       mesh.position.set(x, y, z);
+      mesh.castShadow = castShadow;
       mesh.receiveShadow = true;
       if (name) {
         mesh.name = name;
@@ -1908,106 +2248,284 @@ export class GameScene {
       scene.add(mesh);
     };
 
-    // Central boulevard & cross avenue pavements (width 11.8 flanking 7.0 roads)
-    addFlatSlab(0, 0.01, 0, 11.8, 0.02, depth - 0.2, pavementMat, 'urban-pavement-ns');
-    addFlatSlab(0, 0.011, 0, width - 0.2, 0.02, 11.8, pavementMat, 'urban-pavement-ew');
-
-    // Outer ring road pavements at ±40 (width 10.0 flanking 6.0 roads)
-    addFlatSlab(0, 0.009, -40, 90.0, 0.02, 10.0, pavementMat);
-    addFlatSlab(0, 0.009, 40, 90.0, 0.02, 10.0, pavementMat);
-    addFlatSlab(-40, 0.009, 0, 10.0, 0.02, 90.0, pavementMat);
-    addFlatSlab(40, 0.009, 0, 10.0, 0.02, 90.0, pavementMat);
-
-    // Market square & fountain plaza stone paving
-    addFlatSlab(24.5, 0.012, -24.5, 16.5, 0.02, 16.5, pavementMat);
-    addFlatSlab(24.5, 0.012, 24.5, 17.0, 0.02, 17.0, pavementMat);
-    // Park cross garden paths
-    addFlatSlab(-24.5, 0.012, -24.5, 16.0, 0.02, 3.2, pavementMat);
-    addFlatSlab(-24.5, 0.012, -24.5, 3.2, 0.02, 16.0, pavementMat);
-
-    // 3. Distinct road colour (dark charcoal asphalt)
-    addFlatSlab(0, 0.02, 0, 7.0, 0.02, depth - 0.2, roadMat, 'urban-road-ns');
-    addFlatSlab(0, 0.021, 0, width - 0.2, 0.02, 7.0, roadMat, 'urban-road-ew');
-
-    addFlatSlab(0, 0.018, -40, 86.0, 0.02, 6.0, roadMat);
-    addFlatSlab(0, 0.018, 40, 86.0, 0.02, 6.0, roadMat);
-    addFlatSlab(-40, 0.018, 0, 6.0, 0.02, 86.0, roadMat);
-    addFlatSlab(40, 0.018, 0, 6.0, 0.02, 86.0, roadMat);
-
-    // Center lane dashes & zebra crosswalks batched via InstancedMesh (4 draw calls total)
-    const addInstancedBoxes = (
-      geo: THREE.BufferGeometry,
-      positions: ReadonlyArray<[number, number, number]>,
-      name: string,
-    ): void => {
-      if (positions.length === 0) {
-        return;
-      }
-      const instanced = new THREE.InstancedMesh(geo, paintMat, positions.length);
-      instanced.name = name;
-      instanced.receiveShadow = true;
-      const dummy = new THREE.Object3D();
-      for (let i = 0; i < positions.length; i += 1) {
-        dummy.position.set(positions[i][0], positions[i][1], positions[i][2]);
-        dummy.updateMatrix();
-        instanced.setMatrixAt(i, dummy.matrix);
-      }
-      instanced.instanceMatrix.needsUpdate = true;
-      scene.add(instanced);
-    };
-
-    const nsDashPositions: Array<[number, number, number]> = [];
-    const ewDashPositions: Array<[number, number, number]> = [];
-    for (let d = -54; d <= 54; d += 4.5) {
-      if (Math.abs(d) > 6 && Math.abs(Math.abs(d) - 40) > 6) {
-        nsDashPositions.push([0, 0.032, d]);
-        ewDashPositions.push([d, 0.032, 0]);
-      }
-      if (Math.abs(d) > 6 && Math.abs(d) < 35) {
-        for (const r of [-40, 40]) {
-          ewDashPositions.push([d, 0.03, r]);
-          nsDashPositions.push([r, 0.03, d]);
-        }
-      }
-    }
-    addInstancedBoxes(
-      this.trackGeometry(new THREE.BoxGeometry(0.18, 0.008, 1.8)),
-      nsDashPositions,
-      'road-dashes-ns',
-    );
-    addInstancedBoxes(
-      this.trackGeometry(new THREE.BoxGeometry(1.8, 0.008, 0.18)),
-      ewDashPositions,
-      'road-dashes-ew',
-    );
-
-    const cwPositionsNS: Array<[number, number, number]> = [];
-    const cwPositionsEW: Array<[number, number, number]> = [];
-    const junctions: Array<[number, number]> = [
-      [0, 0],
-      [0, -40],
-      [0, 40],
-      [-40, 0],
-      [40, 0],
+    // Raised warm limestone sidewalks flanking the cobblestone boulevards (top y = 0.056m)
+    const swH = 0.056;
+    const swY = swH / 2;
+    const nsSwSegments: ReadonlyArray<[number, number]> = [
+      [-51.25, 16.5],
+      [-20.25, 33.5],
+      [20.25, 33.5],
+      [51.25, 16.5],
     ];
-    for (const [jx, jz] of junctions) {
-      for (const s of [-1, 1]) {
-        for (let lane = -2.4; lane <= 2.45; lane += 0.96) {
-          cwPositionsNS.push([jx + lane, 0.033, jz + s * 4.5]);
-          cwPositionsEW.push([jx + s * 4.5, 0.033, jz + lane]);
-        }
+    for (const sx of [-4.7, 4.7]) {
+      for (const [cz, len] of nsSwSegments) {
+        addFlatSlab(
+          sx,
+          swY,
+          cz,
+          2.4,
+          swH,
+          len,
+          pavementMat,
+          sx < 0 && cz === -20.25 ? 'urban-pavement-ns' : undefined,
+        );
       }
     }
-    addInstancedBoxes(
-      this.trackGeometry(new THREE.BoxGeometry(0.45, 0.008, 1.35)),
-      cwPositionsNS,
-      'crosswalks-ns',
+    const ewSwSegments: ReadonlyArray<[number, number]> = [
+      [-51.25, 16.5],
+      [-21.45, 31.1],
+      [21.45, 31.1],
+      [51.25, 16.5],
+    ];
+    for (const sz of [-4.7, 4.7]) {
+      for (const [cx, len] of ewSwSegments) {
+        addFlatSlab(
+          cx,
+          swY,
+          sz,
+          len,
+          swH,
+          2.4,
+          pavementMat,
+          sz < 0 && cx === -21.45 ? 'urban-pavement-ew' : undefined,
+        );
+      }
+    }
+
+    // Outer ring road raised sidewalks (width 2.0 flanking 6.0 ring roads at ±40)
+    for (const rz of [-44.0, 44.0]) {
+      addFlatSlab(-24.25, swY, rz, 41.5, swH, 2.0, pavementMat);
+      addFlatSlab(24.25, swY, rz, 41.5, swH, 2.0, pavementMat);
+    }
+    for (const rz of [-36.0, 36.0]) {
+      addFlatSlab(-21.45, swY, rz, 31.1, swH, 2.0, pavementMat);
+      addFlatSlab(21.45, swY, rz, 31.1, swH, 2.0, pavementMat);
+    }
+    for (const rx of [-44.0, 44.0]) {
+      addFlatSlab(rx, swY, -23.25, 2.0, swH, 39.5, pavementMat);
+      addFlatSlab(rx, swY, 23.25, 2.0, swH, 39.5, pavementMat);
+    }
+    for (const rx of [-36.0, 36.0]) {
+      addFlatSlab(rx, swY, -20.45, 2.0, swH, 29.1, pavementMat);
+      addFlatSlab(rx, swY, 20.45, 2.0, swH, 29.1, pavementMat);
+    }
+
+    // Crisp 3D beveled stone curbstones lining both sides of the main cobblestone boulevards (batched 16 -> 1)
+    const curbRailH = 0.074;
+    const curbRailY = curbRailH / 2;
+    const curbUnitGeo = this.trackGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const curbRailSpots: InstancedPlacement[] = [];
+    for (const sx of [-3.64, 3.64]) {
+      for (const [cz, len] of nsSwSegments) {
+        curbRailSpots.push({ x: sx, y: curbRailY, z: cz, scaleX: 0.28, scaleY: curbRailH, scaleZ: len });
+      }
+    }
+    for (const sz of [-3.64, 3.64]) {
+      for (const [cx, len] of ewSwSegments) {
+        curbRailSpots.push({ x: cx, y: curbRailY, z: sz, scaleX: len, scaleY: curbRailH, scaleZ: 0.28 });
+      }
+    }
+    scene.add(
+      buildInstancedMesh(curbUnitGeo, curbMat, curbRailSpots, {
+        castShadow: true,
+        receiveShadow: true,
+        name: 'urban-curbstones',
+      }),
     );
-    addInstancedBoxes(
-      this.trackGeometry(new THREE.BoxGeometry(1.35, 0.008, 0.45)),
-      cwPositionsEW,
-      'crosswalks-ew',
-    );
+
+    // Market square, fountain plaza & NW park garden paved bases
+    addFlatSlab(24.5, 0.012, -24.5, 16.5, 0.024, 16.5, pavementMat);
+    addFlatSlab(24.5, 0.012, 24.5, 17.0, 0.024, 17.0, pavementMat);
+    addFlatSlab(-24.5, 0.012, -24.5, 16.0, 0.024, 3.2, pavementMat);
+    addFlatSlab(-24.5, 0.012, -24.5, 3.2, 0.024, 16.0, pavementMat);
+
+    // 3. Cobblestone mortar bed under all streets (top y = 0.022m)
+    addFlatSlab(0, 0.011, 0, 7.0, 0.022, depth - 0.2, roadMat, 'urban-road-ns');
+    addFlatSlab(0, 0.0115, 0, width - 0.2, 0.022, 7.0, roadMat, 'urban-road-ew');
+    addFlatSlab(0, 0.01, -40, 86.0, 0.02, 6.0, roadMat);
+    addFlatSlab(0, 0.01, 40, 86.0, 0.02, 6.0, roadMat);
+    addFlatSlab(-40, 0.01, 0, 6.0, 0.02, 86.0, roadMat);
+    addFlatSlab(40, 0.01, 0, 6.0, 0.02, 86.0, roadMat);
+
+    // 4. Real 3D Quaternius modular cobblestone road tiles (InstancedMesh — matching menu backdrop)
+    if (this.quaterniusRegistry) {
+      const straightTiles: TileGridPlacement[] = [];
+      const squareTiles: TileGridPlacement[] = [];
+      const stoneTints = [0xffffff, 0xf5f2eb, 0xeee9e0, 0xfaf8f3];
+      let tileCounter = 0;
+      const nextTint = (): number => stoneTints[tileCounter++ % stoneTints.length];
+
+      const pushRun = (
+        axis: 'ns' | 'ew',
+        fixedCoord: number,
+        start: number,
+        end: number,
+        roadW: number,
+        count: number,
+      ): void => {
+        const segLen = (end - start) / count;
+        const halfCol = roadW * 0.25;
+        const colW = roadW * 0.5;
+        for (let i = 0; i < count; i += 1) {
+          const mid = start + (i + 0.5) * segLen;
+          for (const side of [-1, 1]) {
+            const flip = (i + (side > 0 ? 1 : 0)) % 2 === 0 ? 0 : Math.PI;
+            if (axis === 'ns') {
+              straightTiles.push({
+                x: fixedCoord + side * halfCol,
+                y: 0.018,
+                z: mid,
+                width: colW,
+                depth: segLen,
+                height: 0.018,
+                rotY: flip,
+                colorTint: nextTint(),
+              });
+            } else {
+              straightTiles.push({
+                x: mid,
+                y: 0.018,
+                z: fixedCoord + side * halfCol,
+                width: colW,
+                depth: segLen,
+                height: 0.018,
+                rotY: Math.PI / 2 + flip,
+                colorTint: nextTint(),
+              });
+            }
+          }
+        }
+      };
+
+      // Central NS & EW cobblestone boulevards (width 7.0m)
+      pushRun('ns', 0, -59.5, -43.0, 7.0, 3);
+      pushRun('ns', 0, -37.0, -3.5, 7.0, 5);
+      pushRun('ns', 0, 3.5, 37.0, 7.0, 5);
+      pushRun('ns', 0, 43.0, 59.5, 7.0, 3);
+
+      pushRun('ew', 0, -59.5, -43.0, 7.0, 3);
+      pushRun('ew', 0, -37.0, -3.5, 7.0, 5);
+      pushRun('ew', 0, 3.5, 37.0, 7.0, 5);
+      pushRun('ew', 0, 43.0, 59.5, 7.0, 3);
+
+      // Outer ring cobblestone roads (width 6.0m at ±40)
+      for (const r of [-40, 40]) {
+        pushRun('ew', r, -37.0, -3.5, 6.0, 5);
+        pushRun('ew', r, 3.5, 37.0, 6.0, 5);
+        pushRun('ns', r, -37.0, -3.5, 6.0, 5);
+        pushRun('ns', r, 3.5, 37.0, 6.0, 5);
+      }
+
+      // 9 cobblestone street intersections (2x2 square tiles each)
+      const junctionSpecs: ReadonlyArray<[number, number, number, number]> = [
+        [0, 0, 7.0, 7.0],
+        [0, -40, 7.0, 6.0],
+        [0, 40, 7.0, 6.0],
+        [-40, 0, 6.0, 7.0],
+        [40, 0, 6.0, 7.0],
+        [-40, -40, 6.0, 6.0],
+        [40, -40, 6.0, 6.0],
+        [-40, 40, 6.0, 6.0],
+        [40, 40, 6.0, 6.0],
+      ];
+      for (const [jx, jz, jw, jd] of junctionSpecs) {
+        for (const sx of [-0.25, 0.25]) {
+          for (const sz of [-0.25, 0.25]) {
+            squareTiles.push({
+              x: jx + sx * jw,
+              y: 0.018,
+              z: jz + sz * jd,
+              width: jw * 0.5,
+              depth: jd * 0.5,
+              height: 0.018,
+              rotY: ((tileCounter % 4) * Math.PI) / 2,
+              colorTint: nextTint(),
+            });
+          }
+        }
+      }
+
+      // Cobblestone pavers across Market Square, Fountain Plaza & Park garden paths
+      for (const [pcx, pcz] of [[24.5, -24.5], [24.5, 24.5]]) {
+        for (let gx = 0; gx < 4; gx += 1) {
+          for (let gz = 0; gz < 4; gz += 1) {
+            squareTiles.push({
+              x: pcx - 6.0 + gx * 4.0,
+              y: 0.022,
+              z: pcz - 6.0 + gz * 4.0,
+              width: 3.96,
+              depth: 3.96,
+              height: 0.016,
+              rotY: ((gx + gz) % 4) * (Math.PI / 2),
+              colorTint: nextTint(),
+            });
+          }
+        }
+      }
+      for (let i = 0; i < 5; i += 1) {
+        const off = -6.4 + i * 3.2;
+        squareTiles.push({
+          x: -24.5 + off,
+          y: 0.022,
+          z: -24.5,
+          width: 3.16,
+          depth: 3.16,
+          height: 0.016,
+          rotY: (i % 4) * (Math.PI / 2),
+          colorTint: nextTint(),
+        });
+        if (i !== 2) {
+          squareTiles.push({
+            x: -24.5,
+            y: 0.022,
+            z: -24.5 + off,
+            width: 3.16,
+            depth: 3.16,
+            height: 0.016,
+            rotY: ((i + 1) % 4) * (Math.PI / 2),
+            colorTint: nextTint(),
+          });
+        }
+      }
+
+      const cobbleOverrides = {
+        Stone_Light: 0xd0c8ba,
+        Stone_Dark: 0xb2aa9c,
+      };
+      const straightGrid = this.quaterniusRegistry.instantiateInstancedGrid(
+        'q-path-straight',
+        straightTiles,
+        {
+          name: 'urban-cobble-roads',
+          castShadow: false,
+          receiveShadow: true,
+          materialColorOverrides: cobbleOverrides,
+          roughness: 0.94,
+          envMapIntensity: 0.14,
+        },
+      );
+      if (straightGrid) {
+        for (const m of straightGrid.materials) this.trackMaterial(m);
+        scene.add(straightGrid.group);
+      }
+
+      const squareGrid = this.quaterniusRegistry.instantiateInstancedGrid(
+        'q-path-square',
+        squareTiles,
+        {
+          name: 'urban-cobble-intersections',
+          castShadow: false,
+          receiveShadow: true,
+          materialColorOverrides: cobbleOverrides,
+          roughness: 0.94,
+          envMapIntensity: 0.14,
+        },
+      );
+      if (squareGrid) {
+        for (const m of squareGrid.materials) this.trackMaterial(m);
+        scene.add(squareGrid.group);
+      }
+    }
 
     // Outer boundary curb visuals + tall Rapier wall colliders (prevents escape & camera clip)
     const wallThickness = 2;
@@ -2061,7 +2579,7 @@ export class GameScene {
       );
     }
 
-    // Instantiate all Kenney CC0 .glb models with exact mesh-derived colliders
+    // Instantiate cohesive Quaternius CC0 urban buildings, trees & landmarks (with Kenney fallback)
     const streetGroup = new THREE.Group();
     streetGroup.name = 'urban-street-models';
     scene.add(streetGroup);
@@ -2070,12 +2588,182 @@ export class GameScene {
     const tempSize = new THREE.Vector3();
     const tempCenter = new THREE.Vector3();
 
-    for (const placement of layout.placements) {
-      const instance = registry.instantiate(placement.modelId);
-      instance.name = placement.id;
-      instance.position.set(...placement.position);
-      instance.rotation.y = (placement.rotationYDeg * Math.PI) / 180;
-      instance.scale.setScalar(placement.scale);
+    const qBuildingsBySlot: Record<string, readonly QuaterniusModelId[]> = {
+      'building-small-a': ['q-building-1-small', 'q-building-2-large'],
+      'building-small-b': ['q-building-2-small', 'q-building-3-large'],
+      'building-small-c': ['q-building-1-large', 'q-building-4'],
+      'building-small-d': ['q-building-3-small', 'q-house-1'],
+      'building-garage': ['q-house-2', 'q-building-4'],
+    };
+    const qTrees: readonly QuaterniusModelId[] = ['q-tree-1', 'q-tree-2', 'q-tree-3'];
+
+    // Batch repeated Quaternius urban buildings & tree groves per spatial quadrant (NW/NE/SW/SE)
+    // so both draw calls AND off-screen / out-of-shadow frustum culling stay optimal!
+    const buildingBatches = new Map<string, { id: QuaterniusModelId; list: TileGridPlacement[] }>();
+    const groveBatches = new Map<string, { id: QuaterniusModelId; list: UniformInstancedPlacement[] }>();
+    const roadExtTiles: TileGridPlacement[] = [];
+    const quadTag = (x: number, z: number): string => `${x >= 0 ? 'E' : 'W'}${z >= 0 ? 'S' : 'N'}`;
+    const pushBuildingBatch = (id: QuaterniusModelId, p: TileGridPlacement): void => {
+      const key = `${id}|${quadTag(p.x, p.z)}`;
+      let bucket = buildingBatches.get(key);
+      if (!bucket) {
+        bucket = { id, list: [] };
+        buildingBatches.set(key, bucket);
+      }
+      bucket.list.push(p);
+    };
+    const pushGroveBatch = (id: QuaterniusModelId, p: UniformInstancedPlacement): void => {
+      const key = `${id}|${quadTag(p.x, p.z)}`;
+      let bucket = groveBatches.get(key);
+      if (!bucket) {
+        bucket = { id, list: [] };
+        groveBatches.set(key, bucket);
+      }
+      bucket.list.push(p);
+    };
+
+    for (let pIdx = 0; pIdx < layout.placements.length; pIdx += 1) {
+      const placement = layout.placements[pIdx];
+      const qReg = this.quaterniusRegistry;
+      const rotY = (placement.rotationYDeg * Math.PI) / 180;
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+
+      if (qReg && placement.modelId in qBuildingsBySlot) {
+        const pool = qBuildingsBySlot[placement.modelId];
+        const qId = pool[pIdx % pool.length];
+        const b = qReg.getBounds(qId);
+        if (b) {
+          const maxFoot = placement.scale * 0.94;
+          const maxH = placement.scale * 1.48;
+          const scale = Math.min(maxFoot / b.sizeX, maxFoot / b.sizeZ, maxH / b.sizeY);
+          const w = b.sizeX * scale;
+          const h = b.sizeY * scale;
+          const d = b.sizeZ * scale;
+          pushBuildingBatch(qId, {
+            x: placement.position[0],
+            y: placement.position[1],
+            z: placement.position[2],
+            width: w,
+            height: h,
+            depth: d,
+            rotY,
+          });
+          if (placement.collider) {
+            if (placement.collider.mode === 'mesh') {
+              const worldW = Math.abs(cosR) * w + Math.abs(sinR) * d;
+              const worldD = Math.abs(sinR) * w + Math.abs(cosR) * d;
+              const inset = placement.collider.insetXZ ?? 0.5;
+              physics.addStaticCuboid(
+                {
+                  x: Math.max(0.5, worldW / 2 - inset),
+                  y: Math.max(0.5, h / 2),
+                  z: Math.max(0.5, worldD / 2 - inset),
+                },
+                {
+                  x: placement.position[0],
+                  y: placement.position[1] + h / 2,
+                  z: placement.position[2],
+                },
+              );
+            } else {
+              this.addPlacementCollider(physics, streetGroup, placement, tempBox, tempSize, tempCenter);
+            }
+          }
+          continue;
+        }
+      } else if (
+        qReg &&
+        (placement.modelId === 'grass-trees' || placement.modelId === 'grass-trees-tall') &&
+        qReg.has(qTrees[pIdx % qTrees.length])
+      ) {
+        const isTall = placement.modelId === 'grass-trees-tall';
+        const px = placement.position[0];
+        const py = placement.position[1];
+        const pz = placement.position[2];
+        pushGroveBatch(qTrees[pIdx % qTrees.length], {
+          x: px,
+          y: py,
+          z: pz,
+          targetHeight: isTall ? placement.scale * 1.25 : placement.scale * 0.98,
+          rotY,
+        });
+        const sideId = qTrees[(pIdx + 1) % qTrees.length];
+        if (qReg.has(sideId)) {
+          const lx = 1.65;
+          const lz = -1.15;
+          pushGroveBatch(sideId, {
+            x: px + lx * cosR + lz * sinR,
+            y: py,
+            z: pz - lx * sinR + lz * cosR,
+            targetHeight: placement.scale * 0.72,
+            rotY: rotY + 1.1,
+          });
+        }
+        if (qReg.has('q-bush-1')) {
+          const bx = -1.35;
+          const bz = 1.05;
+          pushGroveBatch('q-bush-1', {
+            x: px + bx * cosR + bz * sinR,
+            y: py,
+            z: pz - bx * sinR + bz * cosR,
+            targetHeight: 1.15,
+            rotY,
+          });
+        }
+        if (placement.collider) {
+          this.addPlacementCollider(physics, streetGroup, placement, tempBox, tempSize, tempCenter);
+        }
+        continue;
+      } else if (qReg && placement.modelId === 'road-straight-lightposts' && qReg.has('q-path-straight')) {
+        const px = placement.position[0];
+        const py = placement.position[1] + 0.015;
+        const pz = placement.position[2];
+        roadExtTiles.push(
+          {
+            x: px - 1.75 * cosR,
+            y: py,
+            z: pz + 1.75 * sinR,
+            width: 3.5,
+            depth: 8.5,
+            height: 0.018,
+            rotY,
+            colorTint: 0xf4f1ea,
+          },
+          {
+            x: px + 1.75 * cosR,
+            y: py,
+            z: pz - 1.75 * sinR,
+            width: 3.5,
+            depth: 8.5,
+            height: 0.018,
+            rotY: rotY + Math.PI,
+            colorTint: 0xeee9e0,
+          },
+        );
+        if (placement.collider) {
+          this.addPlacementCollider(physics, streetGroup, placement, tempBox, tempSize, tempCenter);
+        }
+        continue;
+      }
+
+      let instance: THREE.Object3D | null = null;
+      if (qReg && placement.modelId === 'pavement-fountain') {
+        instance = qReg.instantiateStatic('q-well', { targetHeight: 3.1 });
+      }
+
+      if (instance) {
+        instance.name = placement.id;
+        instance.position.set(...placement.position);
+        instance.rotation.y = rotY;
+      } else {
+        instance = registry.instantiate(placement.modelId);
+        instance.name = placement.id;
+        instance.position.set(...placement.position);
+        instance.rotation.y = rotY;
+        instance.scale.setScalar(placement.scale);
+      }
+
       streetGroup.add(instance);
 
       if (placement.collider) {
@@ -2083,32 +2771,83 @@ export class GameScene {
       }
     }
 
-    // Metallic reflection finial floating above the SE plaza fountain
+    if (this.quaterniusRegistry) {
+      for (const [key, bucket] of buildingBatches) {
+        const res = this.quaterniusRegistry.instantiateInstancedGrid(bucket.id, bucket.list, {
+          name: `urban-${key}`,
+          castShadow: true,
+          receiveShadow: true,
+          roughness: 0.92,
+          envMapIntensity: 0.16,
+          flatShading: false,
+        });
+        if (res) {
+          for (const m of res.materials) this.trackMaterial(m);
+          streetGroup.add(res.group);
+        }
+      }
+      for (const [key, bucket] of groveBatches) {
+        const res = this.quaterniusRegistry.instantiateInstancedUniform(bucket.id, bucket.list, {
+          name: `urban-grove-${key}`,
+          castShadow: true,
+          receiveShadow: true,
+          roughness: 0.92,
+          envMapIntensity: 0.16,
+          flatShading: false,
+        });
+        if (res) {
+          for (const m of res.materials) this.trackMaterial(m);
+          streetGroup.add(res.group);
+        }
+      }
+      if (roadExtTiles.length > 0) {
+        const ext = this.quaterniusRegistry.instantiateInstancedGrid(
+          'q-path-straight',
+          roadExtTiles,
+          {
+            name: 'urban-road-extensions',
+            castShadow: false,
+            receiveShadow: true,
+            materialColorOverrides: { Stone_Light: 0xd0c8ba, Stone_Dark: 0xb2aa9c },
+            roughness: 0.94,
+            envMapIntensity: 0.14,
+          },
+        );
+        if (ext) {
+          for (const m of ext.materials) this.trackMaterial(m);
+          streetGroup.add(ext.group);
+        }
+      }
+    }
+
+    // Matte carved stone finial above the SE plaza fountain
     const finialOrb = new THREE.Mesh(
       this.trackGeometry(new THREE.IcosahedronGeometry(0.75, 1)),
       this.trackMaterial(
         new THREE.MeshStandardMaterial({
-          color: 0xd8dce3,
-          metalness: 0.92,
-          roughness: 0.16,
-          envMapIntensity: 2.2,
+          color: 0xbec5ce,
+          metalness: 0.14,
+          roughness: 0.84,
+          envMapIntensity: 0.25,
           flatShading: true,
         }),
       ),
     );
     finialOrb.position.set(24.5, 3.85, 24.5);
+    finialOrb.userData.dynamicTransform = true;
     finialOrb.castShadow = true;
     finialOrb.name = 'metal-reflection-probe';
     scene.add(finialOrb);
     this.finialOrbMesh = finialOrb;
 
-    // Distant sculpted low-poly dusk hills, skyline ridges & treeline framing the town horizon
-    addLowPolyHorizonVista(
+    // Lush alpine mountain ranges, rolling green foothills, dense forests & hilltop villages/windmills
+    this.urbanVista = addLowPolyHorizonVista(
       scene,
       'urban',
       bounds,
       (g) => this.trackGeometry(g),
       (m) => this.trackMaterial(m),
+      this.quaterniusRegistry,
     );
 
     // Creative District Landmarks (shared materials, zero Sprint 3+ gameplay mechanics)
@@ -2167,7 +2906,7 @@ export class GameScene {
     // Street lamps batched via InstancedMesh & HDR amber lanterns (lamp-only bloom)
     this.addStreetLamps(scene, physics, layout.streetLamps);
 
-    // Styled low-poly street furniture (slatted benches, stone planters w/ shrubs, trimmed crates)
+    // Styled low-poly street furniture batched via InstancedMesh when Quaternius models are loaded
     const furnitureTrimMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x3b3530, roughness: 0.78, flatShading: true }),
     );
@@ -2178,7 +2917,29 @@ export class GameScene {
       perturbGeometry(new THREE.DodecahedronGeometry(0.42, 0), 0.16, 15, 0.82),
     );
     const furnitureMatCache = new Map<string, THREE.MeshStandardMaterial>();
-    for (const item of layout.streetFurniture) {
+    const qRegFurn = this.quaterniusRegistry;
+    const furnUniformBatches = new Map<QuaterniusModelId, UniformInstancedPlacement[]>();
+    const furnTileBatches = new Map<QuaterniusModelId, TileGridPlacement[]>();
+    const planterRimsByColor = new Map<string, InstancedPlacement[]>();
+    const pushFurnUniform = (id: QuaterniusModelId, p: UniformInstancedPlacement): void => {
+      let arr = furnUniformBatches.get(id);
+      if (!arr) {
+        arr = [];
+        furnUniformBatches.set(id, arr);
+      }
+      arr.push(p);
+    };
+    const pushFurnTile = (id: QuaterniusModelId, p: TileGridPlacement): void => {
+      let arr = furnTileBatches.get(id);
+      if (!arr) {
+        arr = [];
+        furnTileBatches.set(id, arr);
+      }
+      arr.push(p);
+    };
+
+    for (let fIdx = 0; fIdx < layout.streetFurniture.length; fIdx += 1) {
+      const item = layout.streetFurniture[fIdx];
       let mat = furnitureMatCache.get(item.color);
       if (!mat) {
         mat = this.trackMaterial(
@@ -2194,12 +2955,77 @@ export class GameScene {
 
       const [w, h, d] = item.size;
       const [fx, fz] = item.position;
+
+      if (item.collider) {
+        physics.addStaticCuboid(
+          { x: w / 2, y: h / 2, z: d / 2 },
+          { x: fx, y: h / 2, z: fz },
+        );
+      }
+
+      // Fast instanced path for Quaternius street furniture
+      if (qRegFurn) {
+        if (item.id.includes('bench')) {
+          const benchId: QuaterniusModelId = fIdx % 2 === 0 ? 'q-bench-1' : 'q-bench-2';
+          if (qRegFurn.has(benchId)) {
+            pushFurnUniform(benchId, {
+              x: fx,
+              y: 0,
+              z: fz,
+              targetHeight: Math.max(0.85, h * 1.45),
+              rotY: d > w ? Math.PI / 2 : 0,
+            });
+            continue;
+          }
+        } else if (item.id.includes('planter') && qRegFurn.has('q-bush-1')) {
+          let rims = planterRimsByColor.get(item.color);
+          if (!rims) {
+            rims = [];
+            planterRimsByColor.set(item.color, rims);
+          }
+          rims.push({ x: fx, y: h * 0.26, z: fz, scaleX: w, scaleY: h * 0.52, scaleZ: d });
+          pushFurnUniform('q-bush-1', {
+            x: fx,
+            y: h * 0.4,
+            z: fz,
+            targetHeight: Math.max(1.05, h * 1.4),
+          });
+          continue;
+        } else if (item.id.includes('barricade')) {
+          const fb = qRegFurn.getBounds('q-fence');
+          if (fb) {
+            const maxSpan = Math.max(w, d);
+            const sc = Math.min(maxSpan / fb.sizeX, maxSpan / fb.sizeZ, 1.35 / fb.sizeY);
+            pushFurnTile('q-fence', {
+              x: fx,
+              y: 0,
+              z: fz,
+              width: fb.sizeX * sc,
+              height: fb.sizeY * sc,
+              depth: fb.sizeZ * sc,
+              rotY: d > w ? Math.PI / 2 : 0,
+            });
+            continue;
+          }
+        } else {
+          const qPropId: QuaterniusModelId =
+            fIdx % 3 === 0 ? 'q-crate' : fIdx % 3 === 1 ? 'q-barrel' : 'q-bags';
+          if (qRegFurn.has(qPropId)) {
+            pushFurnUniform(qPropId, {
+              x: fx,
+              y: 0,
+              z: fz,
+              targetHeight: Math.max(0.85, h),
+            });
+            continue;
+          }
+        }
+      }
+
       const fg = new THREE.Group();
       fg.position.set(fx, 0, fz);
       fg.name = item.id;
-
       if (item.id.includes('bench')) {
-        // Slatted low-poly park bench with dark iron legs & backrest
         const seat = new THREE.Mesh(
           this.trackGeometry(new THREE.BoxGeometry(w, h * 0.24, d)),
           mat,
@@ -2219,7 +3045,6 @@ export class GameScene {
         }
         fg.add(seat);
       } else if (item.id.includes('planter')) {
-        // Tapered stone planter rim with organic faceted shrubs
         const rim = new THREE.Mesh(
           this.trackGeometry(new THREE.BoxGeometry(w, h * 0.78, d)),
           mat,
@@ -2237,18 +3062,34 @@ export class GameScene {
         bush.scale.set(Math.max(0.75, w * 0.42), 0.9, Math.max(0.75, d * 0.42));
         bush.castShadow = true;
         fg.add(rim, cap, bush);
-      } else {
-        // Chamfered timber crate / barrel cluster with dark trim rim
+      } else if (item.id.includes('barricade')) {
         const body = new THREE.Mesh(
-          this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(Math.min(w, d) * 0.52, Math.min(w, d) * 0.56, h, 6))),
+          this.trackGeometry(new THREE.BoxGeometry(w, h, d)),
           mat,
         );
-        body.scale.set(w / Math.min(w, d) * 0.92, 1, d / Math.min(w, d) * 0.92);
+        body.position.y = h * 0.5;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        fg.add(body);
+      } else {
+        const body = new THREE.Mesh(
+          this.trackGeometry(
+            toFlatFaceted(
+              new THREE.CylinderGeometry(Math.min(w, d) * 0.52, Math.min(w, d) * 0.56, h, 6),
+            ),
+          ),
+          mat,
+        );
+        body.scale.set((w / Math.min(w, d)) * 0.92, 1, (d / Math.min(w, d)) * 0.92);
         body.position.y = h * 0.5;
         body.castShadow = true;
         body.receiveShadow = true;
         const band = new THREE.Mesh(
-          this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(Math.min(w, d) * 0.55, Math.min(w, d) * 0.55, h * 0.16, 6))),
+          this.trackGeometry(
+            toFlatFaceted(
+              new THREE.CylinderGeometry(Math.min(w, d) * 0.55, Math.min(w, d) * 0.55, h * 0.16, 6),
+            ),
+          ),
           furnitureTrimMat,
         );
         band.scale.copy(body.scale);
@@ -2256,12 +3097,51 @@ export class GameScene {
         fg.add(body, band);
       }
       scene.add(fg);
+    }
 
-      if (item.collider) {
-        physics.addStaticCuboid(
-          { x: w / 2, y: h / 2, z: d / 2 },
-          { x: fx, y: h / 2, z: fz },
-        );
+    if (planterRimsByColor.size > 0) {
+      const unitRimGeo = this.trackGeometry(new THREE.BoxGeometry(1, 1, 1));
+      for (const [colorKey, rims] of planterRimsByColor) {
+        const rimMat = furnitureMatCache.get(colorKey);
+        if (rimMat) {
+          scene.add(
+            buildInstancedMesh(unitRimGeo, rimMat, rims, {
+              castShadow: true,
+              receiveShadow: true,
+              name: `urban-furn-planters-${colorKey}`,
+            }),
+          );
+        }
+      }
+    }
+    if (qRegFurn) {
+      for (const [qId, list] of furnUniformBatches) {
+        const res = qRegFurn.instantiateInstancedUniform(qId, list, {
+          name: `urban-furn-${qId}`,
+          castShadow: true,
+          receiveShadow: true,
+          roughness: 0.92,
+          envMapIntensity: 0.16,
+          flatShading: false,
+        });
+        if (res) {
+          for (const m of res.materials) this.trackMaterial(m);
+          scene.add(res.group);
+        }
+      }
+      for (const [qId, list] of furnTileBatches) {
+        const res = qRegFurn.instantiateInstancedGrid(qId, list, {
+          name: `urban-furn-${qId}`,
+          castShadow: true,
+          receiveShadow: true,
+          roughness: 0.92,
+          envMapIntensity: 0.16,
+          flatShading: false,
+        });
+        if (res) {
+          for (const m of res.materials) this.trackMaterial(m);
+          scene.add(res.group);
+        }
       }
     }
   }
@@ -2331,6 +3211,20 @@ export class GameScene {
   }
 
   private addParkGazebo(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
+    const qReg = this.quaterniusRegistry;
+    const qGazebo = qReg?.instantiateStatic('q-gazebo', { targetHeight: 4.9 });
+    if (qGazebo) {
+      qGazebo.position.set(x, 0.03, z);
+      scene.add(qGazebo);
+      physics.addStaticCuboid({ x: 2.5, y: 0.21, z: 2.5 }, { x, y: 0.21, z });
+      for (const sx of [-1.85, 1.85]) {
+        for (const sz of [-1.85, 1.85]) {
+          physics.addStaticCuboid({ x: 0.14, y: 1.4, z: 0.14 }, { x: x + sx, y: 1.82, z: z + sz });
+        }
+      }
+      return;
+    }
+
     const woodMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x7c5132, roughness: 0.85, flatShading: true }),
     );
@@ -2374,13 +3268,12 @@ export class GameScene {
     roof.receiveShadow = true;
     group.add(roof);
 
-    // Warm hanging gazebo lantern (HDR amber > 1.25 bloom)
     const lanternMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xffe4ad,
-        emissive: 0xffa63d,
-        emissiveIntensity: 3.0,
-        roughness: 0.3,
+        color: 0xf4efe2,
+        emissive: 0xffe8b8,
+        emissiveIntensity: 0.15,
+        roughness: 0.88,
         flatShading: true,
       }),
     );
@@ -2391,21 +3284,11 @@ export class GameScene {
     lantern.position.y = 2.95;
     group.add(lantern);
 
-    // Smooth radial warm gradient glow on the gazebo deck and ground
-    const gPoolGeo = this.trackGeometry(new THREE.PlaneGeometry(8.5, 8.5));
-    gPoolGeo.rotateX(-Math.PI / 2);
-    const gPool = new THREE.Mesh(
-      gPoolGeo,
-      this.trackMaterial(createRadialLightPoolMaterial(0xffb45a, 0.22)),
-    );
-    gPool.position.y = 0.44;
-    group.add(gPool);
-
     scene.add(group);
   }
 
   private addUrbanParkNature(scene: THREE.Scene): void {
-    // Lush faceted park grass tufts, wildflowers, mossy boulders & branching trees in NW Park (Instanced)
+    // Lush park grass tufts, Quaternius wildflowers, mossy boulders & trees in NW Park (Instanced)
     const grassGeo = this.trackGeometry(createGrassTuftGeometry(0.55, 0.2));
     const grassMat = this.trackMaterial(
       applyFoliageSSS(
@@ -2418,13 +3301,68 @@ export class GameScene {
       const seed = (i * 89 + 29) % 997;
       const gx = -34 + ((seed * 31) % 21);
       const gz = -34 + ((seed * 47 + i * 13) % 21);
-      // Keep park paths and gazebo clear
       if (Math.abs(gx + 24.5) < 2.2 || Math.abs(gz + 24.5) < 2.2) continue;
       if (Math.hypot(gx + 24.5, gz + 24.5) < 4.4) continue;
       const sc = 0.78 + (seed % 4) * 0.14;
       grassSpots.push({ x: gx, y: 0, z: gz, rotY: seed * 0.6, scaleX: sc, scaleY: sc, scaleZ: sc });
     }
     scene.add(buildInstancedMesh(grassGeo, grassMat, grassSpots, { name: 'urban-park-grass' }));
+
+    const qReg = this.quaterniusRegistry;
+    if (qReg) {
+      const parkFlowers: UniformInstancedPlacement[] = [];
+      for (let i = 0; i < 42; i += 1) {
+        const seed = (i * 67 + 11) % 997;
+        const fx = -34 + ((seed * 29) % 20);
+        const fz = -34 + ((seed * 53 + i * 17) % 20);
+        if (Math.abs(fx + 24.5) < 2.3 || Math.abs(fz + 24.5) < 2.3) continue;
+        if (Math.hypot(fx + 24.5, fz + 24.5) < 4.5) continue;
+        parkFlowers.push({ x: fx, y: 0, z: fz, targetHeight: 0.45 + (seed % 3) * 0.08, rotY: seed * 0.8 });
+      }
+      const flRes = qReg.instantiateInstancedUniform('q-flowers', parkFlowers, {
+        name: 'urban-park-q-flowers',
+        receiveShadow: true,
+      });
+      if (flRes) {
+        for (const m of flRes.materials) this.trackMaterial(m);
+        scene.add(flRes.group);
+      }
+
+      const parkRocks1: UniformInstancedPlacement[] = [
+        { x: -31.5, y: 0, z: -18.5, targetHeight: 1.15, rotY: 0.5 },
+        { x: -31.8, y: 0, z: -30.5, targetHeight: 1.0, rotY: 2.1 },
+      ];
+      const parkRocks2: UniformInstancedPlacement[] = [
+        { x: -18.2, y: 0, z: -31.2, targetHeight: 1.05, rotY: 1.4 },
+        { x: -18.6, y: 0, z: -18.8, targetHeight: 0.95, rotY: 0.9 },
+      ];
+      for (const [id, list] of [['q-rock-moss-1', parkRocks1], ['q-rock-moss-2', parkRocks2]] as const) {
+        const rr = qReg.instantiateInstancedUniform(id, list, {
+          castShadow: true,
+          receiveShadow: true,
+        });
+        if (rr) {
+          for (const m of rr.materials) this.trackMaterial(m);
+          scene.add(rr.group);
+        }
+      }
+
+      const parkTreeSpecs: ReadonlyArray<{ id: QuaterniusModelId; x: number; z: number; h: number; rot: number }> = [
+        { id: 'q-tree-common-1', x: -32.5, z: -17.0, h: 6.4, rot: 0.3 },
+        { id: 'q-tree-autumn-1', x: -17.2, z: -32.2, h: 6.2, rot: 1.4 },
+        { id: 'q-tree-birch-1', x: -32.4, z: -32.2, h: 6.6, rot: 2.5 },
+        { id: 'q-tree-common-2', x: -17.2, z: -17.4, h: 5.9, rot: 3.7 },
+      ];
+      for (const pt of parkTreeSpecs) {
+        const treeObj = qReg.instantiateStatic(pt.id, { targetHeight: pt.h });
+        if (treeObj) {
+          treeObj.position.set(pt.x, 0, pt.z);
+          treeObj.rotation.y = pt.rot;
+          scene.add(treeObj);
+        }
+      }
+      return;
+    }
 
     const wfGeo = this.trackGeometry(createWildflowerClusterGeometry());
     const wfPalette = [0xa27be8, 0xf6f4ee, 0xf2c84b];
@@ -2456,7 +3394,6 @@ export class GameScene {
     ];
     scene.add(buildInstancedMesh(rockGeo, rockMat, parkRocks, { castShadow: true, receiveShadow: true }));
 
-    // Sculpted branching low-poly trees framing the park corners
     const trunkGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.22, 0.38, 2.7, 6)));
     const foliageGeo = this.trackGeometry(
       perturbGeometry(new THREE.DodecahedronGeometry(1.55, 0), 0.16, 11, 0.88),
@@ -2495,140 +3432,286 @@ export class GameScene {
   }
 
   private addUrbanStreetDetails(scene: THREE.Scene, physics: PhysicsWorld): void {
-    const hydrantMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xc93a32, roughness: 0.48, metalness: 0.25, flatShading: true }),
-    );
-    const mailboxMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x2f5a8f, roughness: 0.45, metalness: 0.32, flatShading: true }),
-    );
     const ironMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.55, metalness: 0.5, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.78, metalness: 0.25, flatShading: true }),
+    );
+    const stonePlanterMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0xc4bcb0, roughness: 0.92, metalness: 0.0, flatShading: true }),
+    );
+    const soilMat = this.trackMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x5c4a38, roughness: 0.96, metalness: 0.0, flatShading: true }),
     );
     const woodMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x7c5332, roughness: 0.85, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x7c5332, roughness: 0.88, flatShading: true }),
     );
     const leafMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x4b8a42, roughness: 0.88, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x4b8a3a, roughness: 0.9, flatShading: true }),
     );
     const flowerA = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xe66a78, roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0xe66a78, roughness: 0.86, flatShading: true }),
     );
     const flowerB = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xf2c249, roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0xf2c249, roughness: 0.86, flatShading: true }),
     );
     const umbrellaA = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xc84b3c, roughness: 0.84, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0xc84b3c, roughness: 0.88, flatShading: true }),
     );
     const umbrellaB = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x3a7a78, roughness: 0.84, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x3a7a78, roughness: 0.88, flatShading: true }),
     );
     const tableMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0xe8dfd0, roughness: 0.72, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0xe8dfd0, roughness: 0.84, flatShading: true }),
     );
 
-    // Fire hydrants along main boulevard corners
-    const hydBodyGeo = this.trackGeometry(new THREE.CylinderGeometry(0.16, 0.2, 0.72, 7));
-    const hydCapGeo = this.trackGeometry(new THREE.SphereGeometry(0.17, 7, 5));
-    const hydNozGeo = this.trackGeometry(new THREE.BoxGeometry(0.46, 0.14, 0.14));
-    for (const [hx, hz] of [[-5.1, 7.6], [5.1, -7.6], [-5.1, -18.5], [18.5, 5.1]]) {
-      const h = new THREE.Group();
-      h.position.set(hx, 0, hz);
-      const b = new THREE.Mesh(hydBodyGeo, hydrantMat);
-      b.position.y = 0.36;
-      b.castShadow = true;
-      const c = new THREE.Mesh(hydCapGeo, hydrantMat);
-      c.position.y = 0.72;
-      const n = new THREE.Mesh(hydNozGeo, ironMat);
-      n.position.y = 0.5;
-      h.add(b, c, n);
-      scene.add(h);
-    }
+    const qReg = this.quaterniusRegistry;
 
-    // Blue street mailboxes
-    const boxBodyGeo = this.trackGeometry(new THREE.BoxGeometry(0.56, 0.92, 0.56));
-    const boxTopGeo = this.trackGeometry(new THREE.CylinderGeometry(0.28, 0.28, 0.56, 8));
-    boxTopGeo.rotateZ(Math.PI / 2);
-    for (const [mx, mz] of [[5.2, 10.5], [-10.5, -5.2]]) {
-      const m = new THREE.Group();
-      m.position.set(mx, 0, mz);
-      const body = new THREE.Mesh(boxBodyGeo, mailboxMat);
-      body.position.y = 0.46;
-      body.castShadow = true;
-      const top = new THREE.Mesh(boxTopGeo, mailboxMat);
-      top.position.y = 0.92;
-      m.add(body, top);
-      scene.add(m);
-      physics.addStaticCuboid({ x: 0.32, y: 0.55, z: 0.32 }, { x: mx, y: 0.55, z: mz });
-    }
-
-    // Sidewalk wooden flower planters with blooms
-    const pBaseGeo = this.trackGeometry(new THREE.BoxGeometry(1.5, 0.62, 0.8));
-    const pBushGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.36, 0));
-    const pBloomGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.18, 0));
+    // Sidewalk wooden flower planters with blooms (Quaternius flowers when loaded)
+    const pBaseGeo = this.trackGeometry(new THREE.BoxGeometry(1.5, 0.56, 0.78));
     const planterSpots: Array<[number, number, number]> = [
-      [-5.2, -10.5, Math.PI / 2],
+      [-5.2, -17.5, Math.PI / 2],
       [5.2, 13.5, Math.PI / 2],
       [-13.5, 5.2, 0],
       [13.5, -5.2, 0],
       [20.5, 19.5, 0],
       [28.5, 19.5, 0],
     ];
-    for (let i = 0; i < planterSpots.length; i += 1) {
-      const [px, pz, rot] = planterSpots[i];
-      const pg = new THREE.Group();
-      pg.position.set(px, 0, pz);
-      pg.rotation.y = rot;
-      const base = new THREE.Mesh(pBaseGeo, woodMat);
-      base.position.y = 0.31;
-      base.castShadow = true;
-      for (const dx of [-0.38, 0, 0.38]) {
-        const bush = new THREE.Mesh(pBushGeo, leafMat);
-        bush.position.set(dx, 0.78, 0);
-        const bloom = new THREE.Mesh(pBloomGeo, (i + (dx > 0 ? 1 : 0)) % 2 === 0 ? flowerA : flowerB);
-        bloom.position.set(dx, 1.05, 0.08);
-        pg.add(bush, bloom);
+    if (qReg?.has('q-flowers') && qReg.has('q-bush-1')) {
+      for (let i = 0; i < planterSpots.length; i += 1) {
+        const [px, pz, rot] = planterSpots[i];
+        const pg = new THREE.Group();
+        pg.position.set(px, 0.04, pz);
+        pg.rotation.y = rot;
+        const base = new THREE.Mesh(pBaseGeo, woodMat);
+        base.position.y = 0.28;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        pg.add(base);
+        const bush = qReg.instantiateStatic('q-bush-1', { targetHeight: 0.72 });
+        if (bush) {
+          bush.position.set(0, 0.45, 0);
+          pg.add(bush);
+        }
+        const fl = qReg.instantiateStatic('q-flowers', { targetHeight: 0.46 });
+        if (fl) {
+          fl.position.set(0.35, 0.52, 0);
+          pg.add(fl);
+        }
+        scene.add(pg);
       }
-      pg.add(base);
-      scene.add(pg);
+    } else {
+      const pBushGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.36, 0));
+      const pBloomGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.18, 0));
+      for (let i = 0; i < planterSpots.length; i += 1) {
+        const [px, pz, rot] = planterSpots[i];
+        const pg = new THREE.Group();
+        pg.position.set(px, 0.04, pz);
+        pg.rotation.y = rot;
+        const base = new THREE.Mesh(pBaseGeo, woodMat);
+        base.position.y = 0.31;
+        base.castShadow = true;
+        for (const dx of [-0.38, 0, 0.38]) {
+          const bush = new THREE.Mesh(pBushGeo, leafMat);
+          bush.position.set(dx, 0.78, 0);
+          bush.castShadow = true;
+          const bloom = new THREE.Mesh(pBloomGeo, (i + (dx > 0 ? 1 : 0)) % 2 === 0 ? flowerA : flowerB);
+          bloom.position.set(dx, 1.05, 0.08);
+          pg.add(bush, bloom);
+        }
+        pg.add(base);
+        scene.add(pg);
+      }
     }
 
-    // Sidewalk bistro café tables with umbrellas near the Market & Plaza
-    const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.06, 0.07, 2.35, 6));
-    const topGeo = this.trackGeometry(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 10));
-    const umbGeo = this.trackGeometry(new THREE.ConeGeometry(1.55, 0.65, 8));
+    // Sidewalk plaza seating & market nooks (Quaternius benches & crates when loaded)
     const cafeSpots: Array<[number, number]> = [
       [19.2, -17.8], [26.8, -17.8], [19.5, 28.2],
     ];
-    for (let i = 0; i < cafeSpots.length; i += 1) {
-      const [cx, cz] = cafeSpots[i];
-      const g = new THREE.Group();
-      g.position.set(cx, 0, cz);
-      const pole = new THREE.Mesh(poleGeo, ironMat);
-      pole.position.y = 1.18;
-      const top = new THREE.Mesh(topGeo, tableMat);
-      top.position.y = 0.82;
-      top.castShadow = true;
-      const umb = new THREE.Mesh(umbGeo, i % 2 === 0 ? umbrellaA : umbrellaB);
-      umb.position.y = 2.48;
-      umb.castShadow = true;
-      g.add(pole, top, umb);
-      scene.add(g);
-      physics.addStaticCuboid({ x: 0.75, y: 0.5, z: 0.75 }, { x: cx, y: 0.5, z: cz });
+    if (qReg?.has('q-bench-1') && qReg.has('q-barrel')) {
+      for (let i = 0; i < cafeSpots.length; i += 1) {
+        const [cx, cz] = cafeSpots[i];
+        const bench = qReg.instantiateStatic(i % 2 === 0 ? 'q-bench-1' : 'q-bench-2', { targetHeight: 0.92 });
+        if (bench) {
+          bench.position.set(cx, 0.04, cz);
+          bench.rotation.y = i === 2 ? Math.PI / 2 : 0;
+          scene.add(bench);
+        }
+        const barrel = qReg.instantiateStatic(i % 2 === 0 ? 'q-barrel' : 'q-crate', { targetHeight: 0.88 });
+        if (barrel) {
+          barrel.position.set(cx + 1.15, 0.04, cz);
+          scene.add(barrel);
+        }
+        physics.addStaticCuboid({ x: 0.75, y: 0.5, z: 0.75 }, { x: cx, y: 0.5, z: cz });
+      }
+    } else {
+      const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.06, 0.07, 2.35, 6));
+      const topGeo = this.trackGeometry(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 10));
+      const umbGeo = this.trackGeometry(new THREE.ConeGeometry(1.55, 0.65, 8));
+      for (let i = 0; i < cafeSpots.length; i += 1) {
+        const [cx, cz] = cafeSpots[i];
+        const g = new THREE.Group();
+        g.position.set(cx, 0.04, cz);
+        const pole = new THREE.Mesh(poleGeo, ironMat);
+        pole.position.y = 1.18;
+        const top = new THREE.Mesh(topGeo, tableMat);
+        top.position.y = 0.82;
+        top.castShadow = true;
+        const umb = new THREE.Mesh(umbGeo, i % 2 === 0 ? umbrellaA : umbrellaB);
+        umb.position.y = 2.48;
+        umb.castShadow = true;
+        g.add(pole, top, umb);
+        scene.add(g);
+        physics.addStaticCuboid({ x: 0.75, y: 0.5, z: 0.75 }, { x: cx, y: 0.5, z: cz });
+      }
     }
 
-    // Sidewalk safety bollards around the central intersection
-    const bollardGeo = this.trackGeometry(new THREE.CylinderGeometry(0.11, 0.13, 0.82, 7));
-    for (const bx of [-4.6, 4.6]) {
-      for (const bz of [-4.6, 4.6]) {
-        const b = new THREE.Mesh(bollardGeo, ironMat);
-        b.position.set(bx, 0.41, bz);
-        b.castShadow = true;
-        scene.add(b);
+    // Stone intersection corner bollards batched into 1 InstancedMesh (4 -> 1 draw call)
+    const bollardGeo = this.trackGeometry(new THREE.CylinderGeometry(0.14, 0.17, 0.78, 7));
+    const bollardSpots: InstancedPlacement[] = [];
+    for (const bx of [-4.15, 4.15]) {
+      for (const bz of [-4.15, 4.15]) {
+        bollardSpots.push({ x: bx, y: 0.42, z: bz });
+      }
+    }
+    scene.add(
+      buildInstancedMesh(bollardGeo, stonePlanterMat, bollardSpots, {
+        castShadow: true,
+        receiveShadow: true,
+        name: 'urban-corner-bollards',
+      }),
+    );
+
+    if (qReg) {
+      // Boulevard sidewalk trees framed in square stone planters batched via InstancedMesh!
+      const planterRimGeo = this.trackGeometry(new THREE.BoxGeometry(1.52, 0.18, 1.52));
+      const planterSoilGeo = this.trackGeometry(new THREE.BoxGeometry(1.22, 0.2, 1.22));
+      const boulevardTrees: ReadonlyArray<{ x: number; z: number; model: QuaterniusModelId; h: number }> = [
+        { x: -4.85, z: -11.6, model: 'q-tree-1', h: 4.9 },
+        { x: 4.85, z: -11.6, model: 'q-tree-2', h: 4.9 },
+        { x: -4.85, z: -28.0, model: 'q-tree-2', h: 4.7 },
+        { x: 4.85, z: -28.0, model: 'q-tree-1', h: 4.7 },
+        { x: -4.85, z: 11.6, model: 'q-tree-1', h: 4.8 },
+        { x: 4.85, z: 11.6, model: 'q-tree-2', h: 4.8 },
+        { x: -11.6, z: -4.85, model: 'q-tree-2', h: 4.7 },
+        { x: 11.6, z: -4.85, model: 'q-tree-1', h: 4.7 },
+        { x: -11.6, z: 4.85, model: 'q-tree-1', h: 4.7 },
+        { x: 11.6, z: 4.85, model: 'q-tree-2', h: 4.7 },
+      ];
+      const rimSpots: InstancedPlacement[] = [];
+      const soilSpots: InstancedPlacement[] = [];
+      const tree1Spots: UniformInstancedPlacement[] = [];
+      const tree2Spots: UniformInstancedPlacement[] = [];
+      for (let i = 0; i < boulevardTrees.length; i += 1) {
+        const bt = boulevardTrees[i];
+        rimSpots.push({ x: bt.x, y: 0.11, z: bt.z });
+        soilSpots.push({ x: bt.x, y: 0.115, z: bt.z });
+        const spot: UniformInstancedPlacement = {
+          x: bt.x,
+          y: 0.14,
+          z: bt.z,
+          targetHeight: bt.h,
+          rotY: i * 1.15,
+        };
+        if (bt.model === 'q-tree-1') tree1Spots.push(spot);
+        else tree2Spots.push(spot);
+        physics.addStaticCuboid({ x: 0.42, y: 2.0, z: 0.42 }, { x: bt.x, y: 2.0, z: bt.z });
+      }
+      scene.add(
+        buildInstancedMesh(planterRimGeo, stonePlanterMat, rimSpots, {
+          castShadow: true,
+          receiveShadow: true,
+          name: 'urban-boulevard-planter-rims',
+        }),
+        buildInstancedMesh(planterSoilGeo, soilMat, soilSpots, {
+          receiveShadow: true,
+          name: 'urban-boulevard-planter-soils',
+        }),
+      );
+      for (const [id, list] of [['q-tree-1', tree1Spots], ['q-tree-2', tree2Spots]] as const) {
+        const res = qReg.instantiateInstancedUniform(id, list, {
+          name: `urban-boulevard-${id}`,
+          castShadow: true,
+          receiveShadow: true,
+        });
+        if (res) {
+          for (const m of res.materials) this.trackMaterial(m);
+          scene.add(res.group);
+        }
+      }
+
+      // Cohesive European cobblestone town props along sidewalks & plazas
+      const urbanProps: Array<{
+        id: QuaterniusModelId;
+        x: number;
+        z: number;
+        rotY: number;
+        height: number;
+        colliderHalf?: [number, number, number];
+      }> = [
+        { id: 'q-bench-1', x: -5.35, z: -15.2, rotY: Math.PI / 2, height: 0.9, colliderHalf: [0.45, 0.45, 0.95] },
+        { id: 'q-bench-2', x: 5.35, z: -15.2, rotY: -Math.PI / 2, height: 0.9, colliderHalf: [0.45, 0.45, 0.95] },
+        { id: 'q-cart', x: 20.5, z: -24.5, rotY: 0.65, height: 1.55, colliderHalf: [1.1, 0.75, 0.75] },
+        { id: 'q-market-stand', x: 28.5, z: -21.0, rotY: -Math.PI / 2, height: 2.8, colliderHalf: [0.9, 1.2, 1.3] },
+        { id: 'q-barrel', x: -5.6, z: -19.5, rotY: 0, height: 0.95, colliderHalf: [0.42, 0.48, 0.42] },
+        { id: 'q-crate', x: -5.6, z: -18.3, rotY: 0.25, height: 0.9, colliderHalf: [0.45, 0.45, 0.45] },
+        { id: 'q-barrel', x: 5.6, z: -21.2, rotY: 0.5, height: 0.95, colliderHalf: [0.42, 0.48, 0.42] },
+      ];
+      for (const spec of urbanProps) {
+        const obj = qReg.instantiateStatic(spec.id, { targetHeight: spec.height });
+        if (!obj) {
+          continue;
+        }
+        obj.position.set(spec.x, 0.04, spec.z);
+        obj.rotation.y = spec.rotY;
+        scene.add(obj);
+        if (spec.colliderHalf) {
+          physics.addStaticCuboid(
+            { x: spec.colliderHalf[0], y: spec.colliderHalf[1], z: spec.colliderHalf[2] },
+            { x: spec.x, y: spec.colliderHalf[1], z: spec.z },
+          );
+        }
       }
     }
   }
 
   private addMarketSquare(scene: THREE.Scene, physics: PhysicsWorld, cx: number, cz: number): void {
+    const qReg = this.quaterniusRegistry;
+    const stalls: Array<{ dx: number; dz: number; rotY: number; color: number }> = [
+      { dx: -4.2, dz: -3.2, rotY: 0, color: 0xc85242 },
+      { dx: 1.8, dz: -3.2, rotY: 0, color: 0x3a827d },
+      { dx: -4.2, dz: 3.2, rotY: Math.PI, color: 0xd9a13b },
+      { dx: 1.8, dz: 3.2, rotY: Math.PI, color: 0x6f5b9e },
+    ];
+
+    if (qReg?.has('q-market-stand') && qReg.has('q-market-stand-2')) {
+      for (let i = 0; i < stalls.length; i += 1) {
+        const s = stalls[i];
+        const stand = qReg.instantiateStatic(i % 2 === 0 ? 'q-market-stand' : 'q-market-stand-2', {
+          targetHeight: 2.85,
+        });
+        if (stand) {
+          stand.position.set(cx + s.dx, 0.03, cz + s.dz);
+          stand.rotation.y = s.rotY;
+          scene.add(stand);
+        }
+        physics.addStaticCuboid({ x: 1.5, y: 0.44, z: 0.6 }, { x: cx + s.dx, y: 0.44, z: cz + s.dz });
+      }
+      // Market crates, barrels & grain sacks clustered neatly near stalls
+      const marketClutter: ReadonlyArray<{ id: QuaterniusModelId; dx: number; dz: number; h: number }> = [
+        { id: 'q-crate', dx: -6.3, dz: -3.0, h: 0.85 },
+        { id: 'q-barrel', dx: 4.0, dz: -3.0, h: 0.95 },
+        { id: 'q-bags', dx: -6.2, dz: 3.0, h: 0.72 },
+        { id: 'q-barrel', dx: 4.1, dz: 2.8, h: 0.95 },
+      ];
+      for (const mc of marketClutter) {
+        const obj = qReg.instantiateStatic(mc.id, { targetHeight: mc.h });
+        if (obj) {
+          obj.position.set(cx + mc.dx, 0.03, cz + mc.dz);
+          scene.add(obj);
+        }
+      }
+      return;
+    }
+
     const woodMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x8a5d3b, roughness: 0.86, flatShading: true }),
     );
@@ -2637,10 +3720,10 @@ export class GameScene {
     );
     const bulbMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xffe4ad,
-        emissive: 0xffa63d,
-        emissiveIntensity: 3.2,
-        roughness: 0.3,
+        color: 0xf4eee0,
+        emissive: 0xffe8b8,
+        emissiveIntensity: 0.14,
+        roughness: 0.88,
         flatShading: true,
       }),
     );
@@ -2648,13 +3731,6 @@ export class GameScene {
     const counterGeo = this.trackGeometry(new THREE.BoxGeometry(3.0, 0.88, 1.2));
     const canopyGeo = this.trackGeometry(new THREE.BoxGeometry(3.4, 0.18, 2.2));
     const stallPostGeo = this.trackGeometry(new THREE.BoxGeometry(0.14, 2.4, 0.14));
-
-    const stalls: Array<{ dx: number; dz: number; rotY: number; color: number }> = [
-      { dx: -4.2, dz: -3.2, rotY: 0, color: 0xc85242 },
-      { dx: 1.8, dz: -3.2, rotY: 0, color: 0x3a827d },
-      { dx: -4.2, dz: 3.2, rotY: Math.PI, color: 0xd9a13b },
-      { dx: 1.8, dz: 3.2, rotY: Math.PI, color: 0x6f5b9e },
-    ];
 
     for (const s of stalls) {
       const g = new THREE.Group();
@@ -2685,11 +3761,9 @@ export class GameScene {
       }
 
       scene.add(g);
-      // Exact jumpable market counter collider
       physics.addStaticCuboid({ x: 1.5, y: 0.44, z: 0.6 }, { x: cx + s.dx, y: 0.44, z: cz + s.dz });
     }
 
-    // Cozy warm festoon string lights overhead across the market
     const bulbGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.14, 0));
     const poleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 6));
     for (const px of [-6.2, 4.2]) {
@@ -2710,19 +3784,19 @@ export class GameScene {
         scene.add(bulb);
       }
     }
-
-    // Soft ambient warm gradient pool under market festoon lights
-    const marketPoolGeo = this.trackGeometry(new THREE.PlaneGeometry(13.5, 13.5));
-    marketPoolGeo.rotateX(-Math.PI / 2);
-    const marketPool = new THREE.Mesh(
-      marketPoolGeo,
-      this.trackMaterial(createRadialLightPoolMaterial(0xffb866, 0.14)),
-    );
-    marketPool.position.set(cx - 1.0, 0.04, cz);
-    scene.add(marketPool);
   }
 
   private addWaterTower(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
+    const qBell = this.quaterniusRegistry?.instantiateStatic('q-bell-tower', { targetHeight: 11.8 });
+    if (qBell) {
+      qBell.position.set(x, 0, z);
+      qBell.rotation.y = -Math.PI / 4;
+      qBell.name = 'urban-bell-tower';
+      scene.add(qBell);
+      physics.addStaticCuboid({ x: 1.8, y: 4.5, z: 1.8 }, { x, y: 4.5, z });
+      return;
+    }
+
     const legMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x4b4642, roughness: 0.72, metalness: 0.4, flatShading: true }),
     );
@@ -2769,6 +3843,28 @@ export class GameScene {
   }
 
   private addBusStopShelter(scene: THREE.Scene, physics: PhysicsWorld, x: number, z: number): void {
+    const qReg = this.quaterniusRegistry;
+    if (qReg?.has('q-market-stand-2') && qReg.has('q-bench-1')) {
+      const shelter = new THREE.Group();
+      shelter.position.set(x, 0.04, z);
+      shelter.name = 'town-waystation';
+      const roofStall = qReg.instantiateStatic('q-market-stand-2', { targetHeight: 2.65 });
+      if (roofStall) {
+        roofStall.rotation.y = -Math.PI / 2;
+        shelter.add(roofStall);
+      }
+      const bench = qReg.instantiateStatic('q-bench-1', { targetHeight: 0.85 });
+      if (bench) {
+        bench.position.set(0.25, 0, 0);
+        bench.rotation.y = -Math.PI / 2;
+        shelter.add(bench);
+      }
+      scene.add(shelter);
+      physics.addStaticCuboid({ x: 0.28, y: 0.25, z: 1.1 }, { x: x + 0.28, y: 0.25, z });
+      physics.addStaticCuboid({ x: 0.08, y: 1.15, z: 1.6 }, { x: x + 0.6, y: 1.15, z });
+      return;
+    }
+
     const metalMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x3b4450, metalness: 0.55, roughness: 0.45, flatShading: true }),
     );
@@ -2824,121 +3920,29 @@ export class GameScene {
     }
 
     scene.add(group);
-    // Exact jumpable bench & back panel colliders
     physics.addStaticCuboid({ x: 0.28, y: 0.25, z: 1.1 }, { x: x + 0.28, y: 0.25, z });
     physics.addStaticCuboid({ x: 0.08, y: 1.15, z: 1.6 }, { x: x + 0.6, y: 1.15, z });
   }
 
   private addParkedCars(scene: THREE.Scene, physics: PhysicsWorld): void {
-    const wheelMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x222326, roughness: 0.9, flatShading: true }),
-    );
-    const glassMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x6f97b3, roughness: 0.22, metalness: 0.38, flatShading: true }),
-    );
-    const bumperMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x383c42, roughness: 0.65, metalness: 0.35, flatShading: true }),
-    );
-    const headLightMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0xfff0c2,
-        emissive: 0xffd27a,
-        emissiveIntensity: 0.9,
-        roughness: 0.3,
-        flatShading: true,
-      }),
-    );
-    const tailLightMat = this.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0xff5a4a,
-        emissive: 0xd9362b,
-        emissiveIntensity: 0.85,
-        roughness: 0.3,
-        flatShading: true,
-      }),
-    );
-
-    // Tapered low-poly sloped car chassis & angled-windshield cabin (non-blocky!)
-    const chassisGeo = this.trackGeometry(
-      toFlatFaceted(new THREE.CylinderGeometry(0.95, 1.08, 3.85, 6)),
-    );
-    chassisGeo.rotateX(Math.PI / 2);
-    chassisGeo.scale(0.92, 0.38, 1.0);
-
-    const cabinGeo = this.trackGeometry(
-      toFlatFaceted(new THREE.CylinderGeometry(0.68, 0.92, 1.95, 6)),
-    );
-    cabinGeo.rotateX(Math.PI / 2);
-    cabinGeo.scale(0.86, 0.38, 1.0);
-
-    const bumperGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.14, 0.16, 1.72, 6)));
-    bumperGeo.rotateZ(Math.PI / 2);
-    const lampGeo = this.trackGeometry(toFlatFaceted(new THREE.OctahedronGeometry(0.12, 0)));
-    const wheelGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.35, 0.35, 0.26, 8)));
-    wheelGeo.rotateZ(Math.PI / 2);
-
-    const cars: Array<{ x: number; z: number; rotY: number; color: number }> = [
-      { x: -2.0, z: 22.0, rotY: 0, color: 0xd9a938 }, // Yellow taxi on Central Blvd
-      { x: 2.0, z: -20.0, rotY: Math.PI, color: 0xc24943 }, // Red sedan
-      { x: -23.0, z: -38.4, rotY: Math.PI / 2, color: 0x3b76a8 }, // Blue car on North Ring
-      { x: 21.0, z: 38.4, rotY: -Math.PI / 2, color: 0xd9d4c7 }, // Cream car on South Ring
+    // Curbside European wooden carts & barrels along the cobblestone ring roads (keeps main boulevard open!)
+    const qReg = this.quaterniusRegistry;
+    const carts: ReadonlyArray<{ x: number; z: number; rotY: number }> = [
+      { x: -23.0, z: -38.3, rotY: Math.PI / 2 },
+      { x: 21.0, z: 38.3, rotY: -Math.PI / 2 },
+      { x: -38.3, z: 18.0, rotY: 0 },
     ];
-
-    for (const car of cars) {
-      const group = new THREE.Group();
-      group.position.set(car.x, 0, car.z);
-      group.rotation.y = car.rotY;
-
-      const bodyMat = this.trackMaterial(
-        new THREE.MeshStandardMaterial({ color: car.color, roughness: 0.56, metalness: 0.14, flatShading: true }),
-      );
-      const body = new THREE.Mesh(chassisGeo, bodyMat);
-      body.position.y = 0.64;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      group.add(body);
-
-      const cabin = new THREE.Mesh(cabinGeo, glassMat);
-      cabin.position.set(0, 1.15, -0.18);
-      cabin.castShadow = true;
-      group.add(cabin);
-
-      const roofCap = new THREE.Mesh(cabinGeo, bodyMat);
-      roofCap.position.set(0, 1.38, -0.2);
-      roofCap.scale.set(0.84, 0.24, 0.84);
-      roofCap.castShadow = true;
-      group.add(roofCap);
-
-      const frontBump = new THREE.Mesh(bumperGeo, bumperMat);
-      frontBump.position.set(0, 0.44, 1.92);
-      const rearBump = new THREE.Mesh(bumperGeo, bumperMat);
-      rearBump.position.set(0, 0.44, -1.92);
-      group.add(frontBump, rearBump);
-
-      for (const lx of [-0.62, 0.62]) {
-        const hl = new THREE.Mesh(lampGeo, headLightMat);
-        hl.position.set(lx, 0.68, 1.88);
-        const tl = new THREE.Mesh(lampGeo, tailLightMat);
-        tl.position.set(lx, 0.68, -1.88);
-        group.add(hl, tl);
+    for (const c of carts) {
+      const cartObj = qReg?.instantiateStatic('q-cart', { targetHeight: 1.6 });
+      if (cartObj) {
+        cartObj.position.set(c.x, 0.03, c.z);
+        cartObj.rotation.y = c.rotY;
+        scene.add(cartObj);
       }
-
-      for (const wx of [-0.9, 0.9]) {
-        for (const wz of [-1.18, 1.18]) {
-          const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-          wheel.position.set(wx, 0.35, wz);
-          wheel.castShadow = true;
-          group.add(wheel);
-        }
-      }
-
-      scene.add(group);
-
-      // Exact rotated-axis collider matching car footprint (jumpable onto hood/roof!)
-      const isEW = Math.abs(Math.sin(car.rotY)) > 0.5;
+      const isEW = Math.abs(Math.sin(c.rotY)) > 0.5;
       physics.addStaticCuboid(
-        { x: isEW ? 1.9 : 0.95, y: 0.72, z: isEW ? 0.95 : 1.9 },
-        { x: car.x, y: 0.72, z: car.z },
+        { x: isEW ? 1.35 : 0.85, y: 0.72, z: isEW ? 0.85 : 1.35 },
+        { x: c.x, y: 0.72, z: c.z },
       );
     }
   }
@@ -2950,24 +3954,24 @@ export class GameScene {
   ): void {
     const poleMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x353230,
-        metalness: 0.72,
-        roughness: 0.45,
+        color: 0x3b3d40,
+        metalness: 0.15,
+        roughness: 0.86,
         flatShading: true,
       }),
     );
-    // HDR emissive lantern (> 1.25 threshold) so bloom applies to lamps only
+    // Clean daytime frosted street-lamp lantern glass (matte, unlit in sunny daytime)
     const lanternMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0xffe4b3,
-        emissive: 0xffa63d,
-        emissiveIntensity: 3.5,
-        roughness: 0.25,
+        color: 0xf5f2e8,
+        emissive: 0xfff0cc,
+        emissiveIntensity: 0.14,
+        roughness: 0.88,
         metalness: 0.0,
         flatShading: true,
       }),
     );
-    const poolMat = this.trackMaterial(createRadialLightPoolMaterial(0xffb45a, 0.28));
+    const poolMat = this.trackMaterial(createRadialLightPoolMaterial(0xffb45a, 0.0));
 
     const baseGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.18, 0.24, 0.52, 6)));
     const poleGeo = this.trackGeometry(toFlatFaceted(new THREE.CylinderGeometry(0.075, 0.1, 3.6, 6)));
@@ -2975,6 +3979,27 @@ export class GameScene {
     const capGeo = this.trackGeometry(toFlatFaceted(new THREE.ConeGeometry(0.42, 0.28, 6)));
     const poolGeo = this.trackGeometry(new THREE.PlaneGeometry(9.2, 9.2));
     poolGeo.rotateX(-Math.PI / 2);
+
+    // Use cohesive Quaternius street light GLBs (matte daytime, no nighttime ground glow pools)
+    const qReg = this.quaterniusRegistry;
+    if (qReg?.has('q-streetlight-single')) {
+      for (const lamp of lamps) {
+        const [x, z] = lamp.position;
+        const lampObj = qReg.instantiateStatic('q-streetlight-single', { targetHeight: 4.55 });
+        if (lampObj) {
+          lampObj.position.set(x, 0, z);
+          // Aim lamp arm toward nearest street axis
+          if (Math.abs(x) < Math.abs(z)) {
+            lampObj.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+          } else {
+            lampObj.rotation.y = z < 0 ? 0 : Math.PI;
+          }
+          scene.add(lampObj);
+        }
+        physics.addStaticCuboid({ x: 0.2, y: 2.0, z: 0.2 }, { x, y: 2.0, z });
+      }
+      return;
+    }
 
     // Batch all 16+ street lamps into 5 InstancedMeshes (saves 75+ draw calls!)
     const baseSpots: InstancedPlacement[] = [];
@@ -3021,34 +4046,36 @@ export class GameScene {
     this.lastTimestamp = timestamp;
     this.elapsedSeconds += deltaSeconds;
 
-    // Zero-flicker adaptive resolution scaling for integrated / low-end GPUs
+    // Track smoothed frame time across all presets; only adapt resolution automatically on Native
     if (this.mode !== 'paused' && rawDeltaMs > 1 && rawDeltaMs < 200) {
       this.emaFrameMs = this.emaFrameMs * 0.92 + rawDeltaMs * 0.08;
-      if (this.emaFrameMs > 24.5) {
-        this.slowFrameStreak += 1;
-        this.fastFrameStreak = 0;
-        if (this.slowFrameStreak >= 45) {
-          const cur = this.effects.getRenderScale();
-          const next = cur > 0.85 ? 0.8 : 0.65;
-          if (next < cur) {
-            this.effects.setRenderScale(next);
+      if (this.resolutionPreset === 'native') {
+        if (this.emaFrameMs > 24.5) {
+          this.slowFrameStreak += 1;
+          this.fastFrameStreak = 0;
+          if (this.slowFrameStreak >= 45) {
+            const cur = this.effects.getRenderScale();
+            const next = cur > 0.85 ? 0.8 : 0.65;
+            if (next < cur) {
+              this.effects.setRenderScale(next);
+            }
+            this.slowFrameStreak = 0;
           }
+        } else if (this.emaFrameMs < 13.5) {
+          this.fastFrameStreak += 1;
           this.slowFrameStreak = 0;
-        }
-      } else if (this.emaFrameMs < 13.5) {
-        this.fastFrameStreak += 1;
-        this.slowFrameStreak = 0;
-        if (this.fastFrameStreak >= 90) {
-          const cur = this.effects.getRenderScale();
-          const next = cur < 0.75 ? 0.8 : 1.0;
-          if (next > cur) {
-            this.effects.setRenderScale(next);
+          if (this.fastFrameStreak >= 90) {
+            const cur = this.effects.getRenderScale();
+            const next = cur < 0.75 ? 0.8 : 1.0;
+            if (next > cur) {
+              this.effects.setRenderScale(next);
+            }
+            this.fastFrameStreak = 0;
           }
+        } else {
+          this.slowFrameStreak = 0;
           this.fastFrameStreak = 0;
         }
-      } else {
-        this.slowFrameStreak = 0;
-        this.fastFrameStreak = 0;
       }
     }
 
@@ -3064,6 +4091,7 @@ export class GameScene {
     let attackPending = this.input.consumeAttackRequest() || this.input.isAttackHeld();
     const interactPending = this.input.consumeInteractRequest();
     const medkitPending = this.input.consumeMedkitRequest();
+    let throwPending = this.input.consumeThrowRequest();
     const debugSkipPending = this.input.consumeDebugSkipStageRequest();
     const debugWeaponPending = this.input.consumeDebugGiveWeaponRequest();
     const debugGodPending = this.input.consumeDebugGodModeRequest();
@@ -3101,7 +4129,7 @@ export class GameScene {
           this.camera.position.set(2.15 + swayX, 1.85 + swayY, 4.8);
           this.camera.lookAt(0.35, 2.25, -24.0);
         }
-        this.effects.setMenuVignette(0.42);
+        this.effects.setMenuVignette(0.0);
       }
       this.sky?.update(deltaSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
       this.lights?.updateSunTarget({ x: 0, y: 0, z: 0 });
@@ -3111,6 +4139,7 @@ export class GameScene {
         r.update(this.elapsedSeconds);
       }
       this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
+      this.urbanVista?.update(deltaSeconds, this.elapsedSeconds, this.reducedMotion);
       this.syncTelemetry();
       this.effects.render();
       this.rafId = requestAnimationFrame((nextTimestamp: number) => {
@@ -3340,14 +4369,26 @@ export class GameScene {
           }
         }
         const curW = this.getActiveWeaponEntry();
+        const dropAmmoType =
+          curW.ammoDrop !== null
+            ? curW.ammoDrop
+            : this.throwableUnlocked
+              ? ('hatchets' as const)
+              : null;
+        const dropAmmoAmount =
+          curW.ammoDrop !== null
+            ? curW.ammoDropAmount
+            : this.throwableUnlocked
+              ? this.gameData.weapons.throwable.crateRefillAmount
+              : undefined;
         const drops = rollEnemyDrops({
           tier: v.controller.getTier(),
           dropsTable: this.gameData.enemies.drops,
           baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
           weaponHealDropMultiplier: curW.healDropMultiplier,
           rng: this.rng,
-          weaponAmmoDrop: curW.ammoDrop,
-          weaponAmmoDropAmount: curW.ammoDropAmount,
+          weaponAmmoDrop: dropAmmoType,
+          weaponAmmoDropAmount: dropAmmoAmount,
           killNumber: this.villagersKilled,
           healDropEveryNKills: this.gameData.stages.player.healDropEveryNKills ?? 5,
         });
@@ -3360,12 +4401,13 @@ export class GameScene {
       }
     };
 
-    const applyBossDamage = (amount: number, kbX: number, kbZ: number): void => {
-      if (!this.activeBoss?.controller.isAlive()) {
+    const applyBossDamage = (boss: ActiveBoss, amount: number, kbX: number, kbZ: number): void => {
+      if (!boss.controller.isAlive()) {
         return;
       }
-      const bPos = this.activeBoss.controller.getPosition();
-      const hit = this.activeBoss.controller.takeDamage(
+      this.focusedBossId = boss.id;
+      const bPos = boss.controller.getPosition();
+      const hit = boss.controller.takeDamage(
         amount,
         kbX,
         kbZ,
@@ -3379,7 +4421,6 @@ export class GameScene {
       this.sound.play('hit');
       this.damageNumbers?.spawn({ x: bPos.x, y: 3.1, z: bPos.z }, `${hit.applied}`, 'enemy');
       if (hit.died) {
-        this.bossDefeatedThisStage = true;
         this.impactRings?.spawn(bPos, 0xffcf3d, {
           startScale: 0.6,
           endScale: 5.5,
@@ -3393,14 +4434,26 @@ export class GameScene {
         }
         this.lastKillPosition = { x: bPos.x, y: 0, z: bPos.z };
         const curW = this.getActiveWeaponEntry();
+        const bossDropAmmoType =
+          curW.ammoDrop !== null
+            ? curW.ammoDrop
+            : this.throwableUnlocked
+              ? ('hatchets' as const)
+              : null;
+        const bossDropAmmoAmt =
+          curW.ammoDrop !== null
+            ? curW.ammoDropAmount
+            : this.throwableUnlocked
+              ? this.gameData.weapons.throwable.crateRefillAmount
+              : undefined;
         const bossDrops = rollEnemyDrops({
           tier: 'boss',
           dropsTable: this.gameData.enemies.drops,
           baseHealDropChance: this.gameData.stages.player.baseHealDropChance,
           weaponHealDropMultiplier: curW.healDropMultiplier,
           rng: this.rng,
-          weaponAmmoDrop: curW.ammoDrop,
-          weaponAmmoDropAmount: curW.ammoDropAmount,
+          weaponAmmoDrop: bossDropAmmoType,
+          weaponAmmoDropAmount: bossDropAmmoAmt,
         });
         this.pickupManager?.spawnDrops(
           bPos,
@@ -3408,6 +4461,34 @@ export class GameScene {
           this.gameData.stages.pickups.healRestoreHp,
           this.rng,
         );
+
+        if (this.isSwampEncounter()) {
+          this.swampBossesDefeated += 1;
+          const arEntry = this.weaponEntries.get('ar');
+          if (this.weaponProgression.getUnlockedIds().includes('ar') && arEntry?.ammoDrop) {
+            this.pickupManager?.spawnAmmoCrate(
+              { x: bPos.x + 1.4, y: 0, z: bPos.z },
+              arEntry.ammoDrop,
+              arEntry.ammoDropAmount ?? 24,
+              this.rng,
+            );
+          }
+          const remaining = this.getAliveBossCount();
+          if (remaining <= 0) {
+            this.bossDefeatedThisStage = true;
+            this.hud?.showBanner('All 7 Swamp Bosses Defeated!', 'stage');
+            this.triggerVictory();
+          } else {
+            this.focusedBossId = this.getPrimaryActiveBoss()?.id ?? null;
+            this.hud?.showBanner(
+              `${boss.name} Fallen! (${remaining} / ${this.swampBossesTotal} Bosses Remain)`,
+              'boss',
+            );
+          }
+          return;
+        }
+
+        this.bossDefeatedThisStage = true;
         this.spawnChestAt('boss', bPos);
         const stage = this.xpTracker?.getSnapshot().stage ?? 5;
         const unlock = this.weaponProgression.unlockAfterBossStage(
@@ -3545,12 +4626,123 @@ export class GameScene {
       jumpPending = false;
       dashPending = false;
 
-      // Player attack (all 7 weapons: Fists/Melee arcs or Ranged projectiles + ammo fallback)
-      const shouldAttack = attackPending || Boolean(this.input?.isAttackHeld());
+      const collectAutoTargets = (): readonly AutoTargetCandidate[] => {
+        const list = this.autoTargetsScratch;
+        list.length = 0;
+        for (const v of this.villagers) {
+          if (!v.controller.isAlive()) continue;
+          const vp = v.controller.getPosition();
+          const arch = v.controller.getArchetypeId();
+          list.push({
+            id: v.id,
+            position: vp,
+            aimY: vp.y + (arch === 'stray_dog' || arch === 'snow_wolf' ? 0.55 : 1.05),
+            tier: v.controller.getTier(),
+            isThrowing: isThrowingEnemyArchetype(arch),
+            maxHp: v.controller.getMaxHp(),
+          });
+        }
+        for (const b of this.activeBosses) {
+          if (!b.controller.isAlive()) continue;
+          const bp = b.controller.getPosition();
+          list.push({
+            id: -b.id,
+            position: bp,
+            aimY: bp.y + 1.35,
+            tier: 'boss',
+            isThrowing: false,
+            maxHp: b.controller.getMaxHp(),
+          });
+        }
+        return list;
+      };
+
+      // Throwable Hatchet [Q]: 1) closest throwing enemy, 2) closest strongest (boss > elite), 3) closest enemy
+      this.throwableCooldown = Math.max(0, this.throwableCooldown - fixedDt);
+      if (throwPending && this.playerController.isAlive()) {
+        const throwCfg = this.gameData.weapons.throwable;
+        if (!this.throwableUnlocked) {
+          this.hud?.showBanner(
+            `${throwCfg.name} [Q] unlocks at Level ${throwCfg.unlockStage}`,
+            'debug',
+          );
+        } else if (this.throwableCooldown <= 0 && this.projectileManager) {
+          const consumed = this.weaponLoadout.consumeThrowable();
+          if (!consumed.thrown) {
+            this.hud?.showBanner('Out of Hatchets — Refill from Ammo Crates!', 'weapon');
+          } else {
+            const pPos = this.playerController.getPosition();
+            const hatchetTarget = selectHatchetTarget(pPos, collectAutoTargets());
+
+            const throwOrigin: Vec3 = { x: pPos.x, y: pPos.y + 1.35, z: pPos.z };
+            let dx = -Math.sin(cameraYaw);
+            let dy = 0;
+            let dz = -Math.cos(cameraYaw);
+            if (hatchetTarget) {
+              const rx = hatchetTarget.position.x - throwOrigin.x;
+              const ry = hatchetTarget.aimY - throwOrigin.y;
+              const rz = hatchetTarget.position.z - throwOrigin.z;
+              const rLen = Math.hypot(rx, ry, rz);
+              if (rLen > 1e-4) {
+                dx = rx / rLen;
+                dy = ry / rLen;
+                dz = rz / rLen;
+              }
+              this.playerController.setFacingYaw(Math.atan2(dx, dz));
+            }
+            const throwDamage = Math.round(
+              throwCfg.damage *
+                milestoneBonus.damageMultiplier *
+                itemMods.weaponDamageMultiplier *
+                (isBerserk ? 1 + itemMods.lowHpDamageBonus : 1),
+            );
+            this.projectileManager.spawnPlayerProjectile({
+              origin: {
+                x: throwOrigin.x + dx * 0.65,
+                y: throwOrigin.y,
+                z: throwOrigin.z + dz * 0.65,
+              },
+              dir: { x: dx, y: dy, z: dz },
+              speed: throwCfg.speed,
+              maxRange: throwCfg.range,
+              damage: throwDamage,
+              knockback: throwCfg.knockback,
+              pierce: throwCfg.pierce,
+              blastRadius: 0,
+              kind: 'hatchet',
+            });
+            this.sound.play('melee');
+            this.throwableCooldown = throwCfg.cooldownSeconds / itemMods.attackSpeedMultiplier;
+          }
+        }
+      }
+      throwPending = false;
+
+      // Player attack (all 9 weapons; AR automatically faces and shoots the closest enemy in range!)
+      activeWeapon = this.getActiveWeaponEntry();
+      let arAutoTarget: AutoTargetCandidate | null = null;
+      let arAimYaw = cameraYaw;
+      if (activeWeapon.id === 'ar' && this.playerController.isAlive()) {
+        const pPos = this.playerController.getPosition();
+        arAutoTarget = selectClosestAutoTarget(pPos, collectAutoTargets(), activeWeapon.range ?? 48);
+        if (arAutoTarget) {
+          const adx = arAutoTarget.position.x - pPos.x;
+          const adz = arAutoTarget.position.z - pPos.z;
+          if (Math.hypot(adx, adz) > 1e-4) {
+            this.playerController.setFacingYaw(Math.atan2(adx, adz));
+            arAimYaw = Math.atan2(-adx, -adz);
+          }
+        }
+      }
+      const arAutoFire =
+        activeWeapon.id === 'ar' &&
+        arAutoTarget !== null &&
+        (this.weaponLoadout.getAmmo(activeWeapon.ammoDrop) ?? 0) > 0;
+      const shouldAttack = attackPending || Boolean(this.input?.isAttackHeld()) || arAutoFire;
       if (shouldAttack && this.playerController.isAlive()) {
-        activeWeapon = this.getActiveWeaponEntry();
         const isRanged = activeWeapon.fireMode === 'projectile';
-        const attack = this.playerController.tryTriggerFistsAttack(cameraYaw, {
+        const effectiveAimYaw = activeWeapon.id === 'ar' && arAutoTarget ? arAimYaw : cameraYaw;
+        const attack = this.playerController.tryTriggerFistsAttack(effectiveAimYaw, {
           cooldownSeconds: effectiveCooldown,
         });
 
@@ -3565,6 +4757,7 @@ export class GameScene {
             greatsword: 'melee',
             frost_glaive: 'melee',
             sunblade: 'melee',
+            ar: 'ar',
           };
           this.sound.play(soundMap[activeWeapon.id] ?? 'melee');
           if (
@@ -3573,6 +4766,8 @@ export class GameScene {
             activeWeapon.id === 'sunblade'
           ) {
             this.cameraRig?.addShake(0.18);
+          } else if (activeWeapon.id === 'ar') {
+            this.cameraRig?.addShake(0.05);
           }
 
           if (isRanged && this.projectileManager && this.camera && this.physics) {
@@ -3581,25 +4776,35 @@ export class GameScene {
               this.gameData.weapons.emptyAmmoFallback,
             );
             if (shot.fired) {
-              this.camera.getWorldDirection(aimDirVec);
               const range = activeWeapon.range ?? 40;
-              const camPos = this.camera.position;
-              const worldAimHit = this.physics.castRay(
-                { x: camPos.x, y: camPos.y, z: camPos.z },
-                { x: aimDirVec.x, y: aimDirVec.y, z: aimDirVec.z },
-                range + 10,
-                this.playerController.getCollider(),
-              );
-              const dist = worldAimHit ? Math.max(4, worldAimHit.timeOfImpact) : range + 6;
-              const targetX = camPos.x + aimDirVec.x * dist;
-              const targetY = camPos.y + aimDirVec.y * dist;
-              const targetZ = camPos.z + aimDirVec.z * dist;
-
               const muzzleOrigin: Vec3 = {
                 x: pPos.x + attack.dirX * 0.65,
                 y: pPos.y + 1.25,
                 z: pPos.z + attack.dirZ * 0.65,
               };
+
+              let targetX: number;
+              let targetY: number;
+              let targetZ: number;
+              if (activeWeapon.id === 'ar' && arAutoTarget) {
+                targetX = arAutoTarget.position.x;
+                targetY = arAutoTarget.aimY;
+                targetZ = arAutoTarget.position.z;
+              } else {
+                this.camera.getWorldDirection(aimDirVec);
+                const camPos = this.camera.position;
+                const worldAimHit = this.physics.castRay(
+                  { x: camPos.x, y: camPos.y, z: camPos.z },
+                  { x: aimDirVec.x, y: aimDirVec.y, z: aimDirVec.z },
+                  range + 10,
+                  this.playerController.getCollider(),
+                );
+                const dist = worldAimHit ? Math.max(4, worldAimHit.timeOfImpact) : range + 6;
+                targetX = camPos.x + aimDirVec.x * dist;
+                targetY = camPos.y + aimDirVec.y * dist;
+                targetZ = camPos.z + aimDirVec.z * dist;
+              }
+
               const baseDx = targetX - muzzleOrigin.x;
               const baseDy = targetY - muzzleOrigin.y;
               const baseDz = targetZ - muzzleOrigin.z;
@@ -3656,8 +4861,11 @@ export class GameScene {
               );
               this.weaponProgression.forceFallbackWeapon(bestMeleeId);
               const mEntry = this.weaponEntries.get(bestMeleeId);
+              const emptyAmmoLabel = activeWeapon.ammoDrop
+                ? AMMO_DISPLAY_NAMES[activeWeapon.ammoDrop]
+                : 'Ammo';
               this.hud?.showBanner(
-                `Out of Arrows — Switched to ${mEntry?.name ?? 'Melee'}`,
+                `Out of ${emptyAmmoLabel} — Switched to ${mEntry?.name ?? 'Melee'}`,
                 'weapon',
               );
             }
@@ -3701,20 +4909,23 @@ export class GameScene {
                 applyEnemyDamage(v, effectiveDamage, pPos, kb.x, kb.z);
               }
             }
-            if (this.activeBoss?.controller.isAlive()) {
-              const bPos = this.activeBoss.controller.getPosition();
+            for (const boss of this.activeBosses) {
+              if (!boss.controller.isAlive()) {
+                continue;
+              }
+              const bPos = boss.controller.getPosition();
               if (
                 isTargetInMeleeArc(
                   pPos,
                   { x: attack.dirX, z: attack.dirZ },
                   bPos,
-                  this.activeBoss.controller.getRadius(),
+                  boss.controller.getRadius(),
                   range,
                   arcDeg,
                 )
               ) {
                 const kb = computeKnockback(pPos, bPos, kbStrength);
-                applyBossDamage(effectiveDamage, kb.x, kb.z);
+                applyBossDamage(boss, effectiveDamage, kb.x, kb.z);
               }
             }
           }
@@ -3776,30 +4987,35 @@ export class GameScene {
         }
       }
 
-      // Update projectiles (arrows, bullets, pellets, rockets, enemy rocks)
+      // Update projectiles (arrows, bullets, pellets, rockets, spinning hatchets, enemy rocks)
       if (this.projectileManager && this.physics) {
-        const projTargets = this.villagers
-          .filter((v) => v.controller.isAlive())
-          .map((v) => ({
+        const projTargets = this.projEnemyTargetsScratch;
+        projTargets.length = 0;
+        for (const v of this.villagers) {
+          if (!v.controller.isAlive()) continue;
+          projTargets.push({
             id: v.id,
             position: v.controller.getPosition(),
             radius: v.controller.getRadius(),
             height: v.controller.getArchetypeId() === 'stray_dog' ? 0.85 : 1.75,
-          }));
-        const bossTarget =
-          this.activeBoss && this.activeBoss.controller.isAlive()
-            ? {
-                id: 999999,
-                position: this.activeBoss.controller.getPosition(),
-                radius: this.activeBoss.controller.getRadius(),
-                height: 2.8,
-              }
-            : null;
+          });
+        }
+        const bossTargets = this.projBossTargetsScratch;
+        bossTargets.length = 0;
+        for (const b of this.activeBosses) {
+          if (!b.controller.isAlive()) continue;
+          bossTargets.push({
+            id: b.id,
+            position: b.controller.getPosition(),
+            radius: b.controller.getRadius(),
+            height: 2.8,
+          });
+        }
         const projRes = this.projectileManager.update(
           fixedDt,
           this.physics,
           projTargets,
-          bossTarget,
+          bossTargets,
           pPos,
           this.gameData.stages.player.colliderRadius,
           pAlive,
@@ -3820,7 +5036,10 @@ export class GameScene {
           }
         }
         for (const bHit of projRes.bossHits) {
-          applyBossDamage(bHit.damage, bHit.knockbackX, bHit.knockbackZ);
+          const boss = this.activeBosses.find((b) => b.id === bHit.targetId);
+          if (boss) {
+            applyBossDamage(boss, bHit.damage, bHit.knockbackX, bHit.knockbackZ);
+          }
         }
         for (const pHit of projRes.playerHits) {
           if (pHit.chillSlowMultiplier && pHit.chillDurationSeconds) {
@@ -3844,13 +5063,14 @@ export class GameScene {
         }
       }
 
-      // Boss update (all 7 bosses: Iron Golem, Butcher, Harvest Golem, Bandit Chief, Yeti, Frost Golem, Warlord)
-      if (this.activeBoss) {
-        if (this.activeBoss.kind === 'iron_golem') {
-          const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+      // Boss update (supports both single stage bosses and all 7 revived bosses simultaneously in Swamp)
+      for (let i = this.activeBosses.length - 1; i >= 0; i -= 1) {
+        const boss = this.activeBosses[i];
+        if (boss.kind === 'iron_golem') {
+          const bossEvent = boss.controller.updateFixed(fixedDt, pPos, pAlive);
           if (bossEvent) {
             if (bossEvent.type === 'slam') {
-              this.activeBoss.visual.triggerShockwave();
+              boss.visual.triggerShockwave();
               this.sound.play('explosion');
               this.cameraRig?.addShake(0.5);
               this.hitParticles?.burst(
@@ -3863,22 +5083,22 @@ export class GameScene {
               applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
             }
           }
-        } else if (this.activeBoss.kind === 'butcher') {
-          const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+        } else if (boss.kind === 'butcher') {
+          const bossEvent = boss.controller.updateFixed(fixedDt, pPos, pAlive);
           if (bossEvent && bossEvent.hitPlayer) {
             applyPlayerHit(bossEvent.damage, bossEvent.knockbackX, bossEvent.knockbackZ, pPos);
           }
         } else {
-          const bossEvent = this.activeBoss.controller.updateFixed(fixedDt, pPos, pAlive);
+          const bossEvent = boss.controller.updateFixed(fixedDt, pPos, pAlive);
           if (bossEvent) {
             if (bossEvent.phaseChanged) {
               this.hud?.showBanner(
-                `${this.activeBoss.name} Enters Phase ${bossEvent.phaseChanged}!`,
+                `${boss.name} Enters Phase ${bossEvent.phaseChanged}!`,
                 'boss',
               );
             }
             if (bossEvent.type === 'slam' || bossEvent.type === 'freeze') {
-              this.activeBoss.visual.triggerShockwave();
+              boss.visual.triggerShockwave();
               this.hitParticles?.burst(
                 { x: bossEvent.origin.x, y: 0.4, z: bossEvent.origin.z },
                 bossEvent.type === 'freeze' ? 0x80d8ff : 0xff9c4a,
@@ -3926,11 +5146,38 @@ export class GameScene {
             }
           }
         }
-        if (
-          !this.activeBoss.controller.isAlive() &&
-          this.activeBoss.controller.getDeathTimer() >= 1.6
-        ) {
-          this.clearBoss();
+        if (!boss.controller.isAlive() && boss.controller.getDeathTimer() >= 1.6) {
+          this.scene?.remove(boss.visual.root);
+          boss.visual.dispose();
+          boss.controller.dispose();
+          this.activeBosses.splice(i, 1);
+        }
+      }
+
+      // Periodic Ammo Crate supply drops during Swamp 7-boss marathon
+      if (this.isSwampEncounter() && pAlive && this.getAliveBossCount() > 0) {
+        this.swampCrateTimer -= fixedDt;
+        if (this.swampCrateTimer <= 0 && this.pickupManager) {
+          this.swampCrateTimer = 18;
+          const pt = this.pickDistantPoint(pPos, 9);
+          const arUnlocked = this.weaponProgression.getUnlockedIds().includes('ar');
+          const arEntry = this.weaponEntries.get('ar');
+          const dropHatchet = this.throwableUnlocked && this.rng() < 0.5;
+          if (dropHatchet) {
+            this.pickupManager.spawnAmmoCrate(
+              { x: pt[0] * 0.45, y: 0, z: pt[1] * 0.45 },
+              'hatchets',
+              this.gameData.weapons.throwable.crateRefillAmount,
+              this.rng,
+            );
+          } else if (arUnlocked && arEntry?.ammoDrop) {
+            this.pickupManager.spawnAmmoCrate(
+              { x: pt[0] * 0.45, y: 0, z: pt[1] * 0.45 },
+              arEntry.ammoDrop,
+              arEntry.ammoDropAmount ?? 24,
+              this.rng,
+            );
+          }
         }
       }
 
@@ -3940,8 +5187,8 @@ export class GameScene {
         this.spawnChestAt('timed', { x: pt[0], y: 0, z: pt[1] });
       }
 
-      // Advance wave manager (2 waves + elites + wave chests)
-      if (this.waveManager && pAlive) {
+      // Advance wave manager (skipped in Swamp where all 7 bosses are already revived)
+      if (this.waveManager && pAlive && !this.isSwampEncounter()) {
         const waveTick = this.waveManager.update(fixedDt, pPos);
         for (const spawn of waveTick.spawned) {
           this.spawnEnemy(
@@ -3964,7 +5211,7 @@ export class GameScene {
         }
       }
 
-      // Update & collect 3D pickups (gold, XP, small heals, ammo)
+      // Update & collect 3D pickups (gold, XP, small heals, ammo crates)
       if (this.pickupManager && pAlive && this.waveManager) {
         const waveStatus = this.waveManager.getStatus();
         const needsHeal = this.playerController.getHp() < this.playerController.getMaxHp();
@@ -3990,7 +5237,25 @@ export class GameScene {
 
         if (pickupResult.ammoCollected.length > 0) {
           this.sound.play('pickup_ammo');
+          const throwCfg = this.gameData.weapons.throwable;
           for (const drop of pickupResult.ammoCollected) {
+            if (drop.type === 'hatchets') {
+              if (this.throwableUnlocked) {
+                const addedThrow = this.weaponLoadout.addThrowableAmmo(
+                  drop.amount,
+                  throwCfg.baseMaxAmmo,
+                  itemMods.ammoCapacityMultiplier,
+                );
+                if (addedThrow.added > 0) {
+                  this.damageNumbers?.spawn(
+                    { x: pPos.x, y: pPos.y + 2.45, z: pPos.z },
+                    `+${addedThrow.added} Hatchets`,
+                    'ammo',
+                  );
+                }
+              }
+              continue;
+            }
             const addedRes = this.weaponLoadout.addAmmo(
               drop.type,
               drop.amount,
@@ -4004,6 +5269,21 @@ export class GameScene {
                 `+${addedRes.added} ${AMMO_DISPLAY_NAMES[drop.type]}`,
                 'ammo',
               );
+            }
+            // Any Ammo Crate also refills Q Throwing Hatchets once unlocked
+            if (this.throwableUnlocked) {
+              const bonusThrow = this.weaponLoadout.addThrowableAmmo(
+                throwCfg.crateRefillAmount,
+                throwCfg.baseMaxAmmo,
+                itemMods.ammoCapacityMultiplier,
+              );
+              if (bonusThrow.added > 0) {
+                this.damageNumbers?.spawn(
+                  { x: pPos.x, y: pPos.y + 2.75, z: pPos.z },
+                  `+${bonusThrow.added} Hatchets`,
+                  'ammo',
+                );
+              }
             }
             if (addedRes.restoredWeaponId) {
               this.weaponProgression.selectWeapon(addedRes.restoredWeaponId);
@@ -4040,12 +5320,6 @@ export class GameScene {
       }
     });
 
-    const steps = this.physics.getStepCount();
-    if (steps !== this.lastReportedSteps) {
-      this.lastReportedSteps = steps;
-      this.container.dataset.rapierSteps = String(steps);
-    }
-
     const playerPos = this.playerController.getPosition();
     let groundShadowY = playerPos.y;
     if (!this.playerController.isGrounded()) {
@@ -4067,13 +5341,13 @@ export class GameScene {
     for (const v of this.villagers) {
       v.visual.sync(v.controller, deltaSeconds, this.camera);
     }
-    if (this.activeBoss) {
-      if (this.activeBoss.kind === 'iron_golem') {
-        this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
-      } else if (this.activeBoss.kind === 'butcher') {
-        this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
+    for (const boss of this.activeBosses) {
+      if (boss.kind === 'iron_golem') {
+        boss.visual.sync(boss.controller, deltaSeconds);
+      } else if (boss.kind === 'butcher') {
+        boss.visual.sync(boss.controller, deltaSeconds);
       } else {
-        this.activeBoss.visual.sync(this.activeBoss.controller, deltaSeconds);
+        boss.visual.sync(boss.controller, deltaSeconds);
       }
     }
     this.sky?.update(deltaSeconds, playerPos, this.reducedMotion);
@@ -4083,6 +5357,7 @@ export class GameScene {
       r.update(this.elapsedSeconds);
     }
     this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, playerPos, this.reducedMotion);
+    this.urbanVista?.update(deltaSeconds, this.elapsedSeconds, this.reducedMotion);
     this.chestManager?.update(deltaSeconds);
 
     // Subtle grounded foley audio for player footsteps & jump landings
@@ -4107,7 +5382,7 @@ export class GameScene {
     // Drive radial motion blur during high-velocity dashes & gameplay turns
     this.effects.setMotionBlurScale(1.0);
     this.effects.setDashBlurIntensity(this.playerController.isDashing() ? 0.95 : 0.0);
-    this.effects.setMenuVignette(0.22);
+    this.effects.setMenuVignette(0.0);
 
     this.hitParticles?.update(deltaSeconds);
     this.impactRings?.update(deltaSeconds);
@@ -4172,7 +5447,7 @@ export class GameScene {
     });
   }
 
-  private syncTelemetry(): void {
+  private syncTelemetry(forceContinuous = false): void {
     if (!this.playerController || !this.cameraRig) {
       return;
     }
@@ -4183,18 +5458,41 @@ export class GameScene {
       this.telemetryCache.set(key, value);
       this.container.dataset[key] = value;
     };
-    const pos = this.playerController.getPosition();
-    setDs('playerX', pos.x.toFixed(3));
-    setDs('playerY', pos.y.toFixed(3));
-    setDs('playerZ', pos.z.toFixed(3));
+    // Throttle continuous high-frequency float DOM mutations on #app to ~6 Hz to avoid
+    // per-frame Blink root-selector style invalidations while keeping discrete game state instant!
+    const writeContinuous =
+      forceContinuous ||
+      this.lastContinuousTelemetryAt < 0 ||
+      this.elapsedSeconds - this.lastContinuousTelemetryAt >= 0.16;
+    if (writeContinuous) {
+      this.lastContinuousTelemetryAt = this.elapsedSeconds;
+      const pos = this.playerController.getPosition();
+      setDs('playerX', pos.x.toFixed(3));
+      setDs('playerY', pos.y.toFixed(3));
+      setDs('playerZ', pos.z.toFixed(3));
+      setDs('cameraYaw', this.cameraRig.getYaw().toFixed(3));
+      setDs('cameraPitch', this.cameraRig.getPitchDeg().toFixed(2));
+      setDs('cameraDistance', this.lastCameraDistance.toFixed(3));
+      setDs('cameraY', this.lastCameraY.toFixed(3));
+      if (this.physics) {
+        const steps = this.physics.getStepCount();
+        if (steps !== this.lastReportedSteps) {
+          this.lastReportedSteps = steps;
+          setDs('rapierSteps', String(steps));
+        }
+      }
+      if (this.effects) {
+        const stats = this.effects.getLastFrameStats();
+        setDs('drawCalls', String(stats.calls));
+        setDs('triangles', String(stats.triangles));
+        setDs('frameMs', this.emaFrameMs.toFixed(1));
+        setDs('fps', String(Math.round(1000 / Math.max(1, this.emaFrameMs))));
+      }
+    }
     setDs('playerGrounded', String(this.playerController.isGrounded()));
     setDs('playerDashing', String(this.playerController.isDashing()));
     setDs('playerInvulnerable', String(this.playerController.isInvulnerable()));
     setDs('playerInBounds', String(this.playerController.isInsideBounds()));
-    setDs('cameraYaw', this.cameraRig.getYaw().toFixed(3));
-    setDs('cameraPitch', this.cameraRig.getPitchDeg().toFixed(2));
-    setDs('cameraDistance', this.lastCameraDistance.toFixed(3));
-    setDs('cameraY', this.lastCameraY.toFixed(3));
     setDs('pointerLocked', String(this.input?.isPointerLocked() ?? false));
     setDs('playerHp', String(Math.ceil(this.playerController.getHp())));
     setDs('playerAlive', String(this.playerController.isAlive()));
@@ -4227,7 +5525,11 @@ export class GameScene {
     setDs('itemsCollected', String(this.itemInventory.getTotalItemsCollected()));
     setDs('activeWeapon', this.weaponProgression.getActiveWeaponId());
     setDs('mapId', this.currentMapId);
-    setDs('bossAlive', String(this.activeBoss?.controller.isAlive() ?? false));
+    const aliveBossCount = this.getAliveBossCount();
+    setDs('bossAlive', String(aliveBossCount > 0));
+    setDs('bossesAlive', String(aliveBossCount));
+    setDs('throwableUnlocked', String(this.throwableUnlocked));
+    setDs('throwableAmmo', String(this.weaponLoadout.getThrowableAmmo()));
     setDs('godMode', String(this.godMode));
     setDs('deathScreen', String(this.deathOverlay?.isVisible() ?? false));
     setDs('victoryScreen', String(this.victoryOverlay?.isVisible() ?? false));
@@ -4238,12 +5540,12 @@ export class GameScene {
     setDs('bloomEnabled', String(this.settings.bloom));
     setDs('screenShakeEnabled', String(this.settings.screenShake));
     setDs('soundEnabled', String(this.settings.sound));
-    setDs('restartCount', String(this.restartCount));
-    if (this.effects) {
-      const stats = this.effects.getLastFrameStats();
-      setDs('drawCalls', String(stats.calls));
-      setDs('triangles', String(stats.triangles));
+    setDs('resolutionPreset', this.resolutionPreset);
+    if (this.renderer) {
+      setDs('renderWidth', String(this.renderer.domElement.width));
+      setDs('renderHeight', String(this.renderer.domElement.height));
     }
+    setDs('restartCount', String(this.restartCount));
   }
 
   private handleResize(): void {
@@ -4254,7 +5556,11 @@ export class GameScene {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    const pixelRatio = computeResolutionPixelRatio(
+      this.resolutionPreset,
+      height,
+      window.devicePixelRatio || 1,
+    );
 
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

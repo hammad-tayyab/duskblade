@@ -7,6 +7,7 @@ export interface TouchControlsCallbacks {
   onJump: () => void;
   onDash: () => void;
   onMedkit: () => void;
+  onThrow?: () => void;
   onInteract: () => void;
   onSelectWeaponSlot: (slotIndex: number) => void;
   onTouchModeChange?: (enabled: boolean) => void;
@@ -16,6 +17,8 @@ export interface TouchControlsSyncState {
   activeWeaponId: string;
   unlockedWeaponIds: readonly string[];
   medkitCharges: number;
+  throwableUnlocked?: boolean;
+  throwableCharges?: number;
   lowHp: boolean;
   dashCooldownProgress: number;
   interactPrompt: { label: string; affordable: boolean } | null;
@@ -30,6 +33,7 @@ const WEAPON_SLOT_ORDER = [
   'greatsword',
   'frost_glaive',
   'sunblade',
+  'ar',
 ] as const;
 
 const JOYSTICK_DEADZONE = 0.12;
@@ -123,6 +127,8 @@ export class TouchControlsOverlay {
   private readonly dashCooldownOverlay: HTMLDivElement;
   private readonly medkitBtn: HTMLButtonElement;
   private readonly medkitBadge: HTMLSpanElement;
+  private readonly throwBtn: HTMLButtonElement;
+  private readonly throwBadge: HTMLSpanElement;
   private readonly interactBtn: HTMLButtonElement;
   private readonly interactBadge: HTMLSpanElement;
   private readonly weaponBar: HTMLDivElement;
@@ -201,6 +207,20 @@ export class TouchControlsOverlay {
     this.medkitBadge.textContent = '×2';
     this.medkitBtn.append(this.medkitBadge);
 
+    // Throwable Hatchet button ([Q], visible once unlocked at Level 10)
+    this.throwBtn = document.createElement('button');
+    this.throwBtn.type = 'button';
+    this.throwBtn.id = 'touch-btn-throw';
+    this.throwBtn.className = 'touch-btn touch-btn-throw';
+    this.throwBtn.dataset.visible = 'false';
+    this.throwBtn.dataset.ready = 'false';
+    this.throwBtn.setAttribute('aria-label', 'Throw Hatchet');
+    this.throwBtn.append(createSvgIcon('throwable_hatchet', 'ui-icon touch-btn-icon'));
+    this.throwBadge = document.createElement('span');
+    this.throwBadge.className = 'touch-btn-badge';
+    this.throwBadge.textContent = '×0';
+    this.throwBtn.append(this.throwBadge);
+
     // Dash button with live cooldown progress fill
     this.dashBtn = document.createElement('button');
     this.dashBtn.type = 'button';
@@ -246,6 +266,7 @@ export class TouchControlsOverlay {
     actionCluster.append(
       this.interactBtn,
       this.medkitBtn,
+      this.throwBtn,
       this.dashBtn,
       this.jumpBtn,
       this.weaponCycleBtn,
@@ -349,6 +370,12 @@ export class TouchControlsOverlay {
     this.medkitBadge.textContent = `×${charges}`;
     this.medkitBtn.dataset.ready = charges > 0 ? 'true' : 'false';
     this.medkitBtn.dataset.urgent = charges > 0 && state.lowHp ? 'true' : 'false';
+
+    // Throwable hatchet badge
+    const throwCharges = Math.max(0, Math.floor(state.throwableCharges ?? 0));
+    this.throwBtn.dataset.visible = state.throwableUnlocked ? 'true' : 'false';
+    this.throwBtn.dataset.ready = state.throwableUnlocked && throwCharges > 0 ? 'true' : 'false';
+    this.throwBadge.textContent = `×${throwCharges}`;
 
     // Dash cooldown fill
     const dashPct = Math.max(0, Math.min(1, state.dashCooldownProgress));
@@ -560,6 +587,7 @@ export class TouchControlsOverlay {
     bindTapButton(this.jumpBtn, () => this.callbacks.onJump());
     bindTapButton(this.dashBtn, () => this.callbacks.onDash());
     bindTapButton(this.medkitBtn, () => this.callbacks.onMedkit());
+    bindTapButton(this.throwBtn, () => this.callbacks.onThrow?.());
     bindTapButton(this.interactBtn, () => this.callbacks.onInteract());
     bindTapButton(this.weaponCycleBtn, () => {
       const unlockedOrdered = WEAPON_SLOT_ORDER.filter((id) => this.unlockedWeaponIds.includes(id));

@@ -1,5 +1,19 @@
 {
   "emptyAmmoFallback": "melee",
+  "throwable": {
+    "id": "throwing_hatchet",
+    "name": "Throwing Hatchet",
+    "unlockStage": 10,
+    "damage": 96,
+    "range": 52,
+    "speed": 38,
+    "pierce": 3,
+    "knockback": 9.5,
+    "cooldownSeconds": 0.36,
+    "baseMaxAmmo": 6,
+    "crateRefillAmount": 2,
+    "chestRefillAmount": 3
+  },
   "weapons": [
     {
       "id": "fists",
@@ -36,7 +50,7 @@
       "id": "bow",
       "name": "Warbow",
       "stageStart": 6,
-      "stageEnd": 35,
+      "stageEnd": 36,
       "fireMode": "projectile",
       "ammoDrop": "arrows",
       "enemyTopWeapon": "melee",
@@ -117,7 +131,7 @@
       "id": "sunblade",
       "name": "The Duskblade",
       "stageStart": 31,
-      "stageEnd": 35,
+      "stageEnd": 36,
       "fireMode": "melee",
       "ammoDrop": null,
       "enemyTopWeapon": "melee",
@@ -127,6 +141,27 @@
       "arcDeg": 360,
       "cooldownSeconds": 0.32,
       "knockback": 12.5
+    },
+    {
+      "id": "ar",
+      "name": "Assault Rifle",
+      "stageStart": 31,
+      "stageEnd": 36,
+      "fireMode": "projectile",
+      "ammoDrop": "rifle_rounds",
+      "enemyTopWeapon": "melee",
+      "healDropMultiplier": 1,
+      "damage": 78,
+      "range": 48,
+      "arcDeg": 10,
+      "cooldownSeconds": 0.11,
+      "knockback": 3.8,
+      "projectileSpeed": 58,
+      "pellets": 1,
+      "spreadDeg": 1.4,
+      "pierce": 1,
+      "baseMaxAmmo": 120,
+      "ammoDropAmount": 36
     }
   ]
 }

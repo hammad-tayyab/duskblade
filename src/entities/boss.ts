@@ -20,6 +20,12 @@ import {
   toFlatFaceted,
 } from '../render/lowpoly';
 import { applySkinSSS } from '../render/pbr-materials';
+import {
+  attachPropToBone,
+  ProceduralRigAnimator,
+  setMaterialsEmissive,
+  type QuaterniusAssetRegistry,
+} from '../render/quaternius-assets';
 
 export interface IronGolemStats {
   maxHp: number;
@@ -365,13 +371,18 @@ export class IronGolemVisual {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
+  private readonly glbMixer: THREE.AnimationMixer | null = null;
+  private readonly glbActions = new Map<string, THREE.AnimationAction>();
+  private readonly glbMaterials: THREE.MeshStandardMaterial[] = [];
+  private activeGlbAction: string | null = null;
+
   private stridePhase = 0;
   private deathFall = 0;
   private shockwaveAge = -1;
   private readonly shockwaveLife = 0.45;
   private readonly slamRadius: number;
 
-  public constructor(slamRadius: number) {
+  public constructor(slamRadius: number, quaternius?: QuaterniusAssetRegistry | null) {
     this.slamRadius = slamRadius;
     this.root.name = 'iron-golem-root';
     this.root.add(this.bodyGroup);
@@ -403,113 +414,128 @@ export class IronGolemVisual {
       }),
     );
 
-    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.25, 0.19, 1.06, 16));
-    this.leftLegPivot.position.set(-0.42, 1.05, 0);
-    const lLeg = new THREE.Mesh(legGeo, this.armorMat);
-    lLeg.position.y = -0.525;
-    lLeg.castShadow = true;
-    this.leftLegPivot.add(lLeg);
+    const golemInst = quaternius?.instantiateCharacter('q-boss-iron-golem', 3.4) ?? null;
+    if (golemInst) {
+      this.bodyGroup.add(golemInst.group);
+      this.glbMaterials.push(...golemInst.materials);
+      for (const m of golemInst.materials) {
+        this.trackMat(m);
+      }
+      const mixer = new THREE.AnimationMixer(golemInst.model);
+      this.glbMixer = mixer;
+      for (const clip of golemInst.animations) {
+        this.glbActions.set(clip.name, mixer.clipAction(clip));
+      }
+      this.playGlbAction('Idle', { loop: true, fade: 0 });
+    } else {
+      const legGeo = this.trackGeo(createTaperedLimbGeometry(0.25, 0.19, 1.06, 16));
+      this.leftLegPivot.position.set(-0.42, 1.05, 0);
+      const lLeg = new THREE.Mesh(legGeo, this.armorMat);
+      lLeg.position.y = -0.525;
+      lLeg.castShadow = true;
+      this.leftLegPivot.add(lLeg);
 
-    this.rightLegPivot.position.set(0.42, 1.05, 0);
-    const rLeg = new THREE.Mesh(legGeo, this.armorMat);
-    rLeg.position.y = -0.525;
-    rLeg.castShadow = true;
-    this.rightLegPivot.add(rLeg);
+      this.rightLegPivot.position.set(0.42, 1.05, 0);
+      const rLeg = new THREE.Mesh(legGeo, this.armorMat);
+      rLeg.position.y = -0.525;
+      rLeg.castShadow = true;
+      this.rightLegPivot.add(rLeg);
 
-    const pelvis = new THREE.Mesh(
-      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.56, 0.48, 0.42, 7))),
-      darkJointMat,
-    );
-    pelvis.position.set(0, 1.16, 0);
-    pelvis.scale.set(1.08, 1, 0.72);
-    pelvis.castShadow = true;
+      const pelvis = new THREE.Mesh(
+        this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.56, 0.48, 0.42, 7))),
+        darkJointMat,
+      );
+      pelvis.position.set(0, 1.16, 0);
+      pelvis.scale.set(1.08, 1, 0.72);
+      pelvis.castShadow = true;
 
-    const torso = new THREE.Mesh(
-      this.trackGeo(createTaperedTorsoGeometry(0.88, 0.56, 1.22, 0.76, 7)),
-      this.armorMat,
-    );
-    torso.position.set(0, 1.88, 0);
-    torso.castShadow = true;
-    torso.receiveShadow = true;
+      const torso = new THREE.Mesh(
+        this.trackGeo(createTaperedTorsoGeometry(0.88, 0.56, 1.22, 0.76, 7)),
+        this.armorMat,
+      );
+      torso.position.set(0, 1.88, 0);
+      torso.castShadow = true;
+      torso.receiveShadow = true;
 
-    const core = new THREE.Mesh(
-      this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.3, 0))),
-      this.coreMat,
-    );
-    core.position.set(0, 1.92, 0.54);
+      const core = new THREE.Mesh(
+        this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.3, 0))),
+        this.coreMat,
+      );
+      core.position.set(0, 1.92, 0.54);
 
-    const head = new THREE.Mesh(
-      this.trackGeo(createSculptedHeadGeometry(0.36)),
-      this.armorMat,
-    );
-    head.position.set(0, 2.74, 0.08);
-    head.castShadow = true;
+      const head = new THREE.Mesh(
+        this.trackGeo(createSculptedHeadGeometry(0.36)),
+        this.armorMat,
+      );
+      head.position.set(0, 2.74, 0.08);
+      head.castShadow = true;
 
-    const visor = new THREE.Mesh(
-      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 7))),
-      this.coreMat,
-    );
-    visor.position.set(0, 2.78, 0.16);
-    visor.scale.set(1.0, 1.0, 0.85);
-    const browRidge = new THREE.Mesh(
-      this.trackGeo(createFacetedPauldronGeometry(0.32)),
-      darkJointMat,
-    );
-    browRidge.position.set(0, 2.94, 0.14);
-    browRidge.scale.set(1.1, 0.45, 0.9);
-    this.bodyGroup.add(browRidge);
+      const visor = new THREE.Mesh(
+        this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 7))),
+        this.coreMat,
+      );
+      visor.position.set(0, 2.78, 0.16);
+      visor.scale.set(1.0, 1.0, 0.85);
+      const browRidge = new THREE.Mesh(
+        this.trackGeo(createFacetedPauldronGeometry(0.32)),
+        darkJointMat,
+      );
+      browRidge.position.set(0, 2.94, 0.14);
+      browRidge.scale.set(1.1, 0.45, 0.9);
+      this.bodyGroup.add(browRidge);
 
-    const pauldronGeo = this.trackGeo(createFacetedPauldronGeometry(0.44));
-    const lPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
-    lPauldron.position.set(-1.02, 2.36, 0);
-    lPauldron.rotation.z = 0.2;
-    lPauldron.castShadow = true;
-    const rPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
-    rPauldron.position.set(1.02, 2.36, 0);
-    rPauldron.rotation.z = -0.2;
-    rPauldron.castShadow = true;
+      const pauldronGeo = this.trackGeo(createFacetedPauldronGeometry(0.44));
+      const lPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
+      lPauldron.position.set(-1.02, 2.36, 0);
+      lPauldron.rotation.z = 0.2;
+      lPauldron.castShadow = true;
+      const rPauldron = new THREE.Mesh(pauldronGeo, darkJointMat);
+      rPauldron.position.set(1.02, 2.36, 0);
+      rPauldron.rotation.z = -0.2;
+      rPauldron.castShadow = true;
 
-    const armGeo = this.trackGeo(createTaperedLimbGeometry(0.24, 0.19, 1.32, 6));
-    const fistGeo = this.trackGeo(createFacetedRockGeometry(0.32, 0, 12, 0.95));
+      const armGeo = this.trackGeo(createTaperedLimbGeometry(0.24, 0.19, 1.32, 6));
+      const fistGeo = this.trackGeo(createFacetedRockGeometry(0.32, 0, 12, 0.95));
 
-    this.leftArmPivot.position.set(-1.06, 2.22, 0);
-    const lArm = new THREE.Mesh(armGeo, this.armorMat);
-    lArm.position.y = -0.62;
-    lArm.castShadow = true;
-    const lFist = new THREE.Mesh(fistGeo, darkJointMat);
-    lFist.position.y = -1.32;
-    lFist.castShadow = true;
-    this.leftArmPivot.add(lArm, lFist);
+      this.leftArmPivot.position.set(-1.06, 2.22, 0);
+      const lArm = new THREE.Mesh(armGeo, this.armorMat);
+      lArm.position.y = -0.62;
+      lArm.castShadow = true;
+      const lFist = new THREE.Mesh(fistGeo, darkJointMat);
+      lFist.position.y = -1.32;
+      lFist.castShadow = true;
+      this.leftArmPivot.add(lArm, lFist);
 
-    this.rightArmPivot.position.set(1.06, 2.22, 0);
-    const rArm = new THREE.Mesh(armGeo, this.armorMat);
-    rArm.position.y = -0.62;
-    rArm.castShadow = true;
-    const rFist = new THREE.Mesh(fistGeo, darkJointMat);
-    rFist.position.y = -1.32;
-    rFist.castShadow = true;
-    this.rightArmPivot.add(rArm, rFist);
+      this.rightArmPivot.position.set(1.06, 2.22, 0);
+      const rArm = new THREE.Mesh(armGeo, this.armorMat);
+      rArm.position.y = -0.62;
+      rArm.castShadow = true;
+      const rFist = new THREE.Mesh(fistGeo, darkJointMat);
+      rFist.position.y = -1.32;
+      rFist.castShadow = true;
+      this.rightArmPivot.add(rArm, rFist);
 
-    this.bodyGroup.add(
-      this.leftLegPivot,
-      this.rightLegPivot,
-      pelvis,
-      torso,
-      core,
-      head,
-      visor,
-      lPauldron,
-      rPauldron,
-      this.leftArmPivot,
-      this.rightArmPivot,
-    );
-    const golemOutline = applyCartoonOutlines(this.bodyGroup, {
-      thickness: 0.036,
-      colorHex: 0x140f0c,
-      minRadius: 0.14,
-    });
-    if (golemOutline) {
-      this.trackMat(golemOutline);
+      this.bodyGroup.add(
+        this.leftLegPivot,
+        this.rightLegPivot,
+        pelvis,
+        torso,
+        core,
+        head,
+        visor,
+        lPauldron,
+        rPauldron,
+        this.leftArmPivot,
+        this.rightArmPivot,
+      );
+      const golemOutline = applyCartoonOutlines(this.bodyGroup, {
+        thickness: 0.036,
+        colorHex: 0x140f0c,
+        minRadius: 0.14,
+      });
+      if (golemOutline) {
+        this.trackMat(golemOutline);
+      }
     }
 
     // Slam ground telegraph (outer boundary ring + expanding progress disc)
@@ -562,6 +588,34 @@ export class IronGolemVisual {
     this.root.add(this.shockwaveMesh);
   }
 
+  private playGlbAction(
+    name: string,
+    options?: { loop?: boolean; timeScale?: number; fade?: number },
+  ): void {
+    const action = this.glbActions.get(name);
+    if (!action) {
+      return;
+    }
+    const loop = options?.loop ?? true;
+    const timeScale = options?.timeScale ?? 1;
+    const fade = options?.fade ?? 0.12;
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.timeScale = timeScale;
+    if (this.activeGlbAction === name) {
+      return;
+    }
+    const prev = this.activeGlbAction ? this.glbActions.get(this.activeGlbAction) : null;
+    action.reset();
+    action.play();
+    if (prev && prev !== action && fade > 0) {
+      prev.crossFadeTo(action, fade, false);
+    } else if (prev && prev !== action) {
+      prev.stop();
+    }
+    this.activeGlbAction = name;
+  }
+
   public triggerShockwave(): void {
     this.shockwaveAge = 0;
     this.shockwaveMesh.visible = true;
@@ -579,9 +633,16 @@ export class IronGolemVisual {
 
     if (state === 'dead') {
       this.telegraphGroup.visible = false;
-      this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-7 * deltaSeconds));
-      this.bodyGroup.rotation.x = this.deathFall;
-      this.bodyGroup.position.y = Math.max(0.28, 0.45 * (1 - this.deathFall / (Math.PI / 2)));
+      if (this.glbMixer && this.glbActions.has('Death')) {
+        this.playGlbAction('Death', { loop: false, timeScale: 1.1, fade: 0.12 });
+        this.glbMixer.update(deltaSeconds);
+        this.bodyGroup.rotation.x = 0;
+        this.bodyGroup.position.y = 0;
+      } else {
+        this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-7 * deltaSeconds));
+        this.bodyGroup.rotation.x = this.deathFall;
+        this.bodyGroup.position.y = Math.max(0.28, 0.45 * (1 - this.deathFall / (Math.PI / 2)));
+      }
       const fadeScale = Math.max(0, 1 - Math.max(0, controller.getDeathTimer() - 0.9) / 0.6);
       this.root.scale.setScalar(Math.max(0.01, fadeScale));
       this.root.visible = controller.getDeathTimer() < 1.5;
@@ -591,7 +652,28 @@ export class IronGolemVisual {
       this.bodyGroup.rotation.x = 0;
       this.bodyGroup.position.y = 0;
 
-      if (state === 'slam_windup') {
+      if (this.glbMixer) {
+        if (state === 'slam_windup') {
+          const p = controller.getSlamWindupProgress();
+          this.telegraphGroup.visible = true;
+          this.telegraphFillMesh.scale.setScalar(Math.max(0.05, p));
+          this.telegraphOuterMat.opacity = 0.55 + Math.sin(p * Math.PI * 6) * 0.25;
+          this.bodyGroup.position.y = Math.sin(p * Math.PI) * 0.45;
+          this.playGlbAction('Jump', { loop: true, timeScale: 1.15, fade: 0.1 });
+        } else {
+          this.telegraphGroup.visible = false;
+          if (state === 'swipe_windup') {
+            this.playGlbAction('Punch', { loop: true, timeScale: 1.4, fade: 0.08 });
+          } else if (state === 'recover') {
+            this.playGlbAction('Idle', { loop: true, timeScale: 0.85, fade: 0.14 });
+          } else if (controller.isMoving()) {
+            this.playGlbAction('Walk', { loop: true, timeScale: 1.25, fade: 0.12 });
+          } else {
+            this.playGlbAction('Idle', { loop: true, timeScale: 1.0, fade: 0.14 });
+          }
+        }
+        this.glbMixer.update(deltaSeconds);
+      } else if (state === 'slam_windup') {
         const p = controller.getSlamWindupProgress();
         this.telegraphGroup.visible = true;
         this.telegraphFillMesh.scale.setScalar(Math.max(0.05, p));
@@ -623,7 +705,15 @@ export class IronGolemVisual {
       }
     }
 
-    if (controller.isHitFlashing()) {
+    if (this.glbMaterials.length > 0) {
+      if (controller.isHitFlashing()) {
+        setMaterialsEmissive(this.glbMaterials, 0xffffff, 0.85);
+      } else if (state === 'slam_windup') {
+        setMaterialsEmissive(this.glbMaterials, 0xff5a2e, 0.48);
+      } else {
+        setMaterialsEmissive(this.glbMaterials, 0x000000, 0);
+      }
+    } else if (controller.isHitFlashing()) {
       this.armorMat.emissive.setHex(0xffffff);
       this.armorMat.emissiveIntensity = 0.85;
     } else if (state === 'slam_windup') {
@@ -1056,10 +1146,13 @@ export class ButcherVisual {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
+  private readonly rigAnimator: ProceduralRigAnimator | null = null;
+  private readonly glbMaterials: THREE.MeshStandardMaterial[] = [];
+
   private stridePhase = 0;
   private deathFall = 0;
 
-  public constructor(spinRadius: number) {
+  public constructor(spinRadius: number, quaternius?: QuaterniusAssetRegistry | null) {
     this.root.name = 'butcher-root';
     this.root.add(this.bodyGroup);
 
@@ -1085,98 +1178,116 @@ export class ButcherVisual {
       }),
     );
 
-    const legGeo = this.trackGeo(createTaperedLimbGeometry(0.2, 0.14, 0.92, 16));
-    this.leftLegPivot.position.set(-0.3, 0.92, 0);
-    const lLeg = new THREE.Mesh(legGeo, pantsMat);
-    lLeg.position.y = -0.46;
-    lLeg.castShadow = true;
-    this.leftLegPivot.add(lLeg);
+    const butcherInst = quaternius?.instantiateCharacter('q-boss-butcher', 2.8) ?? null;
+    if (butcherInst && quaternius) {
+      butcherInst.group.scale.set(1.2, 1.0, 1.15);
+      this.bodyGroup.add(butcherInst.group);
+      this.glbMaterials.push(...butcherInst.materials);
+      for (const m of butcherInst.materials) {
+        this.trackMat(m);
+      }
+      this.rigAnimator = new ProceduralRigAnimator(butcherInst.group, butcherInst.model);
+      const axe = quaternius.instantiateStatic('q-butcher-axe', { targetHeight: 1.75 });
+      if (axe) {
+        attachPropToBone(butcherInst.group, butcherInst.model, 'Hand.R', axe, {
+          offsetMeters: [0, -0.06, 0.1],
+          eulerRad: [Math.PI / 2, 0, 0],
+        });
+      }
+    } else {
+      const legGeo = this.trackGeo(createTaperedLimbGeometry(0.2, 0.14, 0.92, 16));
+      this.leftLegPivot.position.set(-0.3, 0.92, 0);
+      const lLeg = new THREE.Mesh(legGeo, pantsMat);
+      lLeg.position.y = -0.46;
+      lLeg.castShadow = true;
+      this.leftLegPivot.add(lLeg);
 
-    this.rightLegPivot.position.set(0.3, 0.92, 0);
-    const rLeg = new THREE.Mesh(legGeo, pantsMat);
-    rLeg.position.y = -0.46;
-    rLeg.castShadow = true;
-    this.rightLegPivot.add(rLeg);
+      this.rightLegPivot.position.set(0.3, 0.92, 0);
+      const rLeg = new THREE.Mesh(legGeo, pantsMat);
+      rLeg.position.y = -0.46;
+      rLeg.castShadow = true;
+      this.rightLegPivot.add(rLeg);
 
-    const torso = new THREE.Mesh(
-      this.trackGeo(createTaperedTorsoGeometry(0.66, 0.5, 1.16, 0.78, 7)),
-      this.apronMat,
-    );
-    torso.position.set(0, 1.54, 0);
-    torso.castShadow = true;
+      const torso = new THREE.Mesh(
+        this.trackGeo(createTaperedTorsoGeometry(0.66, 0.5, 1.16, 0.78, 7)),
+        this.apronMat,
+      );
+      torso.position.set(0, 1.54, 0);
+      torso.castShadow = true;
 
-    const head = new THREE.Mesh(
-      this.trackGeo(createSculptedHeadGeometry(0.31)),
-      skinMat,
-    );
-    head.position.set(0, 2.38, 0);
-    head.castShadow = true;
+      const head = new THREE.Mesh(
+        this.trackGeo(createSculptedHeadGeometry(0.31)),
+        skinMat,
+      );
+      head.position.set(0, 2.38, 0);
+      head.castShadow = true;
 
-    const mask = new THREE.Mesh(
-      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.31, 0.28, 0.24, 7))),
-      pantsMat,
-    );
-    mask.position.set(0, 2.26, 0.02);
+      const mask = new THREE.Mesh(
+        this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.31, 0.28, 0.24, 7))),
+        pantsMat,
+      );
+      mask.position.set(0, 2.26, 0.02);
 
-    // Glaring Butcher eyes & angry brow ridge
-    const bEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffd275 }));
-    const bEyeGeo = this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.055, 0)));
-    const bBrowGeo = this.trackGeo(createTaperedLimbGeometry(0.024, 0.018, 0.16, 4));
-    for (const ex of [-0.12, 0.12]) {
-      const bEye = new THREE.Mesh(bEyeGeo, bEyeMat);
-      bEye.position.set(ex, 2.45, 0.27);
-      bEye.scale.set(1.1, 0.75, 0.5);
-      const bBrow = new THREE.Mesh(bBrowGeo, pantsMat);
-      bBrow.position.set(ex, 2.52, 0.28);
-      bBrow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.3 : 0.3);
-      this.bodyGroup.add(bEye, bBrow);
-    }
+      // Glaring Butcher eyes & angry brow ridge
+      const bEyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffd275 }));
+      const bEyeGeo = this.trackGeo(toFlatFaceted(new THREE.OctahedronGeometry(0.055, 0)));
+      const bBrowGeo = this.trackGeo(createTaperedLimbGeometry(0.024, 0.018, 0.16, 4));
+      for (const ex of [-0.12, 0.12]) {
+        const bEye = new THREE.Mesh(bEyeGeo, bEyeMat);
+        bEye.position.set(ex, 2.45, 0.27);
+        bEye.scale.set(1.1, 0.75, 0.5);
+        const bBrow = new THREE.Mesh(bBrowGeo, pantsMat);
+        bBrow.position.set(ex, 2.52, 0.28);
+        bBrow.rotation.z = Math.PI / 2 + (ex < 0 ? -0.3 : 0.3);
+        this.bodyGroup.add(bEye, bBrow);
+      }
 
-    const armGeo = this.trackGeo(createTaperedLimbGeometry(0.18, 0.13, 0.96, 6));
-    this.leftArmPivot.position.set(-0.76, 1.94, 0);
-    const lArm = new THREE.Mesh(armGeo, skinMat);
-    lArm.position.y = -0.42;
-    lArm.castShadow = true;
-    this.leftArmPivot.add(lArm);
+      const armGeo = this.trackGeo(createTaperedLimbGeometry(0.18, 0.13, 0.96, 6));
+      this.leftArmPivot.position.set(-0.76, 1.94, 0);
+      const lArm = new THREE.Mesh(armGeo, skinMat);
+      lArm.position.y = -0.42;
+      lArm.castShadow = true;
+      this.leftArmPivot.add(lArm);
 
-    this.rightArmPivot.position.set(0.76, 1.94, 0);
-    const rArm = new THREE.Mesh(armGeo, skinMat);
-    rArm.position.y = -0.42;
-    rArm.castShadow = true;
+      this.rightArmPivot.position.set(0.76, 1.94, 0);
+      const rArm = new THREE.Mesh(armGeo, skinMat);
+      rArm.position.y = -0.42;
+      rArm.castShadow = true;
 
-    // Oversized faceted meat cleaver
-    const cleaverHandle = new THREE.Mesh(
-      this.trackGeo(createTaperedLimbGeometry(0.055, 0.065, 0.44, 6)),
-      pantsMat,
-    );
-    cleaverHandle.rotation.x = Math.PI / 2;
-    cleaverHandle.position.set(0, -0.78, 0.32);
-    const cleaverBlade = new THREE.Mesh(
-      this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.16, 0.26, 1.25, 4))),
-      steelMat,
-    );
-    cleaverBlade.scale.set(0.24, 1, 1.2);
-    cleaverBlade.rotation.x = Math.PI / 2;
-    cleaverBlade.position.set(0, -0.72, 1.05);
-    cleaverBlade.castShadow = true;
-    this.rightArmPivot.add(rArm, cleaverHandle, cleaverBlade);
+      // Oversized faceted meat cleaver
+      const cleaverHandle = new THREE.Mesh(
+        this.trackGeo(createTaperedLimbGeometry(0.055, 0.065, 0.44, 6)),
+        pantsMat,
+      );
+      cleaverHandle.rotation.x = Math.PI / 2;
+      cleaverHandle.position.set(0, -0.78, 0.32);
+      const cleaverBlade = new THREE.Mesh(
+        this.trackGeo(toFlatFaceted(new THREE.CylinderGeometry(0.16, 0.26, 1.25, 4))),
+        steelMat,
+      );
+      cleaverBlade.scale.set(0.24, 1, 1.2);
+      cleaverBlade.rotation.x = Math.PI / 2;
+      cleaverBlade.position.set(0, -0.72, 1.05);
+      cleaverBlade.castShadow = true;
+      this.rightArmPivot.add(rArm, cleaverHandle, cleaverBlade);
 
-    this.bodyGroup.add(
-      this.leftLegPivot,
-      this.rightLegPivot,
-      torso,
-      head,
-      mask,
-      this.leftArmPivot,
-      this.rightArmPivot,
-    );
-    const butcherOutline = applyCartoonOutlines(this.bodyGroup, {
-      thickness: 0.034,
-      colorHex: 0x140f0c,
-      minRadius: 0.13,
-    });
-    if (butcherOutline) {
-      this.trackMat(butcherOutline);
+      this.bodyGroup.add(
+        this.leftLegPivot,
+        this.rightLegPivot,
+        torso,
+        head,
+        mask,
+        this.leftArmPivot,
+        this.rightArmPivot,
+      );
+      const butcherOutline = applyCartoonOutlines(this.bodyGroup, {
+        thickness: 0.034,
+        colorHex: 0x140f0c,
+        minRadius: 0.13,
+      });
+      if (butcherOutline) {
+        this.trackMat(butcherOutline);
+      }
     }
 
     // Charge lane telegraph along local +Z
@@ -1250,15 +1361,44 @@ export class ButcherVisual {
         this.spinRingMesh.visible = true;
         this.spinRingMat.color.setHex(0xff5a3d);
         this.spinRingMat.opacity = 0.42;
-        this.rightArmPivot.rotation.x += (-1.5 - this.rightArmPivot.rotation.x) * blend;
+        if (this.rigAnimator) {
+          this.rigAnimator.setBoneRootEuler('UpperArm.R', -1.55, 0, 0.35);
+          this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.4, 0, -1.1);
+          this.rigAnimator.setBoneRootEuler('UpperLeg.L', 0, 0, 0);
+          this.rigAnimator.setBoneRootEuler('UpperLeg.R', 0, 0, 0);
+        } else {
+          this.rightArmPivot.rotation.x += (-1.5 - this.rightArmPivot.rotation.x) * blend;
+        }
       } else if (state === 'spinning') {
         this.spinRingMesh.visible = true;
         this.spinRingMat.color.setHex(0xffd27a);
         this.spinRingMat.opacity = 0.72;
-        this.rightArmPivot.rotation.x = -1.55;
+        if (this.rigAnimator) {
+          this.rigAnimator.setBoneRootEuler('UpperArm.R', -1.55, 0, 0.1);
+          this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.5, 0, -0.9);
+        } else {
+          this.rightArmPivot.rotation.x = -1.55;
+        }
       } else {
         this.spinRingMesh.visible = false;
-        if (state === 'swipe_windup') {
+        if (this.rigAnimator) {
+          if (state === 'swipe_windup') {
+            this.rigAnimator.setBoneRootEuler('UpperArm.R', -2.35, 0, 0.3);
+            this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.5, 0, -1.0);
+          } else if (controller.isMoving()) {
+            this.stridePhase += deltaSeconds * (state === 'charging' ? 14 : 7.2);
+            const swing = Math.sin(this.stridePhase) * 0.56;
+            this.rigAnimator.setBoneRootEuler('UpperLeg.L', swing, 0, 0);
+            this.rigAnimator.setBoneRootEuler('UpperLeg.R', -swing, 0, 0);
+            this.rigAnimator.setBoneRootEuler('UpperArm.L', -swing * 0.65 - 0.15, 0, -1.15);
+            this.rigAnimator.setBoneRootEuler('UpperArm.R', swing * 0.55 - 0.3, 0, 1.15);
+          } else {
+            this.rigAnimator.setBoneRootEuler('UpperLeg.L', 0, 0, 0);
+            this.rigAnimator.setBoneRootEuler('UpperLeg.R', 0, 0, 0);
+            this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.15, 0, -1.15);
+            this.rigAnimator.setBoneRootEuler('UpperArm.R', -0.35, 0, 1.15);
+          }
+        } else if (state === 'swipe_windup') {
           this.rightArmPivot.rotation.x += (-2.3 - this.rightArmPivot.rotation.x) * blend;
         } else if (controller.isMoving()) {
           this.stridePhase += deltaSeconds * (state === 'charging' ? 14 : 7.2);
@@ -1276,7 +1416,15 @@ export class ButcherVisual {
       }
     }
 
-    if (controller.isHitFlashing()) {
+    if (this.glbMaterials.length > 0) {
+      if (controller.isHitFlashing()) {
+        setMaterialsEmissive(this.glbMaterials, 0xffffff, 0.85);
+      } else if (state === 'charge_windup' || state === 'spin_windup') {
+        setMaterialsEmissive(this.glbMaterials, 0xff4a33, 0.48);
+      } else {
+        setMaterialsEmissive(this.glbMaterials, 0x000000, 0);
+      }
+    } else if (controller.isHitFlashing()) {
       this.apronMat.emissive.setHex(0xffffff);
       this.apronMat.emissiveIntensity = 0.85;
     } else if (state === 'charge_windup' || state === 'spin_windup') {

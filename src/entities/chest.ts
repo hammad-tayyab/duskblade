@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ArenaBounds } from '../data';
 import { applyCartoonOutlines, createCartoonOutlineMaterial } from '../render/lowpoly';
+import type { QuaterniusAssetRegistry } from '../render/quaternius-assets';
 import type { ChestKind } from '../systems/chests';
 import type { Vec3 } from '../systems/physics';
 
@@ -22,6 +23,9 @@ interface InternalChest {
   group: THREE.Group;
   lidPivot: THREE.Group;
   beaconMesh: THREE.Mesh;
+  closedModel?: THREE.Object3D;
+  openedModel?: THREE.Object3D;
+  ownedMaterials?: THREE.Material[];
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -47,12 +51,14 @@ export class ChestManager {
   private readonly materials: Map<string, THREE.MeshStandardMaterial | THREE.MeshBasicMaterial> =
     new Map();
 
+  private readonly quaternius: QuaterniusAssetRegistry | null;
   private chests: InternalChest[] = [];
   private nextId = 1;
   private elapsedSeconds = 0;
   private disposed = false;
 
-  public constructor(arenaBounds: ArenaBounds) {
+  public constructor(arenaBounds: ArenaBounds, quaternius?: QuaterniusAssetRegistry | null) {
+    this.quaternius = quaternius ?? null;
     this.group.name = 'chests-group';
     this.maxBoundX = Math.max(2, arenaBounds.halfWidth - 2.0);
     this.maxBoundZ = Math.max(2, arenaBounds.halfDepth - 2.0);
@@ -156,6 +162,63 @@ export class ChestManager {
     chestGroup.name = `chest-${kind}-${id}`;
     chestGroup.position.set(x, 0, z);
 
+    const lidPivot = new THREE.Group();
+    const beaconMesh = new THREE.Mesh(this.beaconGeo, beaconMat);
+    beaconMesh.position.y = 2.1;
+
+    const qReg = this.quaternius;
+    if (qReg?.has('q-chest-closed') && qReg.has('q-chest-open') && qReg.has('q-chest-gold')) {
+      const overrides: Record<string, number> =
+        kind === 'timed'
+          ? { Wood: 0x2b686c, Metal: 0xf0ca54 }
+          : kind === 'boss'
+            ? { Wood: 0x352a40, DarkMetal: 0x221c29, Metal: 0xea9144 }
+            : { Metal: 0xd9a444 };
+      const closedModel = qReg.instantiateStatic('q-chest-closed', {
+        targetHeight: 0.9,
+        materialColorOverrides: overrides,
+      });
+      const openedModel = qReg.instantiateStatic(
+        kind === 'wave' ? 'q-chest-open' : 'q-chest-gold',
+        {
+          targetHeight: 1.06,
+          materialColorOverrides: overrides,
+        },
+      );
+      if (closedModel && openedModel) {
+        openedModel.visible = false;
+        const ownedMaterials: THREE.Material[] = [];
+        for (const obj of [closedModel, openedModel]) {
+          obj.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              const ms = Array.isArray(child.material) ? child.material : [child.material];
+              for (const m of ms) ownedMaterials.push(m);
+            }
+          });
+        }
+        chestGroup.add(closedModel, openedModel, beaconMesh);
+        if (kind === 'boss') {
+          chestGroup.scale.setScalar(1.22);
+        }
+        this.group.add(chestGroup);
+        this.chests.push({
+          id,
+          kind,
+          position: { x, y: 0, z },
+          cost: Math.max(0, Math.floor(cost)),
+          opened: false,
+          openAnim: 0,
+          group: chestGroup,
+          lidPivot,
+          beaconMesh,
+          closedModel,
+          openedModel,
+          ownedMaterials,
+        });
+        return id;
+      }
+    }
+
     const base = new THREE.Mesh(this.baseGeo, bodyMat);
     base.position.y = 0.28;
     base.castShadow = true;
@@ -196,7 +259,6 @@ export class ChestManager {
     chestGroup.add(keyhole);
 
     // Hinged beveled arched lid pivot at rear top edge of base
-    const lidPivot = new THREE.Group();
     lidPivot.position.set(0, 0.56, -0.4);
     const lid = new THREE.Mesh(this.lidGeo, bodyMat);
     lid.position.set(0, 0.08, 0.4);
@@ -211,11 +273,7 @@ export class ChestManager {
       lidBand.position.set(bx, 0.16, 0.4);
       lidPivot.add(lidBand);
     }
-    chestGroup.add(lidPivot);
-
-    const beaconMesh = new THREE.Mesh(this.beaconGeo, beaconMat);
-    beaconMesh.position.y = 2.1;
-    chestGroup.add(beaconMesh);
+    chestGroup.add(lidPivot, beaconMesh);
 
     applyCartoonOutlines(chestGroup, { sharedMaterial: this.outlineMat, minRadius: 0.16 });
 
@@ -269,6 +327,10 @@ export class ChestManager {
     chest.opened = true;
     chest.openAnim = 0;
     chest.beaconMesh.visible = false;
+    if (chest.closedModel && chest.openedModel) {
+      chest.closedModel.visible = false;
+      chest.openedModel.visible = true;
+    }
     return {
       id: chest.id,
       kind: chest.kind,
@@ -325,6 +387,7 @@ export class ChestManager {
           chest.group.scale.setScalar(baseScale * shrink);
         }
         if (chest.openAnim >= 1.0) {
+          this.disposeChestOwnedMaterials(chest);
           this.group.remove(chest.group);
           this.chests.splice(i, 1);
         }
@@ -334,9 +397,16 @@ export class ChestManager {
 
   public clear(): void {
     for (const chest of this.chests) {
+      this.disposeChestOwnedMaterials(chest);
       this.group.remove(chest.group);
     }
     this.chests = [];
+  }
+
+  private disposeChestOwnedMaterials(chest: InternalChest): void {
+    if (!chest.ownedMaterials) return;
+    for (const m of chest.ownedMaterials) m.dispose();
+    chest.ownedMaterials.length = 0;
   }
 
   public dispose(): void {

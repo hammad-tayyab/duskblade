@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { ArenaBounds } from '../data';
-import { applyFoliageSSS, applySnowIceSSS } from './pbr-materials';
+import { applySnowIceSSS } from './pbr-materials';
+import type {
+  QuaterniusAssetRegistry,
+  QuaterniusModelId,
+  UniformInstancedPlacement,
+} from './quaternius-assets';
 import type { MapMood } from './sky';
 
 export interface InstancedPlacement {
@@ -410,14 +415,54 @@ export function buildInstancedMesh(
     mesh.setMatrixAt(i, _dummy.matrix);
   }
   mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingBox();
   mesh.computeBoundingSphere();
   return mesh;
 }
 
 /**
- * Adds a dramatic multi-ring faceted low-poly mountain & hillside backdrop around any map
- * beyond the playable bounds so the setting sun glows over sculpted silhouettes.
- * Uses InstancedMesh (3-4 draw calls total, castShadow = false) for high FPS.
+ * Freezes local & world matrix auto-updates on static world subtrees so Three.js skips
+ * hundreds of redundant per-frame matrix multiplications. Any object with
+ * `userData.dynamicTransform === true` (and its ancestors) remains live.
+ */
+export function freezeStaticTransforms(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const dynamicAncestors = new Set<THREE.Object3D>();
+  root.traverse((obj) => {
+    if (obj.userData?.dynamicTransform) {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        dynamicAncestors.add(cur);
+        cur = cur.parent;
+      }
+    }
+  });
+  root.traverse((obj) => {
+    if (!dynamicAncestors.has(obj)) {
+      obj.matrixAutoUpdate = false;
+      obj.matrixWorldAutoUpdate = false;
+    }
+  });
+}
+
+export interface HorizonVistaHandle {
+  group: THREE.Group;
+  update: (dt: number, elapsedSeconds: number, reducedMotion: boolean) => void;
+}
+
+interface ChimneyPuff {
+  mesh: THREE.Mesh;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  phase: number;
+  riseSpeed: number;
+}
+
+/**
+ * Builds a lush, multi-layered, lively low-poly mountain valley & hillside village backdrop
+ * around any map beyond the playable bounds using instanced Quaternius CC0 mountains, forests,
+ * hilltop hamlets, turning windmills, and rising chimney smoke wisps.
  */
 export function addLowPolyHorizonVista(
   parent: THREE.Object3D,
@@ -425,149 +470,532 @@ export function addLowPolyHorizonVista(
   bounds: ArenaBounds,
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
-): void {
+  quaternius?: QuaterniusAssetRegistry | null,
+): HorizonVistaHandle {
   const vista = new THREE.Group();
   vista.name = `horizon-vista-${mood}`;
 
-  const peakGeo = trackGeo(createMountainPeakGeometry(24, 34, mood === 'snow' ? 11 : mood === 'urban' ? 5 : 3));
-  const hillGeo = trackGeo(createMountainPeakGeometry(22, 14, mood === 'countryside' ? 19 : 7));
-  const distantPineGeo = trackGeo(createJaggedPineTierGeometry(2.6, 8.2, 6, 4));
+  const spinningBlades: Array<{ obj: THREE.Object3D; speed: number }> = [];
+  const chimneyPuffs: ChimneyPuff[] = [];
+
+  const outerR = Math.max(bounds.halfWidth, bounds.halfDepth);
 
   const colors: Record<
     MapMood,
-    { mountain: number; hill: number; cap: number | null; pine: number }
+    {
+      mountain: number;
+      hillBright: number;
+      hillMid: number;
+      cap: number | null;
+      pine: number;
+      mountainOverrides: Record<string, number>;
+      ridgeOverrides: Record<string, number>;
+    }
   > = {
     urban: {
-      mountain: 0x5c4d63,
-      hill: 0x4f5c47,
-      cap: null,
-      pine: 0x384d3a,
+      mountain: 0x708ca6,
+      hillBright: 0x67a144,
+      hillMid: 0x528839,
+      cap: 0xf4f8fc,
+      pine: 0x456f40,
+      mountainOverrides: { Stone: 0x758da6, Snow: 0xf4f8fc, Dirt: 0x5b9640 },
+      ridgeOverrides: { Stone: 0x7c93a8, Snow: 0xedf4fa, Dirt: 0x629e44 },
     },
     countryside: {
-      mountain: 0x6c6678,
-      hill: 0x527d3e,
-      cap: 0xeadcd2,
-      pine: 0x355c34,
+      mountain: 0x7392ad,
+      hillBright: 0x6ea844,
+      hillMid: 0x58913b,
+      cap: 0xf4f8fc,
+      pine: 0x41703e,
+      mountainOverrides: { Stone: 0x7892ab, Snow: 0xf5f9fc, Dirt: 0x64a042 },
+      ridgeOverrides: { Stone: 0x8299ad, Snow: 0xeef5fb, Dirt: 0x6ca848 },
     },
     snow: {
-      mountain: 0x62738c,
-      hill: 0x8ea3ba,
-      cap: 0xf6ece8,
-      pine: 0x2c4f49,
+      mountain: 0x7892ad,
+      hillBright: 0xe2eef8,
+      hillMid: 0xc2d6e8,
+      cap: 0xf6faff,
+      pine: 0x355c54,
+      mountainOverrides: { Stone: 0x768ea8, Snow: 0xf6faff, Dirt: 0xdbe8f4 },
+      ridgeOverrides: { Stone: 0x8096ae, Snow: 0xf2f7fc, Dirt: 0xd2e2f0 },
+    },
+    swamp: {
+      mountain: 0x62828a,
+      hillBright: 0x5c9149,
+      hillMid: 0x45733c,
+      cap: 0xdceae6,
+      pine: 0x365e40,
+      mountainOverrides: { Stone: 0x64828a, Snow: 0xe0eee9, Dirt: 0x4c7e3e },
+      ridgeOverrides: { Stone: 0x6e8a90, Snow: 0xd6e6e0, Dirt: 0x568a44 },
     },
   };
 
   const cfg = colors[mood];
-  const mountainMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: cfg.mountain, roughness: 0.94, metalness: 0.02 }),
+
+  // 1. Lush undulating rolling foothills bridging the arena edge to the surrounding alpine range
+  const moundGeo = trackGeo(perturbGeometry(new THREE.IcosahedronGeometry(16, 2), 0.14, mood === 'snow' ? 17 : 9, 0.3));
+  const hillBrightMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: cfg.hillBright,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+      flatShading: true,
+    }),
   );
-  const hillMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: cfg.hill, roughness: 0.95, metalness: 0.02 }),
+  const hillMidMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: cfg.hillMid,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+      flatShading: true,
+    }),
   );
-  const pineMat = trackMat(
-    applyFoliageSSS(
-      new THREE.MeshStandardMaterial({ color: cfg.pine, roughness: 0.86, metalness: 0.02 }),
-      mood === 'snow' ? 0x6ea39b : 0x7db856,
-    ),
-  );
 
-  const outerR = Math.max(bounds.halfWidth, bounds.halfDepth);
-  const mountainPlacements: InstancedPlacement[] = [];
-  const capPlacements: InstancedPlacement[] = [];
-  const hillPlacements: InstancedPlacement[] = [];
-  const pinePlacements: InstancedPlacement[] = [];
-
-  // Far jagged mountain range ring (leaves slightly lower pass in sun direction so setting sun peeks gloriously!)
-  const peakCount = 22;
-  for (let i = 0; i < peakCount; i += 1) {
-    const angle = (i / peakCount) * Math.PI * 2 + 0.14;
-    const seed = (i * 131 + 17) % 97;
-    const dist = outerR + 46 + (seed % 4) * 7;
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
-    const heightMult =
-      mood === 'snow'
-        ? 0.95 + (seed % 5) * 0.2
-        : mood === 'urban'
-          ? 0.58 + (seed % 4) * 0.16
-          : 0.72 + (seed % 4) * 0.18;
-    const widthMult = 1.05 + (seed % 3) * 0.28;
-    const y = 34 * heightMult * 0.42 - 3.5;
-
-    mountainPlacements.push({
-      x,
-      y,
-      z,
-      rotY: seed * 0.47,
-      scaleX: widthMult,
-      scaleY: heightMult,
-      scaleZ: widthMult * (0.9 + (seed % 2) * 0.2),
-    });
-
-    if (cfg.cap !== null && (mood === 'snow' || i % 2 === 0)) {
-      capPlacements.push({
-        x,
-        y: y + 34 * heightMult * 0.31,
-        z,
-        rotY: seed * 0.47,
-        scaleX: widthMult * 0.44,
-        scaleY: heightMult * 0.42,
-        scaleZ: widthMult * (0.9 + (seed % 2) * 0.2) * 0.44,
-      });
-    }
-  }
-
-  // Mid-ground rolling faceted foothills
-  const hillCount = 24;
-  for (let i = 0; i < hillCount; i += 1) {
-    const angle = (i / hillCount) * Math.PI * 2;
+  const brightHillPlacements: InstancedPlacement[] = [];
+  const midHillPlacements: InstancedPlacement[] = [];
+  const hillRingCount = 28;
+  for (let i = 0; i < hillRingCount; i += 1) {
+    const angle = (i / hillRingCount) * Math.PI * 2 + (i % 2) * 0.04;
     const seed = (i * 89 + 23) % 83;
-    const dist = outerR + 22 + (seed % 3) * 6.5;
-    const sx = 0.95 + (seed % 4) * 0.22;
-    const sy = 0.65 + (seed % 3) * 0.24;
-    hillPlacements.push({
+    const dist = outerR + 26 + (seed % 4) * 6.0;
+    const sx = 1.05 + (seed % 4) * 0.18;
+    const sy = 0.52 + (seed % 4) * 0.18;
+    const placement: InstancedPlacement = {
       x: Math.cos(angle) * dist,
-      y: 14 * sy * 0.35 - 2.2,
+      y: -1.4 + sy * 1.1,
       z: Math.sin(angle) * dist,
       rotY: seed * 0.63,
       scaleX: sx,
       scaleY: sy,
-      scaleZ: sx,
-    });
+      scaleZ: sx * (0.85 + (seed % 3) * 0.12),
+    };
+    if (i % 2 === 0) {
+      brightHillPlacements.push(placement);
+    } else {
+      midHillPlacements.push(placement);
+    }
   }
-
-  // Distant low-poly evergreen silhouette clusters ringing just beyond the perimeter
-  const pineCount = 44;
-  for (let i = 0; i < pineCount; i += 1) {
-    const angle = (i / pineCount) * Math.PI * 2 + (i % 2) * 0.04;
-    const seed = (i * 61 + 11) % 79;
-    const dist = outerR + 10.5 + (seed % 5) * 3.8;
-    const s = 0.72 + (seed % 4) * 0.22;
-    pinePlacements.push({
+  // Outer valley apron ridges behind the inner foothills
+  for (let i = 0; i < 22; i += 1) {
+    const angle = (i / 22) * Math.PI * 2 + 0.13;
+    const seed = (i * 71 + 41) % 79;
+    const dist = outerR + 50 + (seed % 3) * 7.5;
+    const sx = 1.35 + (seed % 3) * 0.22;
+    const sy = 0.78 + (seed % 4) * 0.22;
+    midHillPlacements.push({
       x: Math.cos(angle) * dist,
-      y: 4.1 * s - 0.6,
+      y: -1.8 + sy * 1.4,
       z: Math.sin(angle) * dist,
-      rotY: seed * 0.9,
-      scaleX: s,
-      scaleY: s * (0.95 + (seed % 3) * 0.14),
-      scaleZ: s,
+      rotY: seed * 0.51,
+      scaleX: sx,
+      scaleY: sy,
+      scaleZ: sx * 0.92,
     });
   }
+  vista.add(
+    buildInstancedMesh(moundGeo, hillBrightMat, brightHillPlacements, { name: `vista-hills-bright-${mood}` }),
+    buildInstancedMesh(moundGeo, hillMidMat, midHillPlacements, { name: `vista-hills-mid-${mood}` }),
+  );
 
-  vista.add(buildInstancedMesh(peakGeo, mountainMat, mountainPlacements, { name: `vista-peaks-${mood}` }));
-  if (cfg.cap !== null && capPlacements.length > 0) {
-    const capMat = trackMat(
-      applySnowIceSSS(
-        new THREE.MeshStandardMaterial({ color: cfg.cap, roughness: 0.78, metalness: 0.04 }),
-        0xffe4cc,
-      ),
+  // 2. Majestic 2-tier Quaternius CC0 Alpine Mountain Ranges (instanced, 3-4 draw calls total)
+  const useQuaterniusMountains = Boolean(
+    quaternius &&
+      quaternius.has('q-mountain-group-1') &&
+      quaternius.has('q-mountain-group-2') &&
+      quaternius.has('q-mountain-single'),
+  );
+
+  if (useQuaterniusMountains && quaternius) {
+    const farG1: UniformInstancedPlacement[] = [];
+    const farG2: UniformInstancedPlacement[] = [];
+    const midSingle: UniformInstancedPlacement[] = [];
+
+    const farCount = 24;
+    for (let i = 0; i < farCount; i += 1) {
+      const angle = (i / farCount) * Math.PI * 2 + 0.1;
+      const seed = (i * 131 + 17) % 97;
+      const dist = outerR + 82 + (seed % 4) * 10.0;
+      const baseH = mood === 'snow' ? 42 : mood === 'countryside' ? 36 : 34;
+      const h = baseH + (seed % 5) * 4.0;
+      const entry: UniformInstancedPlacement = {
+        x: Math.cos(angle) * dist,
+        y: -2.0,
+        z: Math.sin(angle) * dist,
+        targetHeight: h,
+        rotY: seed * 0.67,
+        scaleXZ: 1.05 + (seed % 3) * 0.14,
+      };
+      if (i % 2 === 0) {
+        farG1.push(entry);
+      } else {
+        farG2.push(entry);
+      }
+    }
+
+    const midCount = 16;
+    for (let i = 0; i < midCount; i += 1) {
+      const angle = (i / midCount) * Math.PI * 2 + 0.24;
+      const seed = (i * 107 + 29) % 89;
+      const dist = outerR + 60 + (seed % 3) * 7.0;
+      const baseH = mood === 'snow' ? 22 : 18;
+      const h = baseH + (seed % 4) * 2.6;
+      midSingle.push({
+        x: Math.cos(angle) * dist,
+        y: -1.6,
+        z: Math.sin(angle) * dist,
+        targetHeight: h,
+        rotY: seed * 0.83,
+        scaleXZ: 0.86 + (seed % 3) * 0.12,
+      });
+    }
+
+    const mtSpecs: Array<{
+      id: QuaterniusModelId;
+      list: UniformInstancedPlacement[];
+      overrides: Record<string, number>;
+      name: string;
+    }> = [
+      { id: 'q-mountain-group-1', list: farG1, overrides: cfg.mountainOverrides, name: `vista-q-mt1-${mood}` },
+      { id: 'q-mountain-group-2', list: farG2, overrides: cfg.mountainOverrides, name: `vista-q-mt2-${mood}` },
+      { id: 'q-mountain-single', list: midSingle, overrides: cfg.ridgeOverrides, name: `vista-q-mt3-${mood}` },
+    ];
+    for (const ms of mtSpecs) {
+      const res = quaternius.instantiateInstancedUniform(ms.id, ms.list, {
+        name: ms.name,
+        castShadow: false,
+        receiveShadow: false,
+        materialColorOverrides: ms.overrides,
+        roughness: 0.96,
+        envMapIntensity: 0.14,
+      });
+      if (res) {
+        for (const m of res.materials) trackMat(m);
+        vista.add(res.group);
+      }
+    }
+  } else {
+    // Procedural mountain fallback (used by unit tests without GLB registry)
+    const peakGeo = trackGeo(createMountainPeakGeometry(24, 34, mood === 'snow' ? 11 : mood === 'urban' ? 5 : 3));
+    const distantPineGeo = trackGeo(createJaggedPineTierGeometry(2.6, 8.2, 6, 4));
+    const mountainMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: cfg.mountain, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.15 }),
     );
-    vista.add(buildInstancedMesh(peakGeo, capMat, capPlacements, { name: `vista-caps-${mood}` }));
+    const pineMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: cfg.pine, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.15 }),
+    );
+    const mountainPlacements: InstancedPlacement[] = [];
+    const capPlacements: InstancedPlacement[] = [];
+    const pinePlacements: InstancedPlacement[] = [];
+    for (let i = 0; i < 22; i += 1) {
+      const angle = (i / 22) * Math.PI * 2 + 0.14;
+      const seed = (i * 131 + 17) % 97;
+      const dist = outerR + 46 + (seed % 4) * 7;
+      const heightMult =
+        mood === 'snow' ? 0.95 + (seed % 5) * 0.2 : mood === 'urban' ? 0.58 + (seed % 4) * 0.16 : 0.72 + (seed % 4) * 0.18;
+      const widthMult = 1.05 + (seed % 3) * 0.28;
+      const y = 34 * heightMult * 0.42 - 3.5;
+      mountainPlacements.push({
+        x: Math.cos(angle) * dist,
+        y,
+        z: Math.sin(angle) * dist,
+        rotY: seed * 0.47,
+        scaleX: widthMult,
+        scaleY: heightMult,
+        scaleZ: widthMult * (0.9 + (seed % 2) * 0.2),
+      });
+      if (cfg.cap !== null && (mood === 'snow' || i % 2 === 0)) {
+        capPlacements.push({
+          x: Math.cos(angle) * dist,
+          y: y + 34 * heightMult * 0.31,
+          z: Math.sin(angle) * dist,
+          rotY: seed * 0.47,
+          scaleX: widthMult * 0.44,
+          scaleY: heightMult * 0.42,
+          scaleZ: widthMult * (0.9 + (seed % 2) * 0.2) * 0.44,
+        });
+      }
+    }
+    for (let i = 0; i < 44; i += 1) {
+      const angle = (i / 44) * Math.PI * 2 + (i % 2) * 0.04;
+      const seed = (i * 61 + 11) % 79;
+      const dist = outerR + 10.5 + (seed % 5) * 3.8;
+      const s = 0.72 + (seed % 4) * 0.22;
+      pinePlacements.push({
+        x: Math.cos(angle) * dist,
+        y: 4.1 * s - 0.6,
+        z: Math.sin(angle) * dist,
+        rotY: seed * 0.9,
+        scaleX: s,
+        scaleY: s * (0.95 + (seed % 3) * 0.14),
+        scaleZ: s,
+      });
+    }
+    vista.add(buildInstancedMesh(peakGeo, mountainMat, mountainPlacements, { name: `vista-peaks-${mood}` }));
+    if (cfg.cap !== null && capPlacements.length > 0) {
+      const capMat = trackMat(
+        applySnowIceSSS(
+          new THREE.MeshStandardMaterial({ color: cfg.cap, roughness: 0.78, metalness: 0.04 }),
+          0xffe4cc,
+        ),
+      );
+      vista.add(buildInstancedMesh(peakGeo, capMat, capPlacements, { name: `vista-caps-${mood}` }));
+    }
+    vista.add(buildInstancedMesh(distantPineGeo, pineMat, pinePlacements, { name: `vista-pines-${mood}` }));
   }
-  vista.add(buildInstancedMesh(hillGeo, hillMat, hillPlacements, { name: `vista-hills-${mood}` }));
-  vista.add(buildInstancedMesh(distantPineGeo, pineMat, pinePlacements, { name: `vista-pines-${mood}` }));
+
+  // 3. Dense surrounding foothill forests, boulders & picturesque distant villages/windmills
+  if (quaternius) {
+    const forestSpecies: readonly QuaterniusModelId[] =
+      mood === 'snow'
+        ? ['q-tree-pine-snow-1', 'q-tree-pine-snow-2', 'q-tree-birch-snow-1', 'q-tree-pine-snow-1']
+        : mood === 'swamp'
+          ? ['q-willow-1', 'q-willow-2', 'q-willow-dead-1', 'q-tree-dead-1', 'q-tree-pine-1']
+          : mood === 'countryside'
+            ? ['q-tree-1', 'q-tree-2', 'q-tree-birch-1', 'q-tree-autumn-1', 'q-tree-pine-1', 'q-tree-pine-2']
+            : ['q-tree-1', 'q-tree-2', 'q-tree-birch-1', 'q-tree-autumn-1', 'q-tree-pine-1'];
+
+    const buckets = new Map<QuaterniusModelId, UniformInstancedPlacement[]>();
+    for (const sp of forestSpecies) {
+      if (!buckets.has(sp)) buckets.set(sp, []);
+    }
+
+    // Reserve visual clearings for hillside landmarks so trees frame them cleanly
+    const landmarkSpots: ReadonlyArray<{ x: number; z: number }> = [
+      { x: -17, z: -(outerR + 27) },
+      { x: 9, z: -(outerR + 25) },
+      { x: -(outerR + 26), z: -12 },
+      { x: outerR + 26, z: 14 },
+      { x: -14, z: outerR + 27 },
+    ];
+
+    const treeCount = 115;
+    for (let i = 0; i < treeCount; i += 1) {
+      const angle = (i / treeCount) * Math.PI * 2 + ((i * 19) % 13) * 0.006;
+      const seed = (i * 73 + 17) % 103;
+      const band = i % 3;
+      const dist =
+        band === 0
+          ? outerR + 9.5 + (seed % 5) * 2.2
+          : band === 1
+            ? outerR + 19.5 + (seed % 6) * 2.8
+            : outerR + 32.0 + (seed % 5) * 3.4;
+      const tx = Math.cos(angle) * dist;
+      const tz = Math.sin(angle) * dist;
+
+      // Leave gentle framing sightline right down North street center & around hilltop villages
+      if (tz < -outerR && Math.abs(tx) < 5.5 && dist < outerR + 24) {
+        continue;
+      }
+      let nearLandmark = false;
+      for (const lm of landmarkSpots) {
+        if (Math.hypot(tx - lm.x, tz - lm.z) < 9.5) {
+          nearLandmark = true;
+          break;
+        }
+      }
+      if (nearLandmark) {
+        continue;
+      }
+
+      const species = forestSpecies[seed % forestSpecies.length];
+      const hillRise = band === 0 ? 0.0 : band === 1 ? 0.6 + (seed % 3) * 0.7 : 1.4 + (seed % 4) * 0.85;
+      const h = (band === 2 ? 9.5 : 7.2) + (seed % 5) * 1.15;
+      buckets.get(species)?.push({
+        x: tx,
+        y: hillRise,
+        z: tz,
+        targetHeight: h,
+        rotY: seed * 0.77,
+      });
+    }
+
+    for (const [id, placements] of buckets.entries()) {
+      if (placements.length === 0) continue;
+      const res = quaternius.instantiateInstancedUniform(id, placements, {
+        name: `vista-forest-${id}-${mood}`,
+        castShadow: false,
+        receiveShadow: false,
+        roughness: 0.94,
+        envMapIntensity: 0.14,
+      });
+      if (res) {
+        for (const m of res.materials) trackMat(m);
+        vista.add(res.group);
+      }
+    }
+
+    // Scattered hillside boulders along the valley slopes
+    const rockId: QuaterniusModelId = mood === 'snow' ? 'q-rock-snow-1' : 'q-rock-moss-1';
+    const rockPlacements: UniformInstancedPlacement[] = [];
+    for (let i = 0; i < 36; i += 1) {
+      const angle = (i / 36) * Math.PI * 2 + 0.08;
+      const seed = (i * 53 + 7) % 89;
+      const dist = outerR + 13 + (seed % 5) * 4.5;
+      rockPlacements.push({
+        x: Math.cos(angle) * dist,
+        y: (seed % 3) * 0.45,
+        z: Math.sin(angle) * dist,
+        targetHeight: 2.2 + (seed % 4) * 0.85,
+        rotY: seed * 0.91,
+      });
+    }
+    const rockRes = quaternius.instantiateInstancedUniform(rockId, rockPlacements, {
+      name: `vista-rocks-${mood}`,
+      castShadow: false,
+      receiveShadow: false,
+      roughness: 0.95,
+      envMapIntensity: 0.14,
+    });
+    if (rockRes) {
+      for (const m of rockRes.materials) trackMat(m);
+      vista.add(rockRes.group);
+    }
+
+    // 4. Lively distant hillside landmarks (Swamp gets ruined keeps & watchtowers, never countryside windmills)
+    const distantBuildingOverrides: Record<string, number> | undefined =
+      mood === 'snow'
+        ? { RoofTiles: 0xeef5fc, RoofTiles_Red: 0xeef5fc, Walls: 0xe6eff7 }
+        : mood === 'swamp'
+          ? { RoofTiles: 0x48623d, RoofTiles_Red: 0x4d6940, Stone_Light: 0x869482, Stone_Dark: 0x4f5e4d }
+          : undefined;
+
+    const addDistantBuilding = (
+      id: QuaterniusModelId,
+      x: number,
+      y: number,
+      z: number,
+      targetHeight: number,
+      rotY: number,
+      spinBlades = false,
+      chimneyOffset?: [number, number, number],
+    ): void => {
+      const obj = quaternius.instantiateStatic(id, {
+        targetHeight,
+        materialColorOverrides: distantBuildingOverrides,
+      });
+      if (!obj) return;
+      obj.position.set(x, y, z);
+      obj.rotation.y = rotY;
+      obj.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.castShadow = false;
+          child.receiveShadow = false;
+        }
+        if (spinBlades && child.name === 'Mill_Blades') {
+          child.userData.dynamicTransform = true;
+          spinningBlades.push({ obj: child, speed: 0.55 + (Math.abs(x) % 3) * 0.08 });
+        }
+      });
+      vista.add(obj);
+
+      if (chimneyOffset) {
+        const smokeGeo = trackGeo(new THREE.IcosahedronGeometry(0.62, 0));
+        for (let p = 0; p < 3; p += 1) {
+          const smokeMat = trackMat(
+            new THREE.MeshStandardMaterial({
+              color: 0xf5f7fa,
+              roughness: 0.98,
+              metalness: 0.0,
+              transparent: true,
+              opacity: 0.34,
+              flatShading: true,
+              depthWrite: false,
+            }),
+          );
+          const puff = new THREE.Mesh(smokeGeo, smokeMat);
+          puff.userData.dynamicTransform = true;
+          const bx = x + chimneyOffset[0];
+          const by = y + chimneyOffset[1];
+          const bz = z + chimneyOffset[2];
+          const phase = p / 3;
+          puff.position.set(bx, by + phase * 6.5, bz);
+          vista.add(puff);
+          chimneyPuffs.push({
+            mesh: puff,
+            baseX: bx,
+            baseY: by,
+            baseZ: bz,
+            phase,
+            riseSpeed: 0.14 + (p % 2) * 0.02,
+          });
+        }
+      }
+    };
+
+    if (mood === 'swamp') {
+      // Swamp horizon: ancient sunken watchtowers, ruined bell towers, moss-covered keeps & solitary marsh shacks
+      addDistantBuilding('q-watchtower', -22, 1.8, -(outerR + 28), 14.5, 0.45);
+      addDistantBuilding('q-wall-gate', -12, 1.4, -(outerR + 26), 10.5, 0.25);
+      addDistantBuilding('q-bell-tower', 14, 2.0, -(outerR + 27), 15.0, -0.4);
+      addDistantBuilding('q-house-m3', 24, 1.5, -(outerR + 23), 6.2, -0.65, false, [-0.8, 5.6, 0.4]);
+
+      addDistantBuilding('q-bell-tower', -(outerR + 28), 2.0, -14, 14.2, 1.3);
+      addDistantBuilding('q-house-m4', -(outerR + 24), 1.4, -22, 5.8, 1.05, false, [0.5, 5.4, -0.4]);
+
+      addDistantBuilding('q-watchtower', outerR + 27, 1.8, 12, 13.8, -1.55);
+      addDistantBuilding('q-wall-gate', outerR + 29, 1.5, 22, 10.0, -1.85);
+
+      addDistantBuilding('q-watchtower', -16, 1.8, outerR + 28, 13.5, 2.9);
+      addDistantBuilding('q-house-m3', -6, 1.4, outerR + 25, 5.8, 3.1);
+    } else {
+      // North-West sunlit hillside castle & village (framed straight ahead on Urban & Countryside!)
+      addDistantBuilding('q-town-center', -18, 2.0, -(outerR + 30), 14.0, 0.38);
+      addDistantBuilding('q-watchtower', -25, 2.4, -(outerR + 26), 11.5, 0.5);
+      addDistantBuilding('q-house-m1', -11, 1.5, -(outerR + 25), 6.2, 0.2, false, [1.2, 5.8, -0.5]);
+      addDistantBuilding('q-house-m2', -22, 1.8, -(outerR + 21), 5.6, 0.7);
+
+      // North-East ridge turning windmill & farmstead (framed down the Urban North boulevard too!)
+      addDistantBuilding('q-mill', 9, 2.2, -(outerR + 25), 13.4, -0.35, true);
+      addDistantBuilding('q-house-m3', 18, 1.8, -(outerR + 22), 6.2, -0.58, false, [-1.0, 5.8, 0.4]);
+      addDistantBuilding('q-stable', 2, 1.4, -(outerR + 31), 5.8, -0.15);
+
+      // West hillside hamlet with bell tower & spinning windmill
+      addDistantBuilding('q-mill', -(outerR + 26), 1.8, -12, 12.6, 1.25, true);
+      addDistantBuilding('q-bell-tower', -(outerR + 29), 2.2, -3, 13.5, 1.4);
+      addDistantBuilding('q-inn', -(outerR + 23), 1.5, -19, 6.8, 1.1, false, [0.5, 6.2, -0.6]);
+
+      // East ridge overlook with watchtower, cottages & distant windmill
+      addDistantBuilding('q-bell-tower', outerR + 27, 2.0, 14, 13.2, -1.5);
+      addDistantBuilding('q-windmill-distant', outerR + 30, 2.4, 22, 11.5, -1.8);
+      addDistantBuilding('q-house-m4', outerR + 23, 1.5, 8, 6.0, -1.3, false, [0.4, 5.6, 0.5]);
+
+      // South meadow ridge hamlet with spinning windmill
+      addDistantBuilding('q-mill', -14, 1.8, outerR + 28, 12.4, 2.95, true);
+      addDistantBuilding('q-house-m1', -6, 1.4, outerR + 25, 5.8, 3.1);
+      addDistantBuilding('q-house-m2', -21, 1.6, outerR + 24, 5.6, 2.7);
+    }
+  }
 
   parent.add(vista);
+  freezeStaticTransforms(vista);
+
+  return {
+    group: vista,
+    update: (dt: number, elapsedSeconds: number, reducedMotion: boolean): void => {
+      if (reducedMotion) {
+        return;
+      }
+      const safeDt = Math.max(0, Math.min(0.1, dt));
+      for (const b of spinningBlades) {
+        // Mill_Blades node has -90 deg X rotation in GLB, so local Y axis is the horizontal hub shaft
+        b.obj.rotateY(safeDt * b.speed);
+      }
+      for (const puff of chimneyPuffs) {
+        const t = (puff.phase + elapsedSeconds * puff.riseSpeed) % 1;
+        puff.mesh.position.set(
+          puff.baseX + Math.sin(elapsedSeconds * 0.7 + puff.phase * 6.28) * 0.75 + t * 2.2,
+          puff.baseY + t * 7.2,
+          puff.baseZ + Math.cos(elapsedSeconds * 0.5 + puff.phase * 6.28) * 0.45,
+        );
+        const s = 0.65 + t * 1.45;
+        puff.mesh.scale.setScalar(s);
+        const mat = puff.mesh.material as THREE.MeshStandardMaterial;
+        mat.opacity = Math.sin(t * Math.PI) * 0.36;
+      }
+    },
+  };
 }
 
 export interface TerracedPlatformOptions {

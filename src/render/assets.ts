@@ -37,20 +37,18 @@ function normalizeModelMaterials(
     const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of materials) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        // Keep painted Kenney surfaces rich under golden-hour HDRI + ACES exposure 1.0
-        mat.roughness = Math.max(mat.roughness, 0.62);
-        mat.metalness = Math.min(mat.metalness, 0.22);
+        // Keep painted low-poly surfaces crisp and matte in sunny daytime
+        mat.roughness = Math.max(mat.roughness, 0.9);
+        mat.metalness = 0.0;
+        mat.envMapIntensity = 0.2;
         if (sharedMicroPbr) {
-          if (!mat.roughnessMap) {
-            mat.roughnessMap = sharedMicroPbr.roughnessMap;
-          }
           if (!mat.aoMap) {
             mat.aoMap = sharedMicroPbr.aoMap;
-            mat.aoMapIntensity = 0.55;
+            mat.aoMapIntensity = 0.35;
           }
           if (!mat.bumpMap) {
             mat.bumpMap = sharedMicroPbr.bumpMap;
-            mat.bumpScale = 0.016;
+            mat.bumpScale = 0.01;
           }
         }
         mat.needsUpdate = true;

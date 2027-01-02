@@ -5,8 +5,12 @@ describe('Balance data JSON (src/data)', () => {
   it('loads and validates all PLAN.md invariants', () => {
     const data = loadGameData();
 
-    // Weapons (7 progressive melee tiers + Warbow unlocked at Stage 6)
-    expect(data.weapons.weapons).toHaveLength(8);
+    // Weapons (7 progressive melee tiers + Warbow at Stage 6 + Assault Rifle at Stage 31)
+    expect(data.weapons.weapons).toHaveLength(9);
+    expect(data.weapons.throwable.id).toBe('throwing_hatchet');
+    expect(data.weapons.throwable.unlockStage).toBe(10);
+    expect(data.weapons.throwable.baseMaxAmmo).toBeGreaterThan(0);
+    expect(data.weapons.throwable.crateRefillAmount).toBeGreaterThan(0);
     expect(data.weapons.emptyAmmoFallback).toBe('melee');
     expect(data.weapons.weapons[0]?.id).toBe('fists');
     expect(data.weapons.weapons[0]?.ammoDrop).toBeNull();
@@ -38,13 +42,15 @@ describe('Balance data JSON (src/data)', () => {
         expect(w.ammoDropAmount).toBeGreaterThan(0);
       }
     }
-    // Map resolution across all 35 stages
+    // Map resolution across all 36 stages (including Stage 36 Swamp)
     expect(getMapForStage(1, data.stages).id).toBe('urban');
     expect(getMapForStage(12, data.stages).id).toBe('urban');
     expect(getMapForStage(13, data.stages).id).toBe('countryside');
     expect(getMapForStage(24, data.stages).id).toBe('countryside');
     expect(getMapForStage(25, data.stages).id).toBe('snow');
     expect(getMapForStage(35, data.stages).id).toBe('snow');
+    expect(getMapForStage(36, data.stages).id).toBe('swamp');
+    expect(data.enemies.maps.swamp.revivesAllBosses).toBe(true);
     // All 3 maps have fully populated enemy & boss stats
     for (const mapId of ['urban', 'countryside', 'snow'] as const) {
       const roster = data.enemies.maps[mapId];
@@ -61,11 +67,11 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.stages.player.milestoneDamageBonusPct).toBeCloseTo(0.15, 5);
 
     // Stages & difficulty
-    expect(data.stages.totalStages).toBe(35);
+    expect(data.stages.totalStages).toBe(36);
     expect(data.stages.wavesPerStage).toBe(2);
     expect(data.stages.wave2DelayAfterClearSeconds).toBe(4);
     expect(data.stages.wave2ForcedStartSeconds).toBe(35);
-    expect(data.stages.bossStages).toEqual([5, 10, 15, 20, 25, 30, 35]);
+    expect(data.stages.bossStages).toEqual([5, 10, 15, 20, 25, 30, 35, 36]);
     expect(data.stages.player.maxHp).toBe(100);
     expect(data.stages.player.baseHealDropChance).toBe(0.2);
     expect(data.stages.player.healDropEveryNKills).toBe(5);
@@ -85,7 +91,7 @@ describe('Balance data JSON (src/data)', () => {
     expect(data.stages.camera.fov).toBe(70);
     expect(data.stages.camera.minPitchDeg).toBe(-20);
     expect(data.stages.camera.maxPitchDeg).toBe(50);
-    expect(data.stages.maps).toHaveLength(3);
+    expect(data.stages.maps).toHaveLength(4);
     for (const map of data.stages.maps) {
       expect(map.arenaBounds.halfWidth).toBeGreaterThan(data.stages.player.colliderRadius * 2);
       expect(map.arenaBounds.halfDepth).toBeGreaterThan(data.stages.player.colliderRadius * 2);

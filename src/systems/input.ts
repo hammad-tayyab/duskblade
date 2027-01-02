@@ -24,6 +24,7 @@ const ATTACK_CODES = new Set(['KeyF', 'KeyJ']);
 const RESTART_CODES = new Set(['KeyR']);
 const INTERACT_CODES = new Set(['KeyE']);
 const MEDKIT_CODES = new Set(['KeyM']);
+const THROW_CODES = new Set(['KeyQ']);
 const DEBUG_SKIP_STAGE_CODES = new Set(['KeyK']);
 const DEBUG_GIVE_WEAPON_CODES = new Set(['KeyU']);
 const DEBUG_GOD_MODE_CODES = new Set(['KeyG']);
@@ -37,6 +38,7 @@ const WEAPON_SLOT_CODES = new Map<string, number>([
   ['Digit6', 5],
   ['Digit7', 6],
   ['Digit8', 7],
+  ['Digit9', 8],
 ]);
 
 function clampMouseDelta(value: number): number {
@@ -56,6 +58,7 @@ export class DesktopInput {
   private restartQueued = false;
   private interactQueued = false;
   private medkitQueued = false;
+  private throwQueued = false;
   private debugSkipStageQueued = false;
   private debugGiveWeaponQueued = false;
   private debugGodModeQueued = false;
@@ -104,6 +107,9 @@ export class DesktopInput {
         }
         if (MEDKIT_CODES.has(event.code)) {
           this.medkitQueued = true;
+        }
+        if (THROW_CODES.has(event.code)) {
+          this.throwQueued = true;
         }
         if (DEBUG_SKIP_STAGE_CODES.has(event.code)) {
           this.debugSkipStageQueued = true;
@@ -183,6 +189,7 @@ export class DesktopInput {
         this.restartQueued = false;
         this.interactQueued = false;
         this.medkitQueued = false;
+        this.throwQueued = false;
         this.debugSkipStageQueued = false;
         this.debugGiveWeaponQueued = false;
         this.debugGodModeQueued = false;
@@ -203,6 +210,7 @@ export class DesktopInput {
       this.restartQueued = false;
       this.interactQueued = false;
       this.medkitQueued = false;
+      this.throwQueued = false;
       this.debugSkipStageQueued = false;
       this.debugGiveWeaponQueued = false;
       this.debugGodModeQueued = false;
@@ -292,12 +300,16 @@ export class DesktopInput {
     this.medkitQueued = true;
   }
 
+  public triggerThrow(): void {
+    this.throwQueued = true;
+  }
+
   public triggerPause(): void {
     this.pauseQueued = true;
   }
 
   public triggerWeaponSlot(slotIndex: number): void {
-    if (Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex <= 7) {
+    if (Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex <= 8) {
       this.weaponSlotQueued = slotIndex;
     }
   }
@@ -345,6 +357,12 @@ export class DesktopInput {
   public consumeMedkitRequest(): boolean {
     const requested = this.medkitQueued;
     this.medkitQueued = false;
+    return requested;
+  }
+
+  public consumeThrowRequest(): boolean {
+    const requested = this.throwQueued;
+    this.throwQueued = false;
     return requested;
   }
 
@@ -412,6 +430,7 @@ export class DesktopInput {
     this.restartQueued = false;
     this.interactQueued = false;
     this.medkitQueued = false;
+    this.throwQueued = false;
     this.debugSkipStageQueued = false;
     this.debugGiveWeaponQueued = false;
     this.debugGodModeQueued = false;

@@ -374,13 +374,15 @@ describe('Post-Sprint-11 Polish & Bug Fixes', () => {
       input.triggerJump();
       input.triggerDash();
       input.triggerMedkit();
+      input.triggerThrow();
       input.triggerInteract();
-      input.triggerWeaponSlot(2);
+      input.triggerWeaponSlot(8);
       expect(input.consumeJumpRequest()).toBe(true);
       expect(input.consumeDashRequest()).toBe(true);
       expect(input.consumeMedkitRequest()).toBe(true);
+      expect(input.consumeThrowRequest()).toBe(true);
       expect(input.consumeInteractRequest()).toBe(true);
-      expect(input.consumeWeaponSlotRequest()).toBe(2);
+      expect(input.consumeWeaponSlotRequest()).toBe(8);
 
       input.resetTouchState();
       expect(input.getRawMoveInput()).toEqual({ forward: 0, strafe: 0 });

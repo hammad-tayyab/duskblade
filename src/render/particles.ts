@@ -11,9 +11,7 @@ interface BirdState {
   flapSpeed: number;
   centerX: number;
   centerZ: number;
-  leftWing: THREE.Mesh;
-  rightWing: THREE.Mesh;
-  group: THREE.Group;
+  scale: number;
 }
 
 export interface AtmosphericParticlesHandle {
@@ -72,10 +70,12 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
     textures.push(softTex);
   }
 
-  const rand = makeSeeded(mood === 'urban' ? 313 : mood === 'countryside' ? 521 : 809);
+  const rand = makeSeeded(
+    mood === 'urban' ? 313 : mood === 'countryside' ? 521 : mood === 'swamp' ? 677 : 809,
+  );
 
-  // Layer 1: sparse luminous golden motes / fireflies / diamond dust (low overdraw)
-  const moteCount = mood === 'snow' ? 35 : 65;
+  // Layer 1: sparse luminous golden motes / swamp fireflies / diamond dust (low overdraw)
+  const moteCount = mood === 'snow' ? 35 : mood === 'swamp' ? 72 : 65;
   const motePositions = new Float32Array(moteCount * 3);
   const motePhases = new Float32Array(moteCount);
   const moteSpeeds = new Float32Array(moteCount);
@@ -91,12 +91,12 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
   geometries.push(moteGeo);
 
   const moteMat = new THREE.PointsMaterial({
-    color: mood === 'snow' ? 0xcceeff : mood === 'countryside' ? 0xffe48a : 0xffbe72,
-    size: mood === 'snow' ? 0.22 : 0.26,
+    color: mood === 'snow' ? 0xeaf4ff : mood === 'swamp' ? 0xcdf57c : 0xf7f7f2,
+    size: mood === 'snow' ? 0.18 : mood === 'swamp' ? 0.2 : 0.14,
     ...(softTex ? { map: softTex } : {}),
     transparent: true,
-    opacity: mood === 'snow' ? 0.52 : 0.56,
-    blending: THREE.AdditiveBlending,
+    opacity: mood === 'snow' ? 0.35 : mood === 'swamp' ? 0.34 : 0.14,
+    blending: THREE.NormalBlending,
     depthWrite: false,
     sizeAttenuation: true,
   });
@@ -120,12 +120,12 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
   geometries.push(secGeo);
 
   const secMat = new THREE.PointsMaterial({
-    color: mood === 'snow' ? 0xf5faff : mood === 'countryside' ? 0xfff0c4 : 0xd96e3c,
-    size: mood === 'snow' ? 0.26 : 0.22,
+    color: mood === 'snow' ? 0xf5faff : 0xf4f2e8,
+    size: mood === 'snow' ? 0.24 : 0.12,
     ...(softTex ? { map: softTex } : {}),
     transparent: true,
-    opacity: mood === 'snow' ? 0.65 : 0.52,
-    blending: mood === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending,
+    opacity: mood === 'snow' ? 0.58 : 0.14,
+    blending: THREE.NormalBlending,
     depthWrite: false,
     sizeAttenuation: true,
   });
@@ -134,8 +134,12 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
   secPoints.frustumCulled = false;
   group.add(secPoints);
 
-  // Layer 3: Everpath-inspired circling silhouette birds high in the golden-hour sky
+  // Layer 3: Everpath-inspired circling silhouette birds batched into 1 single InstancedMesh draw call (24 wings -> 1 call!)
   const birds: BirdState[] = [];
+  let birdInst: THREE.InstancedMesh | null = null;
+  const birdDummy = new THREE.Object3D();
+  const wingDummy = new THREE.Object3D();
+  const wingMatrix = new THREE.Matrix4();
   if (mood !== 'snow') {
     const birdMat = new THREE.MeshBasicMaterial({
       color: 0x1a151c,
@@ -155,32 +159,67 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
     wingGeo.computeVertexNormals();
     geometries.push(wingGeo);
 
-    const birdCount = 6;
+    const birdCount = 12;
+    birdInst = new THREE.InstancedMesh(wingGeo, birdMat, birdCount * 2);
+    birdInst.frustumCulled = false;
+    group.add(birdInst);
+
     for (let i = 0; i < birdCount; i += 1) {
-      const bg = new THREE.Group();
-      const leftWing = new THREE.Mesh(wingGeo, birdMat);
-      leftWing.scale.x = -1;
-      const rightWing = new THREE.Mesh(wingGeo, birdMat);
-      bg.add(leftWing, rightWing);
-      const scale = 0.9 + rand() * 0.55;
-      bg.scale.setScalar(scale);
-      group.add(bg);
+      const flock = Math.floor(i / 4);
+      const member = i % 4;
+      const scale = 0.85 + rand() * 0.55;
+      const radius = 22 + flock * 12 + member * 2.4;
+      const height = 18 + flock * 6 + (member % 2) * 1.4;
+      const angle = (flock / 3) * Math.PI * 2 + member * 0.085;
+      const centerX = (flock - 1) * 18;
+      const centerZ = -26 - flock * 14;
 
       birds.push({
-        radius: 18 + rand() * 24,
-        height: 15 + rand() * 14,
-        angle: (i / birdCount) * Math.PI * 2 + rand() * 0.4,
-        speed: 0.14 + rand() * 0.12,
-        flapPhase: rand() * Math.PI * 2,
-        flapSpeed: 5.0 + rand() * 3.0,
-        centerX: (rand() - 0.5) * 14,
-        centerZ: -18 - rand() * 22,
-        leftWing,
-        rightWing,
-        group: bg,
+        radius,
+        height,
+        angle,
+        speed: 0.16 + flock * 0.04,
+        flapPhase: member * 1.3 + rand() * 1.5,
+        flapSpeed: 5.2 + rand() * 2.4,
+        centerX,
+        centerZ,
+        scale,
       });
     }
   }
+
+  const syncBirds = (elapsedSeconds: number): void => {
+    if (!birdInst) return;
+    for (let i = 0; i < birds.length; i += 1) {
+      const b = birds[i];
+      const bx = b.centerX + Math.cos(b.angle) * b.radius;
+      const bz = b.centerZ + Math.sin(b.angle) * b.radius * 0.65;
+      const by = b.height + Math.sin(elapsedSeconds * 0.7 + b.flapPhase) * 0.8;
+      const flap = Math.sin(elapsedSeconds * b.flapSpeed + b.flapPhase) * 0.55;
+
+      birdDummy.position.set(bx, by, bz);
+      birdDummy.rotation.set(0, -b.angle, 0);
+      birdDummy.scale.setScalar(b.scale);
+      birdDummy.updateMatrix();
+
+      // Left wing (mirrored X)
+      wingDummy.position.set(0, 0, 0);
+      wingDummy.rotation.set(0, 0, -flap);
+      wingDummy.scale.set(-1, 1, 1);
+      wingDummy.updateMatrix();
+      wingMatrix.multiplyMatrices(birdDummy.matrix, wingDummy.matrix);
+      birdInst.setMatrixAt(i * 2, wingMatrix);
+
+      // Right wing
+      wingDummy.rotation.set(0, 0, flap);
+      wingDummy.scale.set(1, 1, 1);
+      wingDummy.updateMatrix();
+      wingMatrix.multiplyMatrices(birdDummy.matrix, wingDummy.matrix);
+      birdInst.setMatrixAt(i * 2 + 1, wingMatrix);
+    }
+    birdInst.instanceMatrix.needsUpdate = true;
+  };
+  syncBirds(0);
 
   return {
     group,
@@ -225,16 +264,8 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
 
       for (const b of birds) {
         b.angle += b.speed * dt;
-        const bx = b.centerX + Math.cos(b.angle) * b.radius;
-        const bz = b.centerZ + Math.sin(b.angle) * b.radius * 0.65;
-        const by = b.height + Math.sin(elapsedSeconds * 0.7 + b.flapPhase) * 0.8;
-        b.group.position.set(bx, by, bz);
-        // Face direction of travel tangent
-        b.group.rotation.y = -b.angle;
-        const flap = Math.sin(elapsedSeconds * b.flapSpeed + b.flapPhase) * 0.55;
-        b.leftWing.rotation.z = -flap;
-        b.rightWing.rotation.z = flap;
       }
+      syncBirds(elapsedSeconds);
     },
     dispose: (): void => {
       for (const g of geometries) g.dispose();

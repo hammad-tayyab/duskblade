@@ -148,44 +148,35 @@ export function createPbrTextureSet(
   bCtx.fillRect(0, 0, size, size);
 
   if (kind === 'asphalt') {
-    aCtx.fillStyle = '#383c44';
+    aCtx.fillStyle = '#5c626c';
     aCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = grayStyle(0.84);
+    rCtx.fillStyle = grayStyle(0.94);
     rCtx.fillRect(0, 0, size, size);
 
-    // Fine mineral aggregate micro-grain
+    // Fine dry mineral aggregate micro-grain
     for (let i = 0; i < 1600; i += 1) {
       const x = rand() * size;
       const y = rand() * size;
       const w = 1.5 + rand() * 3.5;
       const bright = rand() > 0.45;
-      aCtx.fillStyle = bright ? 'rgba(120,124,132,0.22)' : 'rgba(26,28,34,0.28)';
+      aCtx.fillStyle = bright ? 'rgba(138,144,154,0.24)' : 'rgba(62,67,76,0.24)';
       aCtx.fillRect(x, y, w, w);
-      rCtx.fillStyle = grayStyle(bright ? 0.92 : 0.7, 0.35);
+      rCtx.fillStyle = grayStyle(bright ? 0.96 : 0.88, 0.35);
       rCtx.fillRect(x, y, w, w);
-      bCtx.fillStyle = grayStyle(bright ? 0.68 : 0.34, 0.45);
+      bCtx.fillStyle = grayStyle(bright ? 0.64 : 0.38, 0.35);
       bCtx.fillRect(x, y, w, w);
     }
 
-    // Damp golden-hour reflective puddle patches (low roughness 0.18-0.30)
+    // Subtle dry sun-weathered asphalt variation patches (strictly matte, no wet puddles)
     for (let i = 0; i < 10; i += 1) {
       const cx = rand() * size;
       const cy = rand() * size;
       const rad = 28 + rand() * 64;
       for (const ox of [-size, 0, size]) {
         for (const oy of [-size, 0, size]) {
-          const rGrad = rCtx.createRadialGradient(cx + ox, cy + oy, 4, cx + ox, cy + oy, rad);
-          rGrad.addColorStop(0, grayStyle(0.18, 0.9));
-          rGrad.addColorStop(0.65, grayStyle(0.32, 0.75));
-          rGrad.addColorStop(1, grayStyle(0.84, 0));
-          rCtx.fillStyle = rGrad;
-          rCtx.beginPath();
-          rCtx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
-          rCtx.fill();
-
           const aGrad = aCtx.createRadialGradient(cx + ox, cy + oy, 4, cx + ox, cy + oy, rad);
-          aGrad.addColorStop(0, 'rgba(22,25,32,0.34)');
-          aGrad.addColorStop(1, 'rgba(22,25,32,0)');
+          aGrad.addColorStop(0, 'rgba(120,126,136,0.18)');
+          aGrad.addColorStop(1, 'rgba(120,126,136,0)');
           aCtx.fillStyle = aGrad;
           aCtx.beginPath();
           aCtx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
@@ -194,10 +185,10 @@ export function createPbrTextureSet(
       }
     }
 
-    // Subtle hairline cracks (dark AO + recessed bump)
-    oCtx.strokeStyle = grayStyle(0.45, 0.65);
-    bCtx.strokeStyle = grayStyle(0.12, 0.7);
-    aCtx.strokeStyle = 'rgba(18,20,24,0.48)';
+    // Light subtle hairline cracks (soft AO so road stays bright)
+    oCtx.strokeStyle = grayStyle(0.76, 0.45);
+    bCtx.strokeStyle = grayStyle(0.28, 0.45);
+    aCtx.strokeStyle = 'rgba(78,84,94,0.28)';
     oCtx.lineWidth = 2;
     bCtx.lineWidth = 2;
     aCtx.lineWidth = 1.6;
@@ -220,20 +211,20 @@ export function createPbrTextureSet(
       }
     }
   } else if (kind === 'cobble') {
-    aCtx.fillStyle = '#5e5346';
+    aCtx.fillStyle = '#756e64';
     aCtx.fillRect(0, 0, size, size);
     rCtx.fillStyle = grayStyle(0.95);
     rCtx.fillRect(0, 0, size, size);
-    oCtx.fillStyle = grayStyle(0.32);
+    oCtx.fillStyle = grayStyle(0.54);
     oCtx.fillRect(0, 0, size, size);
-    bCtx.fillStyle = grayStyle(0.1);
+    bCtx.fillStyle = grayStyle(0.18);
     bCtx.fillRect(0, 0, size, size);
 
     const rows = 8;
     const cols = 6;
     const ch = size / rows;
     const cw = size / cols;
-    const tones = ['#c1b29d', '#ccbda8', '#aa9b86', '#b8a891', '#d4c6b0'];
+    const tones = ['#a8a094', '#b3aba0', '#999286', '#afa79b', '#bdb6aa'];
     for (let r = 0; r < rows; r += 1) {
       const off = (r % 2) * cw * 0.5;
       for (let c = -1; c <= cols; c += 1) {
@@ -257,13 +248,13 @@ export function createPbrTextureSet(
         aCtx.fillStyle = tones[Math.floor(rand() * tones.length)];
         drawStonePath(aCtx);
         aCtx.fill();
-        aCtx.fillStyle = 'rgba(255,244,224,0.16)';
+        aCtx.fillStyle = 'rgba(255,248,236,0.18)';
         drawStonePath(aCtx, 3);
         aCtx.fill();
 
-        // Roughness (worn polished stone tops ~0.44-0.62, rough edges)
-        const stoneRough = 0.44 + rand() * 0.22;
-        rCtx.fillStyle = grayStyle(0.76);
+        // Matte stone roughness
+        const stoneRough = 0.84 + rand() * 0.12;
+        rCtx.fillStyle = grayStyle(0.92);
         drawStonePath(rCtx);
         rCtx.fill();
         rCtx.fillStyle = grayStyle(stoneRough);
@@ -271,10 +262,10 @@ export function createPbrTextureSet(
         rCtx.fill();
 
         // AO (soft cavity transition from mortar to top)
-        oCtx.fillStyle = grayStyle(0.7);
+        oCtx.fillStyle = grayStyle(0.84);
         drawStonePath(oCtx);
         oCtx.fill();
-        oCtx.fillStyle = grayStyle(0.98);
+        oCtx.fillStyle = grayStyle(0.99);
         drawStonePath(oCtx, 5);
         oCtx.fill();
 
@@ -288,18 +279,18 @@ export function createPbrTextureSet(
       }
     }
   } else if (kind === 'pavement') {
-    aCtx.fillStyle = '#c4b8a6';
+    aCtx.fillStyle = '#cbc3b5';
     aCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = grayStyle(0.72);
+    rCtx.fillStyle = grayStyle(0.94);
     rCtx.fillRect(0, 0, size, size);
 
     const step = size / 4;
     for (let y = 0; y < size; y += step) {
       for (let x = 0; x < size; x += step) {
-        const d = Math.floor((rand() - 0.5) * 20);
-        aCtx.fillStyle = `rgb(${198 + d},${186 + d},${170 + d})`;
+        const d = Math.floor((rand() - 0.5) * 16);
+        aCtx.fillStyle = `rgb(${205 + d},${197 + d},${184 + d})`;
         aCtx.fillRect(x + 3, y + 3, step - 6, step - 6);
-        rCtx.fillStyle = grayStyle(0.56 + rand() * 0.26);
+        rCtx.fillStyle = grayStyle(0.9 + rand() * 0.06);
         rCtx.fillRect(x + 3, y + 3, step - 6, step - 6);
         bCtx.fillStyle = grayStyle(0.84 + (rand() - 0.5) * 0.1);
         bCtx.fillRect(x + 3, y + 3, step - 6, step - 6);
@@ -307,11 +298,11 @@ export function createPbrTextureSet(
     }
     // Expansion joints
     for (let p = 0; p <= size; p += step) {
-      aCtx.strokeStyle = 'rgba(72,62,52,0.45)';
+      aCtx.strokeStyle = 'rgba(104,96,86,0.44)';
       aCtx.lineWidth = 4;
-      oCtx.strokeStyle = grayStyle(0.35);
+      oCtx.strokeStyle = grayStyle(0.58);
       oCtx.lineWidth = 6;
-      bCtx.strokeStyle = grayStyle(0.14);
+      bCtx.strokeStyle = grayStyle(0.2);
       bCtx.lineWidth = 5;
       for (const ctx of [aCtx, oCtx, bCtx]) {
         ctx.beginPath();
@@ -323,12 +314,12 @@ export function createPbrTextureSet(
       }
     }
   } else if (kind === 'grass' || kind === 'urban_grass') {
-    const base = kind === 'grass' ? '#5c933a' : '#587442';
-    const hi = kind === 'grass' ? '#79b84a' : '#6f8e52';
-    const lo = kind === 'grass' ? '#44722b' : '#435a32';
+    const base = kind === 'grass' ? '#508e2c' : '#548832';
+    const hi = kind === 'grass' ? '#6cb03e' : '#6ca642';
+    const lo = kind === 'grass' ? '#3d7020' : '#416e24';
     aCtx.fillStyle = base;
     aCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = grayStyle(0.86);
+    rCtx.fillStyle = grayStyle(0.92);
     rCtx.fillRect(0, 0, size, size);
 
     for (let i = 0; i < 90; i += 1) {
@@ -377,9 +368,9 @@ export function createPbrTextureSet(
       bCtx.stroke();
     }
   } else if (kind === 'snow') {
-    aCtx.fillStyle = '#dde7f2';
+    aCtx.fillStyle = '#edf4fc';
     aCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = grayStyle(0.82);
+    rCtx.fillStyle = grayStyle(0.92);
     rCtx.fillRect(0, 0, size, size);
 
     for (let i = 0; i < 45; i += 1) {
@@ -388,43 +379,33 @@ export function createPbrTextureSet(
       const rx = 44 + rand() * 68;
       const ry = 10 + rand() * 18;
       for (const ox of [-size, 0, size]) {
-        aCtx.fillStyle = i % 2 === 0 ? 'rgba(244,249,255,0.45)' : 'rgba(190,208,228,0.34)';
+        aCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.52)' : 'rgba(210,224,240,0.32)';
         aCtx.beginPath();
         aCtx.ellipse(x + ox, y, rx, ry, -0.14, 0, Math.PI * 2);
         aCtx.fill();
-        oCtx.fillStyle = grayStyle(i % 2 === 0 ? 1.0 : 0.82, 0.35);
+        oCtx.fillStyle = grayStyle(i % 2 === 0 ? 1.0 : 0.88, 0.3);
         oCtx.beginPath();
         oCtx.ellipse(x + ox, y, rx, ry, -0.14, 0, Math.PI * 2);
         oCtx.fill();
-        bCtx.fillStyle = grayStyle(i % 2 === 0 ? 0.78 : 0.38, 0.35);
+        bCtx.fillStyle = grayStyle(i % 2 === 0 ? 0.78 : 0.42, 0.3);
         bCtx.beginPath();
         bCtx.ellipse(x + ox, y, rx, ry, -0.14, 0, Math.PI * 2);
         bCtx.fill();
       }
     }
-    // Crisp specular snow crystal glints (low roughness)
-    for (let i = 0; i < 240; i += 1) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const s = 1.5 + rand() * 2.5;
-      aCtx.fillStyle = 'rgba(255,255,255,0.85)';
-      aCtx.fillRect(x, y, s, s);
-      rCtx.fillStyle = grayStyle(0.14);
-      rCtx.fillRect(x, y, s + 0.5, s + 0.5);
-    }
   } else if (kind === 'ice') {
-    aCtx.fillStyle = '#9fd3f0';
+    aCtx.fillStyle = '#b4def5';
     aCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = grayStyle(0.14);
+    rCtx.fillStyle = grayStyle(0.55);
     rCtx.fillRect(0, 0, size, size);
     for (let i = 0; i < 24; i += 1) {
       const px = rand() * size;
       const py = rand() * size;
-      aCtx.strokeStyle = 'rgba(235,250,255,0.55)';
+      aCtx.strokeStyle = 'rgba(240,252,255,0.55)';
       aCtx.lineWidth = 1.5 + rand() * 2;
-      rCtx.strokeStyle = grayStyle(0.45);
+      rCtx.strokeStyle = grayStyle(0.68);
       rCtx.lineWidth = 2;
-      bCtx.strokeStyle = grayStyle(0.22);
+      bCtx.strokeStyle = grayStyle(0.28);
       bCtx.lineWidth = 2;
       const ex = px + (rand() - 0.5) * 140;
       const ey = py + (rand() - 0.5) * 140;
@@ -436,9 +417,9 @@ export function createPbrTextureSet(
       }
     }
   } else if (kind === 'dirt') {
-    aCtx.fillStyle = '#7c644b';
+    aCtx.fillStyle = '#a88c6c';
     aCtx.fillRect(0, 0, size, size);
-    rCtx.fillStyle = grayStyle(0.92);
+    rCtx.fillStyle = grayStyle(0.94);
     rCtx.fillRect(0, 0, size, size);
     for (let i = 0; i < 160; i += 1) {
       const x = rand() * size;

@@ -57,8 +57,8 @@ describe('Next-level visual, audio & graphics settings upgrades', () => {
     mat.dispose();
   });
 
-  it('builds disposable Golden-Hour HDRI scenes for all 3 biomes', () => {
-    for (const mood of ['urban', 'countryside', 'snow'] as const) {
+  it('builds disposable Golden-Hour HDRI scenes for all 4 biomes', () => {
+    for (const mood of ['urban', 'countryside', 'snow', 'swamp'] as const) {
       const hdriScene = createGoldenHourHdriScene(mood);
       expect(hdriScene.name).toBe(`hdri-scene-${mood}`);
       expect(hdriScene.children.length).toBeGreaterThanOrEqual(2);
@@ -107,6 +107,7 @@ describe('Next-level visual, audio & graphics settings upgrades', () => {
     engine.setBiomeMood('urban');
     engine.setBiomeMood('countryside');
     engine.setBiomeMood('snow');
+    engine.setBiomeMood('swamp');
 
     const cues: SoundEffect[] = [
       'punch', 'melee', 'bow', 'pistol', 'shotgun', 'ar', 'rpg', 'explosion',
@@ -122,7 +123,7 @@ describe('Next-level visual, audio & graphics settings upgrades', () => {
   });
 
   it('keeps atmospheric particle counts lean across all biomes and creates throttled planar reflectors', () => {
-    for (const mood of ['urban', 'countryside', 'snow'] as const) {
+    for (const mood of ['urban', 'countryside', 'snow', 'swamp'] as const) {
       const particles = createAtmosphericParticles(mood);
       let totalPoints = 0;
       particles.group.traverse((obj) => {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../systems/physics';
 
-export type MapMood = 'urban' | 'countryside' | 'snow';
+export type MapMood = 'urban' | 'countryside' | 'snow' | 'swamp';
 
 export interface MapPalette {
   zenithColor: number;
@@ -26,63 +26,83 @@ export interface MapPalette {
 
 export const MAP_PALETTES: Record<MapMood, MapPalette> = {
   urban: {
-    zenithColor: 0x24305a,
-    midSkyColor: 0x714d6c,
-    horizonColor: 0xf09252,
-    fogColor: 0xe09668,
-    fogDensity: 0.0052,
-    sunColor: 0xffc078,
-    sunDiscColor: 0xfff3cc,
-    sunHaloColor: 0xff7b38,
-    sunIntensity: 1.48,
-    sunPosition: [-5.5, 11.2, -44],
-    skyFillColor: 0x8fb0e3,
-    groundBounceColor: 0x6b4e40,
-    fillIntensity: 0.56,
-    environmentIntensity: 0.42,
-    roadColor: 0x383b40,
-    pavementColor: 0xbfb4a4,
-    groundColor: 0x5c7448,
+    zenithColor: 0x358ee8,
+    midSkyColor: 0x72bff8,
+    horizonColor: 0xdaf0ff,
+    fogColor: 0xdaf0ff,
+    fogDensity: 0.001,
+    sunColor: 0xfff8ea,
+    sunDiscColor: 0xfffff8,
+    sunHaloColor: 0xfff0cc,
+    sunIntensity: 1.6,
+    sunPosition: [28, 17, 22],
+    skyFillColor: 0xb2c9e0,
+    groundBounceColor: 0x6e6860,
+    fillIntensity: 0.58,
+    environmentIntensity: 0.16,
+    roadColor: 0xb4ada0,
+    pavementColor: 0xdcd4c6,
+    groundColor: 0x629e3c,
     exposure: 1.0,
   },
   countryside: {
-    zenithColor: 0x2e5c9e,
-    midSkyColor: 0x847ca2,
-    horizonColor: 0xf6aa64,
-    fogColor: 0xe8ab79,
-    fogDensity: 0.0054,
-    sunColor: 0xffcc80,
-    sunDiscColor: 0xfff6d6,
-    sunHaloColor: 0xff9244,
-    sunIntensity: 1.52,
-    sunPosition: [11.5, 12.0, -43],
-    skyFillColor: 0xa4c6f2,
-    groundBounceColor: 0x667d47,
+    zenithColor: 0x308ae6,
+    midSkyColor: 0x6dbcf7,
+    horizonColor: 0xdcf2ff,
+    fogColor: 0xdcf2ff,
+    fogDensity: 0.001,
+    sunColor: 0xfff8eb,
+    sunDiscColor: 0xfffff8,
+    sunHaloColor: 0xfff0cc,
+    sunIntensity: 1.6,
+    sunPosition: [28, 17, 22],
+    skyFillColor: 0xb4cce2,
+    groundBounceColor: 0x687456,
     fillIntensity: 0.58,
-    environmentIntensity: 0.42,
-    roadColor: 0x6e5c4a,
-    pavementColor: 0xa69884,
-    groundColor: 0x5b863e,
+    environmentIntensity: 0.16,
+    roadColor: 0xad967a,
+    pavementColor: 0xd6cbb8,
+    groundColor: 0x5da038,
     exposure: 1.0,
   },
   snow: {
-    zenithColor: 0x1e3562,
-    midSkyColor: 0x675d8c,
-    horizonColor: 0xefa082,
-    fogColor: 0xdca596,
-    fogDensity: 0.006,
-    sunColor: 0xffcca8,
-    sunDiscColor: 0xfff4db,
-    sunHaloColor: 0xf27d5c,
-    sunIntensity: 1.38,
-    sunPosition: [-12.5, 11.8, -43],
-    skyFillColor: 0x98bee8,
-    groundBounceColor: 0x8ea6c2,
-    fillIntensity: 0.6,
-    environmentIntensity: 0.44,
-    roadColor: 0x5d6875,
-    pavementColor: 0x9aa9b8,
-    groundColor: 0xd6e2ee,
+    zenithColor: 0x3b8ee8,
+    midSkyColor: 0x7cc0f6,
+    horizonColor: 0xe6f4ff,
+    fogColor: 0xe6f4ff,
+    fogDensity: 0.0013,
+    sunColor: 0xfffdf8,
+    sunDiscColor: 0xffffff,
+    sunHaloColor: 0xf0f8ff,
+    sunIntensity: 1.56,
+    sunPosition: [-28, 17, 22],
+    skyFillColor: 0xbad2e8,
+    groundBounceColor: 0x8a9cae,
+    fillIntensity: 0.58,
+    environmentIntensity: 0.16,
+    roadColor: 0x8a98a8,
+    pavementColor: 0xc8d6e2,
+    groundColor: 0xedf5fc,
+    exposure: 1.0,
+  },
+  swamp: {
+    zenithColor: 0x3b8ec4,
+    midSkyColor: 0x7ac4b8,
+    horizonColor: 0xd9f0e2,
+    fogColor: 0xd9f0e2,
+    fogDensity: 0.0017,
+    sunColor: 0xfff8e6,
+    sunDiscColor: 0xfffff4,
+    sunHaloColor: 0xeef5cc,
+    sunIntensity: 1.56,
+    sunPosition: [28, 17, 22],
+    skyFillColor: 0xaac8be,
+    groundBounceColor: 0x596b4c,
+    fillIntensity: 0.58,
+    environmentIntensity: 0.16,
+    roadColor: 0x876b4c,
+    pavementColor: 0x9aa490,
+    groundColor: 0x4c7a3a,
     exposure: 1.0,
   },
 };
@@ -96,9 +116,10 @@ export interface SkyAndFogHandle {
 }
 
 const CLOUD_COLORS: Record<MapMood, { top: number; base: number; rim: number }> = {
-  urban: { top: 0xffe4c4, base: 0x9c6d75, rim: 0xffa65e },
-  countryside: { top: 0xfff2dc, base: 0xb98c84, rim: 0xffb86b },
-  snow: { top: 0xfce6e0, base: 0x937c99, rim: 0xf7a278 },
+  urban: { top: 0xffffff, base: 0xd9e5f0, rim: 0xfffef8 },
+  countryside: { top: 0xffffff, base: 0xdce7f2, rim: 0xfffef8 },
+  snow: { top: 0xffffff, base: 0xd6e4f2, rim: 0xf7fbff },
+  swamp: { top: 0xf8fff9, base: 0xcfdcd6, rim: 0xf4fae8 },
 };
 
 interface CloudPuffSpec {
@@ -177,46 +198,36 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 sunDir = normalize(uSunDirection);
     float h = clamp(dir.y, 0.0, 1.0);
 
-    // Rayleigh-inspired vertical gradient from burnt apricot horizon -> dusk violet -> deep zenith
-    vec3 lowToMid = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.34, h));
-    vec3 skyColor = mix(lowToMid, uZenithColor, smoothstep(0.22, 0.86, h));
+    // Clean sunny daytime sky gradient: soft horizon mist -> bright mid sky -> clear azure zenith
+    vec3 lowToMid = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.32, h));
+    vec3 skyColor = mix(lowToMid, uZenithColor, smoothstep(0.2, 0.85, h));
 
-    // Subtle twilight stars in high zenith
-    float starMask = smoothstep(0.45, 0.88, h) * smoothstep(0.996, 0.9994, hash21(floor(dir.xz / max(0.2, h) * 180.0)));
-    skyColor += vec3(0.9, 0.93, 1.0) * starMask * 0.45 * (1.0 - max(0.0, dot(dir, sunDir)));
-
-    // Henyey-Greenstein-inspired Mie forward scattering around the setting sun
+    // Gentle daytime solar halo (matte-friendly, no blinding glare)
     float sunDot = dot(dir, sunDir);
     float mu = max(sunDot, 0.0);
-    float horizonBand = exp(-abs(dir.y - 0.05) * 4.8);
-    float sunsetBelt = pow(mu, 2.4) * horizonBand * 0.68;
-    skyColor = mix(skyColor, uSunHaloColor * 1.15, clamp(sunsetBelt, 0.0, 0.82));
+    float broadHalo = pow(mu, 8.0) * 0.14;
+    float tightHalo = pow(mu, 48.0) * 0.28;
+    skyColor += uSunHaloColor * broadHalo + uSunDiscColor * tightHalo;
 
-    float broadMie = pow(mu, 6.0) * 0.42;
-    float tightMie = pow(mu, 36.0) * 0.95;
-    skyColor += uSunHaloColor * broadMie + uSunDiscColor * tightMie * (0.65 + 0.35 * uSunBoost);
+    // Clean crisp daytime sun disc (non-blinding)
+    float sunDisc = smoothstep(0.9962, 0.9978, sunDot);
+    skyColor = mix(skyColor, uSunDiscColor * (1.08 + 0.08 * uSunBoost), sunDisc);
 
-    // Crisp HDR solar orb (> 2.0 luminance so Bloom & God Rays respond dramatically!)
-    float sunDisc = smoothstep(0.9942, 0.9964, sunDot);
-    skyColor = mix(skyColor, uSunDiscColor * (2.6 * uSunBoost), sunDisc);
-
-    // Procedural wispy backlit golden-hour clouds stretched across the upper sky dome
-    if (uShowClouds > 0.5 && dir.y > 0.015) {
-      vec2 cloudUv = dir.xz / (dir.y + 0.16) * 0.72 + vec2(uTime * 0.012, uTime * 0.004);
+    // Subtle wispy white daytime clouds
+    if (uShowClouds > 0.5 && dir.y > 0.02) {
+      vec2 cloudUv = dir.xz / (dir.y + 0.2) * 0.68 + vec2(uTime * 0.01, uTime * 0.003);
       float c1 = fbm(cloudUv);
-      float c2 = fbm(cloudUv * 2.1 - vec2(uTime * 0.008, 0.0));
-      float density = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.34);
-      density *= smoothstep(0.015, 0.18, dir.y) * smoothstep(0.95, 0.38, h);
+      float c2 = fbm(cloudUv * 2.1 - vec2(uTime * 0.006, 0.0));
+      float density = smoothstep(0.5, 0.8, c1 * 0.72 + c2 * 0.34);
+      density *= smoothstep(0.02, 0.18, dir.y) * smoothstep(0.95, 0.38, h);
 
-      float silverLining = pow(mu, 6.0) * (1.0 - density * 0.45);
-      vec3 cColor = mix(uCloudBase, uCloudTop, smoothstep(0.35, 0.82, c2 + mu * 0.35));
-      cColor += uSunDiscColor * silverLining * 0.95;
-      skyColor = mix(skyColor, cColor, density * 0.68);
+      vec3 cColor = mix(uCloudBase, uCloudTop, smoothstep(0.35, 0.82, c2 + mu * 0.15));
+      skyColor = mix(skyColor, cColor, density * 0.55);
     }
 
-    // Smooth atmospheric ground bounce beneath the horizon (crucial for PMREM IBL!)
+    // Soft bright ground bounce beneath horizon for clean non-glare IBL
     float below = smoothstep(0.02, -0.22, dir.y);
-    skyColor = mix(skyColor, uHorizonColor * 0.48, below);
+    skyColor = mix(skyColor, uHorizonColor * 0.88, below);
 
     gl_FragColor = vec4(skyColor, 1.0);
   }
@@ -257,7 +268,7 @@ export function createGoldenHourHdriScene(mood: MapMood): THREE.Scene {
   hdriScene.name = `hdri-scene-${mood}`;
 
   const geo = new THREE.SphereGeometry(24, 32, 20);
-  const mat = buildSkyMaterial(mood, 3.8, true);
+  const mat = buildSkyMaterial(mood, 0.85, false);
   const dome = new THREE.Mesh(geo, mat);
   dome.name = `hdri-dome-${mood}`;
   hdriScene.add(dome);
@@ -267,7 +278,7 @@ export function createGoldenHourHdriScene(mood: MapMood): THREE.Scene {
   const groundGeo = new THREE.CircleGeometry(23, 24);
   groundGeo.rotateX(-Math.PI / 2);
   const groundMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(palette.groundBounceColor).multiplyScalar(0.85),
+    color: new THREE.Color(palette.groundBounceColor),
     side: THREE.DoubleSide,
   });
   const groundDisc = new THREE.Mesh(groundGeo, groundMat);
@@ -298,60 +309,68 @@ export function createSkyAndFog(scene: THREE.Scene, mood: MapMood): SkyAndFogHan
   skyMesh.frustumCulled = false;
   scene.add(skyMesh);
 
-  // Smooth high-poly drifting 3D sunlit clouds layered in front of procedural sky wisps
+  // Sculpted faceted puffy low-poly clouds layered across two sky altitudes (matching menu backdrop)
   const cloudGroup = new THREE.Group();
   cloudGroup.name = `clouds-${mood}`;
   const cloudColors = CLOUD_COLORS[mood];
   const cloudTopMat = new THREE.MeshStandardMaterial({
     color: cloudColors.top,
-    emissive: cloudColors.rim,
-    emissiveIntensity: 0.16,
-    roughness: 0.94,
+    emissive: cloudColors.top,
+    emissiveIntensity: 0.36,
+    roughness: 0.96,
     metalness: 0,
+    flatShading: true,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.96,
   });
   const cloudBaseMat = new THREE.MeshStandardMaterial({
     color: cloudColors.base,
-    roughness: 0.98,
+    emissive: cloudColors.top,
+    emissiveIntensity: 0.22,
+    roughness: 0.96,
     metalness: 0,
+    flatShading: true,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.92,
   });
-  const puffGeo = new THREE.SphereGeometry(1, 16, 12);
+  const puffGeo = new THREE.IcosahedronGeometry(1, 1);
 
   const clusters: CloudClusterState[] = [];
   const topPuffs: CloudPuffSpec[] = [];
   const basePuffs: CloudPuffSpec[] = [];
-  const cloudCount = 16;
+  const cloudCount = 24;
 
   for (let i = 0; i < cloudCount; i += 1) {
     const seed = (i * 197 + 31) % 997;
-    const x = -104 + ((seed * 17) % 208);
-    const z = -104 + ((seed * 29 + i * 43) % 208);
-    const y = 32 + (seed % 15);
-    const scaleBase = 2.8 + (seed % 5) * 0.6;
-    const puffCount = 3 + (i % 3);
+    const isHighBank = i >= 14;
+    const x = -132 + ((seed * 19 + i * 23) % 264);
+    const z = -132 + ((seed * 29 + i * 47) % 264);
+    const y = isHighBank ? 46 + (seed % 16) : 31 + (seed % 12);
+    const scaleBase = isHighBank ? 4.4 + (seed % 5) * 0.85 : 3.0 + (seed % 5) * 0.65;
+    const puffCount = 4 + (i % 3);
 
     clusters.push({
       x,
       z,
       baseY: y,
-      speed: 0.55 + (seed % 12) * 0.08,
+      speed: (isHighBank ? 0.38 : 0.65) + (seed % 11) * 0.07,
       phase: seed * 0.13,
     });
 
     for (let p = 0; p < puffCount; p += 1) {
+      const centerIdx = (puffCount - 1) / 2;
+      const distFromCenter = Math.abs(p - centerIdx);
+      const isCrown = distFromCenter < 0.7;
       const spec: CloudPuffSpec = {
         cloudIndex: i,
-        offsetX: (p - (puffCount - 1) / 2) * scaleBase * 0.95,
-        offsetY: p === Math.floor(puffCount / 2) ? 0.65 : -0.15,
-        offsetZ: (((p * 13 + i) % 5) - 2) * 0.72,
-        sx: scaleBase * (0.95 + (p % 3) * 0.28),
-        sy: scaleBase * (0.42 + (p === 1 ? 0.14 : 0)),
-        sz: scaleBase * (0.8 + ((p + 1) % 2) * 0.25),
+        offsetX: (p - centerIdx) * scaleBase * 0.86,
+        offsetY: isCrown ? scaleBase * 0.28 : -scaleBase * 0.06,
+        offsetZ: (((p * 13 + i) % 5) - 2) * scaleBase * 0.22,
+        sx: scaleBase * (isCrown ? 1.18 : 0.85 + (p % 2) * 0.22),
+        sy: scaleBase * (isCrown ? 0.64 : 0.44),
+        sz: scaleBase * (0.86 + ((p + 1) % 2) * 0.24),
       };
-      if (p % 2 === 0) {
+      if (isCrown || p % 2 === 0) {
         topPuffs.push(spec);
       } else {
         basePuffs.push(spec);
@@ -368,6 +387,7 @@ export function createSkyAndFog(scene: THREE.Scene, mood: MapMood): SkyAndFogHan
 
   const dummy = new THREE.Object3D();
   let cloudElapsed = 0;
+  let cloudSyncAccum = 0;
 
   const syncCloudMatrices = (): void => {
     for (let i = 0; i < topPuffs.length; i += 1) {
@@ -405,13 +425,18 @@ export function createSkyAndFog(scene: THREE.Scene, mood: MapMood): SkyAndFogHan
       }
       cloudElapsed += dt;
       material.uniforms.uTime.value = cloudElapsed;
-      for (const c of clusters) {
-        c.x += c.speed * dt;
-        if (c.x > 112) {
-          c.x = -112;
+      cloudSyncAccum += dt;
+      if (cloudSyncAccum >= 0.05) {
+        const step = cloudSyncAccum;
+        cloudSyncAccum = 0;
+        for (const c of clusters) {
+          c.x += c.speed * step;
+          if (c.x > 112) {
+            c.x = -112;
+          }
         }
+        syncCloudMatrices();
       }
-      syncCloudMatrices();
     },
     dispose: (): void => {
       scene.remove(skyMesh);

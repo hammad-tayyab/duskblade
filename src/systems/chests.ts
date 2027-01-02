@@ -156,8 +156,15 @@ export class ItemInventory {
   private reviveHpFraction = 0.3;
   private medkitCharges = 2;
   private medkitHealAmount = 45;
+  private version = 1;
+  private cachedModsVersion = -1;
+  private cachedModsItemsRef: ItemsData | null = null;
+  private cachedMods: PlayerItemModifiers | null = null;
+  private cachedCountsVersion = -1;
+  private cachedCounts: InventoryItemSummary[] = [];
 
   public addItem(item: ChestItemEntry): AddItemResult {
+    this.version += 1;
     if (item.effect === 'heal_flat') {
       this.medkitHealAmount = item.value ?? this.medkitHealAmount;
       this.medkitCharges += 1;
@@ -193,7 +200,10 @@ export class ItemInventory {
 
   public addMedkit(count = 1): void {
     const safe = Math.max(0, Math.floor(count));
-    this.medkitCharges += safe;
+    if (safe > 0) {
+      this.medkitCharges += safe;
+      this.version += 1;
+    }
   }
 
   public consumeMedkit(): number | null {
@@ -201,6 +211,7 @@ export class ItemInventory {
       return null;
     }
     this.medkitCharges -= 1;
+    this.version += 1;
     return this.medkitHealAmount;
   }
 
@@ -217,6 +228,7 @@ export class ItemInventory {
     if (Number.isFinite(healAmount) && healAmount > 0) {
       this.medkitHealAmount = healAmount;
     }
+    this.version += 1;
   }
 
   public consumeRevive(): number | null {
@@ -224,6 +236,7 @@ export class ItemInventory {
       return null;
     }
     this.reviveCharges -= 1;
+    this.version += 1;
     return this.reviveHpFraction;
   }
 
@@ -240,6 +253,13 @@ export class ItemInventory {
   }
 
   public getModifiers(itemsData: ItemsData): PlayerItemModifiers {
+    if (
+      this.cachedMods !== null &&
+      this.cachedModsVersion === this.version &&
+      this.cachedModsItemsRef === itemsData
+    ) {
+      return this.cachedMods;
+    }
     let moveSpeedBonus = 0;
     let ammoCapacityBonus = 0;
     let magnetRadiusBonus = 0;
@@ -309,7 +329,7 @@ export class ItemInventory {
       }
     }
 
-    return {
+    const computed: PlayerItemModifiers = {
       moveSpeedMultiplier: 1 + moveSpeedBonus,
       ammoCapacityMultiplier: 1 + ammoCapacityBonus,
       magnetRadiusMultiplier: 1 + magnetRadiusBonus,
@@ -327,9 +347,16 @@ export class ItemInventory {
       lowHpDamageBonus,
       medkitCharges: this.medkitCharges,
     };
+    this.cachedMods = computed;
+    this.cachedModsVersion = this.version;
+    this.cachedModsItemsRef = itemsData;
+    return computed;
   }
 
   public getCounts(): InventoryItemSummary[] {
+    if (this.cachedCountsVersion === this.version) {
+      return this.cachedCounts;
+    }
     const out: InventoryItemSummary[] = [];
     for (const [id, count] of this.counts.entries()) {
       // Pocket Medkits have their own dedicated [M] slot in the HUD
@@ -342,6 +369,8 @@ export class ItemInventory {
       }
       out.push({ id, name: meta.name, rarity: meta.rarity, count });
     }
+    this.cachedCounts = out;
+    this.cachedCountsVersion = this.version;
     return out;
   }
 
@@ -354,5 +383,6 @@ export class ItemInventory {
     if (Number.isFinite(medkitHealAmount) && medkitHealAmount > 0) {
       this.medkitHealAmount = medkitHealAmount;
     }
+    this.version += 1;
   }
 }

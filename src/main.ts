@@ -1,4 +1,5 @@
 import './style.css';
+import './pixel-ui.css';
 import { loadGameData } from './data';
 import { GameScene } from './scenes/game';
 import { loadSaveData } from './systems/storage';

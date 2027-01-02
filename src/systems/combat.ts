@@ -197,6 +197,102 @@ export function computeKnockback(
   };
 }
 
+export const THROWING_ENEMY_ARCHETYPES: ReadonlySet<string> = new Set([
+  'thrower',
+  'poacher',
+  'hunter',
+  'ice_scout',
+  'avalanche_bomber',
+]);
+
+export function isThrowingEnemyArchetype(archetypeId: string): boolean {
+  return THROWING_ENEMY_ARCHETYPES.has(archetypeId);
+}
+
+export interface AutoTargetCandidate {
+  id: number;
+  position: Vec3;
+  aimY: number;
+  tier: 'basic' | 'elite' | 'boss';
+  isThrowing: boolean;
+  maxHp: number;
+}
+
+function pickClosestCandidate(
+  origin: Vec3,
+  candidates: readonly AutoTargetCandidate[],
+): AutoTargetCandidate | null {
+  let best: AutoTargetCandidate | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+  for (const c of candidates) {
+    const dx = c.position.x - origin.x;
+    const dz = c.position.z - origin.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/**
+ * Selects the closest living enemy/boss for AR auto-aim (optionally constrained to maxRange).
+ */
+export function selectClosestAutoTarget(
+  origin: Vec3,
+  candidates: readonly AutoTargetCandidate[],
+  maxRange?: number,
+): AutoTargetCandidate | null {
+  if (candidates.length === 0) {
+    return null;
+  }
+  if (maxRange !== undefined && Number.isFinite(maxRange) && maxRange > 0) {
+    const maxSq = maxRange * maxRange;
+    const inRange = candidates.filter((c) => {
+      const dx = c.position.x - origin.x;
+      const dz = c.position.z - origin.z;
+      return dx * dx + dz * dz <= maxSq;
+    });
+    return pickClosestCandidate(origin, inRange);
+  }
+  return pickClosestCandidate(origin, candidates);
+}
+
+/**
+ * 3-tier priority selector for Q Throwing Hatchet:
+ * 1. Closest throwing / ranged enemy (thrower, poacher, hunter, ice_scout, avalanche_bomber)
+ * 2. Closest strongest enemy (Bosses > Elites; closest within the strongest present tier)
+ * 3. Closest remaining enemy
+ */
+export function selectHatchetTarget(
+  origin: Vec3,
+  candidates: readonly AutoTargetCandidate[],
+): AutoTargetCandidate | null {
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  // Tier 1: Closest throwing / projectile enemy
+  const throwers = candidates.filter((c) => c.isThrowing);
+  if (throwers.length > 0) {
+    return pickClosestCandidate(origin, throwers);
+  }
+
+  // Tier 2: Closest strongest enemy (Bosses outrank Elites; both outrank basic enemies)
+  const bosses = candidates.filter((c) => c.tier === 'boss');
+  if (bosses.length > 0) {
+    return pickClosestCandidate(origin, bosses);
+  }
+  const elites = candidates.filter((c) => c.tier === 'elite');
+  if (elites.length > 0) {
+    return pickClosestCandidate(origin, elites);
+  }
+
+  // Tier 3: Closest remaining enemy
+  return pickClosestCandidate(origin, candidates);
+}
+
 export interface StaggeredSpawnerOptions {
   spawnPoints: ReadonlyArray<[number, number]>;
   intervalSeconds: number;

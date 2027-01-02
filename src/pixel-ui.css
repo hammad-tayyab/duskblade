@@ -1,0 +1,1657 @@
+/* ============================================================================
+ * Framewright Lite — Oakhold Wood & Slate-Grey Medieval Pixel UI
+ * By Cabin Circuit (https://cabincircuit.itch.io/framewright-lite)
+ * Uses 2x pre-scaled Oakhold 9-slice PNG sprites (grey-toned fills) + Silkscreen & Press Start 2P
+ * ============================================================================ */
+
+:root {
+  --font-display: 'Press Start 2P', 'Silkscreen', monospace;
+  --font-ui: 'Silkscreen', 'Press Start 2P', monospace;
+
+  --oak-ink: #1e232c;
+  --oak-ink-muted: #464e5c;
+  --oak-cream: #f4f6fa;
+  --oak-parchment: #d0d4dc;
+  --oak-gold: #f5b93b;
+  --oak-gold-deep: #a8640e;
+  --oak-crimson: #9e1f1c;
+  --oak-forest: #1c7230;
+  --oak-wood-dark: #2c2420;
+  --oak-shadow: 0 4px 0 rgba(16, 20, 28, 0.45);
+  --oak-shadow-sm: 0 2px 0 rgba(16, 20, 28, 0.38);
+}
+
+html,
+body,
+#app {
+  font-family: var(--font-ui);
+}
+
+#app button,
+#app input,
+#app kbd,
+#app section,
+#app div,
+#app span {
+  image-rendering: pixelated;
+}
+
+.hud-stage-panel,
+.hud-vitals-panel,
+.hud-boss-bar,
+.hud-stage-banner,
+.hud-levelup-banner,
+.hud-interact-prompt,
+.hud-pause-btn,
+.hud-items-strip,
+.hud-combo-badge,
+.lock-hint,
+.main-menu {
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: none;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.pause-screen,
+.death-screen,
+.victory-screen {
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: none;
+  backdrop-filter: blur(8px) saturate(0.88) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(0.88) !important;
+}
+
+/* Crisp recessed parchment pixel keycap */
+.ui-keycap {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 10px !important;
+  line-height: 1;
+  color: var(--oak-ink) !important;
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/input.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 1px 4px !important;
+  text-shadow: none !important;
+  min-width: 22px;
+  text-align: center;
+}
+
+/* Crisp pixel square crosshair */
+.crosshair .ch-arm,
+.crosshair .ch-dot {
+  border-radius: 0 !important;
+  background: var(--oak-cream) !important;
+  box-shadow: 0 0 0 1.5px var(--oak-ink) !important;
+}
+
+/* ============================================================================
+ * TOP-CENTER STAGE, WAVE & XP PANEL (Oakhold Wood & Iron Window)
+ * ============================================================================ */
+
+.hud-stage-panel {
+  background: none !important;
+  border: 12px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 12px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 2px 10px 2px !important;
+  color: var(--oak-ink) !important;
+  width: min(560px, calc(100vw - 260px)) !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+.hud-stage-panel::before,
+.hud-stage-panel::after {
+  display: none !important;
+}
+
+.hud-stage-header {
+  gap: 8px !important;
+  margin-bottom: 4px !important;
+  align-items: center;
+}
+
+.hud-map-icon {
+  color: var(--oak-wood-dark) !important;
+  filter: none !important;
+}
+
+.hud-stage-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 11px !important;
+  letter-spacing: 0 !important;
+  color: var(--oak-ink) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: nowrap;
+}
+
+.hud-wave-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 10px !important;
+  color: var(--oak-cream) !important;
+  background: none !important;
+  border: 5px solid transparent !important;
+  border-image: url('/ui/framewright/button_normal.png') 8 fill / 5px round !important;
+  border-radius: 0 !important;
+  padding: 0 6px !important;
+  text-shadow: 1px 1px 0 #261208 !important;
+  white-space: nowrap;
+}
+
+.hud-xp-row {
+  gap: 8px !important;
+  margin-bottom: 2px !important;
+}
+
+.hud-xp-track {
+  height: 16px !important;
+  background: url('/ui/framewright/bar_empty.png') center / 100% 100% no-repeat !important;
+  border: 5px solid transparent !important;
+  border-image: url('/ui/framewright/bar_frame.png') 8 fill / 5px round !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.hud-xp-fill {
+  background: url('/ui/framewright/bar_fill_yellow.png') left center / 100% 100% no-repeat !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  height: 100% !important;
+}
+
+.hud-xp-text {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 10px !important;
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+  white-space: nowrap;
+}
+
+.hud-stage-subrow {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.hud-timed-badge {
+  color: var(--oak-ink) !important;
+  font-size: 10px !important;
+  font-weight: 700;
+  background: none !important;
+  border: 4px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 4px round !important;
+  border-radius: 0 !important;
+  padding: 0 5px !important;
+}
+
+.hud-timed-badge .hud-inline-icon {
+  color: var(--oak-gold-deep) !important;
+}
+
+/* ============================================================================
+ * TOP-RIGHT PAUSE BUTTON (Mahogany Wood Pixel Button)
+ * ============================================================================ */
+
+.hud-pause-btn {
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/button_normal.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-cream) !important;
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  padding: 2px 10px !important;
+  gap: 7px !important;
+  text-shadow: 1px 1px 0 #261208 !important;
+  transition: transform 60ms steps(2);
+}
+
+.hud-pause-btn:hover {
+  border-image-source: url('/ui/framewright/button_hover.png') !important;
+  transform: translateY(-1px);
+}
+
+.hud-pause-btn:active {
+  border-image-source: url('/ui/framewright/button_pressed.png') !important;
+  transform: translateY(2px);
+}
+
+.hud-pause-icon {
+  color: var(--oak-gold) !important;
+}
+
+/* ============================================================================
+ * BOTTOM-LEFT VITALS, DASH, MEDKIT, GOLD & WEAPON HOTBAR
+ * ============================================================================ */
+
+.hud-vitals-panel {
+  background: none !important;
+  border: 14px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 14px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 4px 8px 6px !important;
+  color: var(--oak-ink) !important;
+  gap: 7px !important;
+  width: min(392px, calc(100vw - 28px)) !important;
+}
+
+.hud-vitals-panel::before,
+.hud-vitals-panel::after {
+  display: none !important;
+}
+
+.player-hp-label {
+  color: var(--oak-ink) !important;
+  font-weight: 700;
+  font-size: 12px !important;
+  margin-bottom: 3px;
+}
+
+.player-hp-title {
+  color: var(--oak-ink) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.hud-heart-icon {
+  color: #c92424 !important;
+  filter: none !important;
+}
+
+.player-hp-value {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 12px !important;
+  color: var(--oak-ink) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.player-hp-track {
+  height: 22px !important;
+  background: url('/ui/framewright/bar_empty.png') center / 100% 100% no-repeat !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/bar_frame.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.player-hp-trail {
+  background: url('/ui/framewright/bar_fill_accent.png') left center / 100% 100% no-repeat !important;
+  border-radius: 0 !important;
+}
+
+.player-hp-fill {
+  background: url('/ui/framewright/bar_fill_green.png') left center / 100% 100% no-repeat !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.player-hp-bar[data-state='wounded'] .player-hp-fill {
+  background: url('/ui/framewright/bar_fill_yellow.png') left center / 100% 100% no-repeat !important;
+}
+
+.player-hp-bar[data-state='critical'] .player-hp-fill {
+  background: url('/ui/framewright/bar_fill_red.png') left center / 100% 100% no-repeat !important;
+}
+
+.player-hp-ticks {
+  opacity: 0.22 !important;
+}
+
+/* Utility row: Dash + Medkit + Gold */
+.hud-util-row {
+  gap: 6px !important;
+}
+
+.hud-dash-meter {
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  padding: 1px 6px !important;
+}
+
+.hud-dash-icon {
+  color: var(--oak-wood-dark) !important;
+}
+
+.hud-dash-track {
+  height: 14px !important;
+  background: url('/ui/framewright/bar_empty.png') center / 100% 100% no-repeat !important;
+  border: 4px solid transparent !important;
+  border-image: url('/ui/framewright/bar_frame.png') 8 fill / 4px round !important;
+  border-radius: 0 !important;
+}
+
+.hud-dash-fill {
+  background: url('/ui/framewright/bar_fill_blue.png') left center / 100% 100% no-repeat !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.hud-dash-meter[data-ready='true'] .hud-dash-fill {
+  background: url('/ui/framewright/bar_fill_yellow.png') left center / 100% 100% no-repeat !important;
+}
+
+.hud-medkit-slot {
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_flat.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--oak-ink) !important;
+  padding: 1px 6px !important;
+  gap: 5px !important;
+}
+
+.hud-medkit-slot[data-ready='false'] {
+  opacity: 0.58;
+}
+
+.hud-medkit-slot[data-urgent='true'] {
+  border-image: url('/ui/framewright/slot_legendary.png') 6 fill / 6px stretch !important;
+  animation: oakUrgentPulse 0.65s steps(2) infinite;
+}
+
+@keyframes oakUrgentPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.2); }
+}
+
+.hud-medkit-icon {
+  color: var(--oak-forest) !important;
+}
+
+.hud-medkit-count {
+  color: var(--oak-ink) !important;
+  font-weight: 700;
+  font-size: 12px !important;
+}
+
+.hud-throwable-slot {
+  display: inline-flex;
+  align-items: center;
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_flat.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--oak-ink) !important;
+  padding: 1px 6px !important;
+  gap: 4px !important;
+}
+
+.hud-throwable-slot[data-unlocked='false'],
+.hud-throwable-slot[data-ready='false'] {
+  opacity: 0.56;
+}
+
+.hud-throwable-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--oak-wood-dark) !important;
+}
+
+.hud-throwable-slot[data-ready='true'] .hud-throwable-icon {
+  color: var(--oak-gold-deep) !important;
+}
+
+.hud-throwable-count {
+  color: var(--oak-ink) !important;
+  font-weight: 700;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+
+.hud-gold-chip {
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  padding: 1px 8px !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-coin-icon {
+  color: var(--oak-gold-deep) !important;
+}
+
+.hud-gold-value {
+  color: var(--oak-ink) !important;
+  font-weight: 700;
+  font-size: 12px !important;
+}
+
+/* Weapon Card & Larger Readable 1-8 Medieval Inventory Slots */
+.hud-weapon-card {
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  padding: 4px 6px !important;
+  gap: 8px !important;
+}
+
+.hud-weapon-emblem {
+  width: 48px !important;
+  height: 48px !important;
+  min-width: 48px !important;
+  background: url('/ui/framewright/portrait_frame.png') center / 100% 100% no-repeat !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-weapon-svg {
+  width: 24px !important;
+  height: 24px !important;
+  color: var(--oak-ink) !important;
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.65)) !important;
+}
+
+.hud-weapon-label {
+  color: var(--oak-ink) !important;
+  font-weight: 700;
+  font-size: 11px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-ammo-label {
+  color: var(--oak-wood-dark) !important;
+  font-weight: 700;
+  font-size: 11px !important;
+  flex-shrink: 0;
+}
+
+.hud-ammo-label[data-low='true'] {
+  color: var(--oak-crimson) !important;
+}
+
+.hud-weapon-slots {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 3px !important;
+}
+
+.hud-weapon-slot {
+  width: 26px !important;
+  height: 26px !important;
+  background: url('/ui/framewright/slot.png') center / 100% 100% no-repeat !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: #5c6472 !important;
+  opacity: 0.65;
+  position: relative;
+}
+
+.hud-weapon-slot[data-unlocked='true'] {
+  background: url('/ui/framewright/slot_common.png') center / 100% 100% no-repeat !important;
+  color: var(--oak-ink) !important;
+  opacity: 1;
+}
+
+.hud-weapon-slot[data-active='true'] {
+  background: url('/ui/framewright/slot_selected.png') center / 100% 100% no-repeat !important;
+  color: var(--oak-ink) !important;
+  opacity: 1;
+  box-shadow: none !important;
+  transform: translateY(-1px);
+}
+
+.hud-weapon-slot .hud-slot-icon {
+  width: 15px !important;
+  height: 15px !important;
+}
+
+.hud-slot-num {
+  color: var(--oak-ink) !important;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 8px !important;
+  top: 1px !important;
+  left: 3px !important;
+}
+
+/* ============================================================================
+ * BOSS BAR, BANNERS, LEVEL-UP, INTERACT PROMPT, ITEMS & COMBO
+ * ============================================================================ */
+
+.hud-boss-bar {
+  top: 114px !important;
+  background: none !important;
+  border: 14px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 14px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 2px 10px 4px !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-boss-header,
+.hud-boss-title-wrap,
+.hud-boss-hp-num {
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+}
+
+.hud-boss-icon {
+  color: var(--oak-crimson) !important;
+}
+
+.hud-boss-gauntlet-pill {
+  display: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  color: var(--oak-cream) !important;
+  background: none !important;
+  border: 4px solid transparent !important;
+  border-image: url('/ui/framewright/button_normal.png') 8 fill / 4px round !important;
+  text-shadow: 1px 1px 0 #261208 !important;
+  white-space: nowrap;
+}
+
+.hud-boss-gauntlet-pill[data-visible='true'] {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hud-boss-track {
+  height: 22px !important;
+  background: url('/ui/framewright/bar_empty.png') center / 100% 100% no-repeat !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/bar_frame.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+}
+
+.hud-boss-trail {
+  background: url('/ui/framewright/bar_fill_yellow.png') left center / 100% 100% no-repeat !important;
+  border-radius: 0 !important;
+}
+
+.hud-boss-fill {
+  background: url('/ui/framewright/bar_fill_red.png') left center / 100% 100% no-repeat !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Toast ribbon banner */
+.hud-stage-banner {
+  top: 204px !important;
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/tooltip.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-ink) !important;
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  padding: 2px 14px !important;
+  text-shadow: none !important;
+}
+
+.hud-stage-banner[data-tone='boss'] {
+  color: var(--oak-crimson) !important;
+}
+
+.hud-banner-icon {
+  color: var(--oak-gold-deep) !important;
+}
+
+/* Centered Level-Up Celebration */
+.hud-levelup-banner {
+  background: none !important;
+}
+
+.hud-levelup-stage {
+  background: none !important;
+  border: 16px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 16px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 12px 26px 14px !important;
+}
+
+.hud-levelup-kicker {
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  color: var(--oak-ink-muted) !important;
+  text-shadow: none !important;
+}
+
+.hud-levelup-title {
+  font-family: var(--font-display) !important;
+  font-size: clamp(18px, 2.8vw, 28px) !important;
+  color: var(--oak-gold-deep) !important;
+  text-shadow: 2px 2px 0 var(--oak-ink) !important;
+  letter-spacing: 0.06em !important;
+  margin: 6px 0 !important;
+}
+
+.hud-levelup-detail {
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  color: var(--oak-ink) !important;
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 6px round !important;
+  padding: 2px 10px !important;
+}
+
+/* Chest interact prompt */
+.hud-interact-prompt {
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/tooltip.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  padding: 2px 12px !important;
+}
+
+.hud-interact-prompt[data-affordable='false'] {
+  color: var(--oak-crimson) !important;
+}
+
+/* Passive Item Tiles (Matching Oakhold Rarity Borders!) */
+.hud-items-strip {
+  bottom: 58px !important;
+  right: 16px !important;
+}
+
+.hud-item-tile {
+  background: url('/ui/framewright/slot_common.png') center / 100% 100% no-repeat !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-item-tile[data-rarity='rare'] {
+  background: url('/ui/framewright/slot_rare.png') center / 100% 100% no-repeat !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-item-tile[data-rarity='epic'] {
+  background: url('/ui/framewright/slot_epic.png') center / 100% 100% no-repeat !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-item-stack {
+  background: var(--oak-wood-dark) !important;
+  color: var(--oak-cream) !important;
+  border-radius: 0 !important;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 9px !important;
+}
+
+.hud-status-pill {
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/tooltip.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+}
+
+.hud-combo-badge {
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 10px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-ink) !important;
+}
+
+.hud-combo-count {
+  font-family: var(--font-display) !important;
+  color: var(--oak-gold-deep) !important;
+  text-shadow: 2px 2px 0 var(--oak-ink) !important;
+}
+
+.hud-combo-label {
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+}
+
+/* Bottom control bar docked cleanly in the open bottom-right lane (never collides with Vitals panel) */
+.lock-hint {
+  left: auto !important;
+  right: 16px !important;
+  bottom: 16px !important;
+  transform: none !important;
+  max-width: calc(100vw - 428px) !important;
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/tooltip.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-ink) !important;
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 9px !important;
+  line-height: 1.45 !important;
+  padding: 3px 10px !important;
+  text-shadow: none !important;
+  white-space: normal !important;
+  text-align: right !important;
+}
+
+/* Crisp pixel floating damage numbers */
+.damage-number {
+  font-family: var(--font-display) !important;
+  font-size: 12px !important;
+  letter-spacing: 0.02em;
+  text-shadow:
+    2px 0 0 #241208,
+    -2px 0 0 #241208,
+    0 2px 0 #241208,
+    0 -2px 0 #241208,
+    2px 2px 0 #241208 !important;
+}
+
+.dmg-crit {
+  font-size: 16px !important;
+}
+
+/* ============================================================================
+ * MAIN MENU, PAUSE, SETTINGS, DEATH & VICTORY (Oakhold Medieval Windows)
+ * ============================================================================ */
+
+/* Full-screen painted daytime low-poly town background for Main Menu */
+.menu-vignette {
+  background-color: #6db4ec !important;
+  background-image:
+    radial-gradient(
+      ellipse 72% 68% at 50% 48%,
+      rgba(16, 22, 32, 0.12) 0%,
+      rgba(14, 20, 30, 0.32) 68%,
+      rgba(10, 14, 22, 0.58) 100%
+    ),
+    url('/ui/menu-bg.jpg') !important;
+  background-position: center !important;
+  background-size: cover !important;
+  background-repeat: no-repeat !important;
+  image-rendering: auto !important;
+}
+
+/* Frosted slate pixel-textured backdrop for Pause screen */
+.scenic-overlay-vignette {
+  background-color: rgba(24, 29, 38, 0.78) !important;
+  background-image:
+    radial-gradient(
+      ellipse 76% 72% at 50% 48%,
+      rgba(36, 43, 56, 0.54) 0%,
+      rgba(22, 27, 36, 0.80) 66%,
+      rgba(12, 16, 24, 0.94) 100%
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.035) 0 6px,
+      transparent 6px 12px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.12) 0 6px,
+      transparent 6px 12px
+    ) !important;
+}
+
+/* Settings opened from Main Menu docks cleanly to the right of the left-aligned menu */
+#app[data-settings-from-menu='true'] .pause-screen,
+#app[data-settings-from-menu='true'] .pause-screen[data-visible='true'] {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  background: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  pointer-events: none !important;
+  padding: 28px 28px 28px 394px !important;
+  box-sizing: border-box !important;
+  z-index: 45 !important;
+}
+
+#app[data-settings-from-menu='true'] .scenic-overlay-vignette {
+  display: none !important;
+}
+
+#app[data-settings-from-menu='true'] .scenic-settings-stage {
+  pointer-events: auto !important;
+  width: min(560px, calc(100vw - 676px)) !important;
+  max-width: 560px !important;
+  margin: 0 !important;
+}
+
+.scenic-death-vignette {
+  background-color: rgba(46, 12, 16, 0.78) !important;
+  background-image:
+    radial-gradient(
+      ellipse 74% 70% at 50% 48%,
+      rgba(62, 14, 18, 0.56) 0%,
+      rgba(32, 8, 12, 0.84) 68%,
+      rgba(14, 4, 6, 0.95) 100%
+    ) !important;
+}
+
+.scenic-victory-vignette {
+  background-color: rgba(24, 30, 22, 0.74) !important;
+  background-image:
+    radial-gradient(
+      ellipse 74% 70% at 50% 48%,
+      rgba(36, 46, 30, 0.52) 0%,
+      rgba(20, 26, 20, 0.80) 68%,
+      rgba(12, 16, 14, 0.94) 100%
+    ) !important;
+}
+
+/* Replace hairline botanical filigree SVG with Oakhold riveted wood divider */
+.menu-filigree {
+  width: 100% !important;
+  max-width: 340px;
+  height: 6px !important;
+  border: 0 !important;
+  background: url('/ui/framewright/divider.png') center / 100% 6px no-repeat !important;
+  opacity: 1 !important;
+}
+
+.menu-filigree * {
+  display: none !important;
+}
+
+/* Left-aligned Main Menu layout: Left Menu | Right-of-Menu Panel | Far-Right Best Records */
+.main-menu {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 18px !important;
+  padding: 28px 28px !important;
+  box-sizing: border-box !important;
+}
+
+.menu-scenic-center {
+  background: none !important;
+  border: 16px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 16px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 18px 20px 18px !important;
+  width: min(348px, calc(100vw - 40px)) !important;
+  max-width: 348px !important;
+  flex: 0 0 auto !important;
+  align-items: flex-start !important;
+  text-align: left !important;
+  box-sizing: border-box !important;
+  gap: 10px !important;
+  margin-top: 0 !important;
+}
+
+.menu-scenic-title-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  width: 100%;
+}
+
+.scenic-settings-stage .menu-scenic-title-wrap,
+.scenic-end-stage .menu-scenic-title-wrap {
+  align-items: center;
+  text-align: center;
+}
+
+.menu-scenic-title,
+.scenic-overlay-title {
+  font-family: var(--font-display) !important;
+  font-size: clamp(19px, 2.5vw, 26px) !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0.05em !important;
+  color: var(--oak-ink) !important;
+  background: none !important;
+  -webkit-text-fill-color: var(--oak-ink) !important;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.78) !important;
+  border: none !important;
+  padding: 2px 0 !important;
+  margin: 0 !important;
+  filter: none !important;
+}
+
+.scenic-death-title {
+  color: var(--oak-crimson) !important;
+  -webkit-text-fill-color: var(--oak-crimson) !important;
+}
+
+.scenic-victory-title {
+  color: var(--oak-gold-deep) !important;
+  -webkit-text-fill-color: var(--oak-gold-deep) !important;
+}
+
+.menu-scenic-subtitle {
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 10.5px !important;
+  letter-spacing: 0.02em !important;
+  color: var(--oak-ink-muted) !important;
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-shadow: none !important;
+}
+
+/* Main Menu & Overlay Wooden Buttons (Oakhold mahogany buttons) */
+.menu-scenic-nav {
+  gap: 8px !important;
+  width: 100%;
+  max-width: 100%;
+  align-items: stretch !important;
+}
+
+.menu-nav-item {
+  width: 100%;
+  min-height: 44px !important;
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/button_normal.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+  color: var(--oak-cream) !important;
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  letter-spacing: 0.05em !important;
+  text-shadow: 1px 2px 0 #241208 !important;
+  padding: 4px 12px !important;
+  transition: transform 60ms steps(2) !important;
+}
+
+.menu-scenic-nav .menu-nav-item {
+  justify-content: flex-start !important;
+  gap: 10px !important;
+}
+
+.menu-scenic-nav .menu-nav-item .menu-nav-diamond:last-child {
+  margin-left: auto;
+  opacity: 0.45;
+}
+
+.menu-scenic-nav .menu-nav-item[data-active='true'] {
+  border-image-source: url('/ui/framewright/tab_active.png') !important;
+  border-image-slice: 8 8 8 4 fill !important;
+  border-image-width: 8px 8px 8px 4px !important;
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+  box-shadow: 0 0 0 2px var(--oak-gold), var(--oak-shadow-sm) !important;
+}
+
+.menu-scenic-nav .menu-nav-item[data-active='true'] .menu-nav-diamond {
+  color: var(--oak-gold-deep) !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+}
+
+.menu-nav-item::before,
+.menu-nav-item::after {
+  display: none !important;
+}
+
+.menu-nav-item:hover,
+.menu-nav-item:focus-visible {
+  border-image-source: url('/ui/framewright/button_hover.png') !important;
+  color: #ffffff !important;
+  text-shadow: 1px 2px 0 #241208 !important;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.menu-nav-item:active {
+  border-image-source: url('/ui/framewright/button_pressed.png') !important;
+  transform: translateY(2px);
+}
+
+.menu-nav-primary {
+  border-image-source: url('/ui/framewright/button_focus.png') !important;
+  color: #ffffff !important;
+  font-family: var(--font-display) !important;
+  font-size: 13px !important;
+  min-height: 48px !important;
+  text-shadow: 2px 2px 0 #241208 !important;
+}
+
+.menu-nav-primary:hover,
+.menu-nav-primary:focus-visible {
+  border-image-source: url('/ui/framewright/button_hover.png') !important;
+  color: #fff6cf !important;
+  text-shadow: 2px 2px 0 #241208 !important;
+}
+
+.menu-nav-diamond {
+  color: var(--oak-gold) !important;
+  font-size: 11px !important;
+  text-shadow: 1px 1px 0 #241208 !important;
+}
+
+/* Right-of-Menu Side Panel (Battlefield, Stage Select, Controls) */
+.menu-side-panel {
+  position: relative;
+  z-index: 2;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, calc(100vw - 676px));
+  max-width: 520px;
+  box-sizing: border-box;
+  background: none !important;
+  border: 16px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 16px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 14px 18px 16px !important;
+}
+
+.menu-side-panel[data-open='true'] {
+  display: flex;
+}
+
+.menu-side-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.menu-side-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: var(--oak-ink);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.menu-side-close {
+  min-width: 32px !important;
+  padding: 0 8px !important;
+  font-size: 14px !important;
+  line-height: 1 !important;
+}
+
+/* Main Menu Drawers (Battlefield, Stage Select, Controls) */
+.menu-drawer[data-open='true'] {
+  width: 100%;
+  max-width: 100%;
+  margin-top: 0 !important;
+  box-sizing: border-box;
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 10px 12px !important;
+}
+
+.menu-map-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px 8px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.menu-map-btn {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/tab_inactive.png') 8 8 8 4 fill / 8px 8px 8px 4px round !important;
+  border-radius: 0 !important;
+  color: var(--oak-cream) !important;
+  text-shadow: 1px 1px 0 #241208 !important;
+  padding: 4px 6px !important;
+}
+
+.menu-map-btn:hover {
+  border-image-source: url('/ui/framewright/tab_hover.png') !important;
+}
+
+.menu-map-btn[data-selected='true'] {
+  border-image: url('/ui/framewright/tab_active.png') 8 8 8 4 fill / 8px 8px 8px 4px round !important;
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+}
+
+.menu-map-btn[data-biome='swamp'] {
+  grid-column: 1 / -1;
+}
+
+.menu-map-btn[data-biome='swamp'] .menu-map-icon-wrap {
+  color: #8ee69c !important;
+}
+
+.menu-map-btn[data-selected='true'] .menu-map-name,
+.menu-map-btn[data-selected='true'] .menu-map-hint,
+.menu-map-btn[data-selected='true'] .menu-map-icon {
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+}
+
+.menu-map-name {
+  color: var(--oak-cream) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  letter-spacing: 0.04em !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.menu-map-hint {
+  color: #dce2ec !important;
+  font-size: 9.5px !important;
+}
+
+.menu-map-icon-wrap {
+  color: var(--oak-gold) !important;
+}
+
+.menu-section-label,
+.menu-stage-value {
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  text-shadow: none !important;
+}
+
+.menu-step-btn,
+.menu-preset-btn {
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/button_normal.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  color: var(--oak-cream) !important;
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  padding: 2px 10px !important;
+  text-shadow: 1px 1px 0 #241208 !important;
+}
+
+.menu-step-btn:hover,
+.menu-preset-btn:hover {
+  border-image-source: url('/ui/framewright/button_hover.png') !important;
+}
+
+.menu-preset-btn[data-active='true'],
+.scenic-quality-btn[data-active='true'],
+.scenic-resolution-btn[data-active='true'] {
+  border-image: url('/ui/framewright/tab_active.png') 8 8 8 4 fill / 8px 8px 8px 4px round !important;
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+  box-shadow: 0 0 0 2px var(--oak-gold), var(--oak-shadow-sm) !important;
+}
+
+.menu-key-item {
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+}
+
+/* Right-edge Vertical Best Records Panel */
+.menu-best-panel {
+  position: fixed;
+  right: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 236px;
+  box-sizing: border-box;
+  background: none !important;
+  border: 14px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 14px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 12px 14px 14px !important;
+  color: var(--oak-ink) !important;
+}
+
+.menu-best-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-best-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--oak-ink);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.menu-best-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.menu-best-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  padding: 6px 10px !important;
+}
+
+.menu-best-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.menu-best-row-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--oak-gold-deep) !important;
+}
+
+.menu-best-row-label {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--oak-ink-muted);
+}
+
+.menu-best-row-value {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--oak-ink);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.menu-best-icon {
+  color: var(--oak-gold-deep) !important;
+}
+
+/* Tabbed Settings Navigation (Graphics | Display | Audio) */
+.settings-tab-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.settings-tab-btn {
+  flex: 1 1 0;
+  min-height: 36px;
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/tab_inactive.png') 8 8 8 4 fill / 8px 8px 8px 4px round !important;
+  border-radius: 0 !important;
+  color: var(--oak-cream) !important;
+  font-family: var(--font-ui) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  letter-spacing: 0.05em !important;
+  text-shadow: 1px 1px 0 #241208 !important;
+  padding: 2px 10px !important;
+  cursor: pointer;
+}
+
+.settings-tab-btn:hover {
+  border-image-source: url('/ui/framewright/tab_hover.png') !important;
+}
+
+.settings-tab-btn[data-active='true'] {
+  border-image: url('/ui/framewright/tab_active.png') 8 8 8 4 fill / 8px 8px 8px 4px round !important;
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+  box-shadow: 0 0 0 2px var(--oak-gold), var(--oak-shadow-sm) !important;
+}
+
+.settings-tab-body {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-tab-panel {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.settings-tab-panel[data-active='true'] {
+  display: flex;
+}
+
+.settings-grid-single {
+  grid-template-columns: 1fr !important;
+}
+
+@media (max-width: 1120px) {
+  #app[data-settings-from-menu='true'] .menu-best-panel,
+  #main-menu:has(.menu-side-panel[data-open='true']) .menu-best-panel {
+    display: none;
+  }
+  .menu-side-panel {
+    width: min(520px, calc(100vw - 426px));
+  }
+  #app[data-settings-from-menu='true'] .scenic-settings-stage {
+    width: min(560px, calc(100vw - 426px)) !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .main-menu {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+  }
+  .menu-side-panel {
+    width: min(460px, calc(100vw - 40px));
+  }
+  .menu-best-panel {
+    position: static;
+    transform: none;
+    width: min(348px, calc(100vw - 40px));
+  }
+  #app[data-settings-from-menu='true'] .pause-screen,
+  #app[data-settings-from-menu='true'] .pause-screen[data-visible='true'] {
+    flex-direction: column !important;
+    padding: 20px !important;
+    justify-content: center !important;
+  }
+  #app[data-settings-from-menu='true'] .scenic-settings-stage {
+    width: min(560px, calc(100vw - 32px)) !important;
+  }
+}
+
+/* ============================================================================
+ * PAUSE / SETTINGS / DEATH / VICTORY WINDOWS
+ * ============================================================================ */
+
+.scenic-settings-stage,
+.scenic-end-stage {
+  background: none !important;
+  border: 16px solid transparent !important;
+  border-image: url('/ui/framewright/panel_window.png') 16 fill / 16px round !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow) !important;
+  padding: 10px 22px 12px !important;
+  gap: 8px !important;
+  color: var(--oak-ink) !important;
+  max-width: 720px !important;
+  box-sizing: border-box !important;
+}
+
+.scenic-settings-grid {
+  padding: 2px 6px !important;
+  gap: 6px 12px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.scenic-pause-actions {
+  gap: 8px !important;
+}
+
+.scenic-pause-actions .menu-nav-item {
+  width: auto !important;
+  min-width: 148px;
+}
+
+.scenic-hairline-divider {
+  width: 100% !important;
+  height: 6px !important;
+  background: url('/ui/framewright/divider.png') center / 100% 6px no-repeat !important;
+  opacity: 1 !important;
+}
+
+.scenic-preset-bar {
+  gap: 8px !important;
+}
+
+.scenic-preset-label,
+.settings-heading,
+.setting-label,
+.setting-volume-value {
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  text-shadow: none !important;
+}
+
+.scenic-setting-row {
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 6px round !important;
+  border-radius: 0 !important;
+  padding: 2px 10px !important;
+  min-height: 36px;
+}
+
+.setting-resolution-row {
+  grid-column: 1 / -1;
+  padding: 4px 10px !important;
+  min-height: 40px !important;
+  cursor: default !important;
+}
+
+.setting-resolution-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scenic-resolution-btn {
+  min-height: 26px !important;
+  padding: 1px 10px !important;
+  font-size: 10px !important;
+}
+
+.setting-volume-row {
+  padding: 5px 10px !important;
+  min-height: 40px !important;
+}
+
+.setting-volume-value {
+  min-width: 44px;
+  text-align: right;
+  font-size: 12px !important;
+}
+
+/* Oakhold real pixel toggle switch (toggle_off.png / toggle_on.png, 22x12 -> 44x24px) */
+.ui-switch {
+  width: 44px !important;
+  height: 24px !important;
+}
+
+.ui-switch-track {
+  width: 44px !important;
+  height: 24px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: url('/ui/framewright/toggle_off.png') center / 44px 24px no-repeat !important;
+  box-shadow: none !important;
+}
+
+.ui-switch-input:checked + .ui-switch-track {
+  background: url('/ui/framewright/toggle_on.png') center / 44px 24px no-repeat !important;
+}
+
+.ui-switch-thumb {
+  display: none !important;
+}
+
+/* Oakhold real pixel slider (slider_track.png + slider_knob.png, 8x12 -> 16x24px) */
+.ui-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px !important;
+  background: none !important;
+  border: 6px solid transparent !important;
+  border-image: url('/ui/framewright/slider_track.png') 0 6 0 6 fill / 0 6px round !important;
+  border-radius: 0 !important;
+}
+
+.ui-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px !important;
+  height: 24px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: url('/ui/framewright/slider_knob.png') center / 16px 24px no-repeat !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.ui-slider::-webkit-slider-thumb:hover {
+  background-image: url('/ui/framewright/slider_knob_hover.png') !important;
+}
+
+.ui-slider::-moz-range-thumb {
+  width: 16px !important;
+  height: 24px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: url('/ui/framewright/slider_knob.png') center / 16px 24px no-repeat !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+/* Death & Victory Stat Cards */
+.scenic-end-emblem {
+  width: 64px !important;
+  height: 64px !important;
+  background: url('/ui/framewright/portrait_frame.png') center / 100% 100% no-repeat !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: var(--oak-shadow-sm) !important;
+}
+
+.scenic-death-emblem {
+  color: var(--oak-crimson) !important;
+}
+
+.scenic-victory-emblem {
+  color: var(--oak-gold-deep) !important;
+}
+
+.scenic-stats-strip {
+  gap: 10px !important;
+}
+
+.scenic-stat-item {
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/panel_inset.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  padding: 6px 12px !important;
+}
+
+.scenic-stat-item::after {
+  display: none !important;
+}
+
+.scenic-stat-val {
+  font-family: var(--font-display) !important;
+  font-size: 16px !important;
+  color: var(--oak-ink) !important;
+  text-shadow: none !important;
+}
+
+.scenic-stat-lbl {
+  color: var(--oak-ink-muted) !important;
+  font-weight: 700 !important;
+  font-size: 10px !important;
+}
+
+.scenic-end-hint {
+  color: var(--oak-ink) !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  text-shadow: none !important;
+}
+
+/* ============================================================================
+ * MOBILE TOUCH CONTROLS (Oakhold Wood & Slot Styling)
+ * ============================================================================ */
+
+.touch-btn {
+  background: none !important;
+  border: 8px solid transparent !important;
+  border-image: url('/ui/framewright/button_square_normal.png') 8 fill / 8px round !important;
+  border-radius: 0 !important;
+  color: var(--oak-cream) !important;
+}
+
+.touch-btn-attack {
+  border-image: url('/ui/framewright/button_focus.png') 8 fill / 8px round !important;
+}
+
+.touch-btn-throw[data-visible='false'] {
+  display: none !important;
+}
+
+.touch-btn-throw[data-ready='false'] {
+  opacity: 0.55;
+}
+
+.touch-btn[data-pressed='true'] {
+  border-image: url('/ui/framewright/button_square_pressed.png') 8 fill / 8px round !important;
+}
+
+.touch-weapon-pill {
+  background: url('/ui/framewright/slot.png') center / 100% 100% no-repeat !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: var(--oak-ink) !important;
+}
+
+.touch-weapon-pill[data-active='true'] {
+  background: url('/ui/framewright/slot_selected.png') center / 100% 100% no-repeat !important;
+}

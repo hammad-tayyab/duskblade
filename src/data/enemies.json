@@ -475,6 +475,14 @@
           "projectileSpeed": 24.0
         }
       ]
+    },
+    "swamp": {
+      "stageStart": 36,
+      "stageEnd": 36,
+      "revivesAllBosses": true,
+      "basic": [],
+      "elite": [],
+      "bosses": []
     }
   }
 }

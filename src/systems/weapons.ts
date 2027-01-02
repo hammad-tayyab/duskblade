@@ -6,7 +6,18 @@ export const AMMO_DISPLAY_NAMES: Record<AmmoType, string> = {
   shells: 'Shells',
   rifle_rounds: 'Rifle rounds',
   rockets: 'Rockets',
+  hatchets: 'Hatchets',
 };
+
+const MELEE_FALLBACK_IDS = new Set([
+  'fists',
+  'melee',
+  'battle_axe',
+  'halberd',
+  'greatsword',
+  'frost_glaive',
+  'sunblade',
+]);
 
 export interface ShotConsumptionResult {
   fired: boolean;
@@ -25,6 +36,7 @@ export interface AmmoPickupResult {
 export class WeaponLoadout {
   private readonly ammoByType = new Map<AmmoType, number>();
   private depletedFallbackWeaponId: string | null = null;
+  private throwableAmmo = 0;
 
   public getMaxAmmo(weapon: WeaponEntry, ammoCapacityMultiplier = 1): number {
     if (weapon.ammoDrop === null) {
@@ -116,7 +128,8 @@ export class WeaponLoadout {
     if (
       added > 0 &&
       this.depletedFallbackWeaponId === weapon.id &&
-      activeWeaponId === 'melee'
+      activeWeaponId !== undefined &&
+      MELEE_FALLBACK_IDS.has(activeWeaponId)
     ) {
       this.depletedFallbackWeaponId = null;
       restoredWeaponId = weapon.id;
@@ -130,6 +143,39 @@ export class WeaponLoadout {
     };
   }
 
+  public getThrowableMaxAmmo(baseMaxAmmo: number, ammoCapacityMultiplier = 1): number {
+    const mult = Math.max(1, ammoCapacityMultiplier);
+    return Math.max(1, Math.round(Math.max(1, baseMaxAmmo) * mult));
+  }
+
+  public refillThrowable(baseMaxAmmo: number, ammoCapacityMultiplier = 1): void {
+    this.throwableAmmo = this.getThrowableMaxAmmo(baseMaxAmmo, ammoCapacityMultiplier);
+  }
+
+  public getThrowableAmmo(): number {
+    return this.throwableAmmo;
+  }
+
+  public addThrowableAmmo(
+    amount: number,
+    baseMaxAmmo: number,
+    ammoCapacityMultiplier = 1,
+  ): { added: number; currentAmmo: number; maxAmmo: number } {
+    const maxAmmo = this.getThrowableMaxAmmo(baseMaxAmmo, ammoCapacityMultiplier);
+    const current = this.throwableAmmo;
+    const next = Math.min(maxAmmo, current + Math.max(0, Math.floor(amount)));
+    this.throwableAmmo = next;
+    return { added: next - current, currentAmmo: next, maxAmmo };
+  }
+
+  public consumeThrowable(): { thrown: boolean; remainingAmmo: number } {
+    if (this.throwableAmmo <= 0) {
+      return { thrown: false, remainingAmmo: 0 };
+    }
+    this.throwableAmmo -= 1;
+    return { thrown: true, remainingAmmo: this.throwableAmmo };
+  }
+
   public clearDepletedFallback(): void {
     this.depletedFallbackWeaponId = null;
   }
@@ -137,5 +183,6 @@ export class WeaponLoadout {
   public reset(): void {
     this.ammoByType.clear();
     this.depletedFallbackWeaponId = null;
+    this.throwableAmmo = 0;
   }
 }

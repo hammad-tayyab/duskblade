@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import type { Vec3 } from '../systems/physics';
 
 interface ParticleSlot {
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
   age: number;
   life: number;
   baseScale: number;
@@ -14,106 +18,162 @@ interface ParticleSlot {
 }
 
 const MAX_PARTICLES = 64;
+const _sparkDummy = new THREE.Object3D();
+const _sparkColor = new THREE.Color();
 
 export class HitParticlePool {
   public readonly group = new THREE.Group();
   private readonly geometry: THREE.BufferGeometry;
+  private readonly material: THREE.MeshBasicMaterial;
+  private readonly instanced: THREE.InstancedMesh;
   private readonly slots: ParticleSlot[] = [];
   private cursor = 0;
+  private activeCount = 0;
 
   public constructor() {
     this.group.name = 'hit-particles';
-    // Lightweight glowing faceted HDR sparks (8 tris vs 32) trigger subtle bloom with minimal overdraw
+    // All 64 glowing faceted HDR sparks batched into 1 single InstancedMesh draw call!
     this.geometry = new THREE.OctahedronGeometry(0.11, 0);
+    this.material = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    this.instanced = new THREE.InstancedMesh(this.geometry, this.material, MAX_PARTICLES);
+    this.instanced.frustumCulled = false;
+    this.instanced.visible = false;
 
+    _sparkDummy.scale.setScalar(0);
+    _sparkDummy.updateMatrix();
+    _sparkColor.setHex(0xffd27d);
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
-      const material = new THREE.MeshBasicMaterial({ color: 0xffd27d, toneMapped: false });
-      const mesh = new THREE.Mesh(this.geometry, material);
-      mesh.visible = false;
-      this.group.add(mesh);
+      this.instanced.setMatrixAt(i, _sparkDummy.matrix);
+      this.instanced.setColorAt(i, _sparkColor);
       this.slots.push({
-        mesh,
-        material,
+        x: 0,
+        y: 0,
+        z: 0,
         vx: 0,
         vy: 0,
         vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
         age: 0,
         life: 0.35,
         baseScale: 1,
         active: false,
       });
     }
+    this.instanced.instanceMatrix.needsUpdate = true;
+    if (this.instanced.instanceColor) {
+      this.instanced.instanceColor.needsUpdate = true;
+    }
+    this.group.add(this.instanced);
   }
 
   public burst(origin: Vec3, colorHex: number, count = 6, scale = 1): void {
+    _sparkColor.setHex(colorHex).multiplyScalar(1.45);
     for (let i = 0; i < count; i += 1) {
-      const slot = this.slots[this.cursor];
+      const idx = this.cursor;
+      const slot = this.slots[idx];
       this.cursor = (this.cursor + 1) % this.slots.length;
+      if (!slot.active) {
+        this.activeCount += 1;
+      }
 
       const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
       const speed = (3.4 + Math.random() * 5.4) * Math.max(0.7, scale);
+      slot.x = origin.x;
+      slot.y = origin.y;
+      slot.z = origin.z;
       slot.vx = Math.cos(angle) * speed;
       slot.vy = (2.8 + Math.random() * 4.4) * Math.max(0.7, scale);
       slot.vz = Math.sin(angle) * speed;
+      slot.rx = Math.random() * Math.PI;
+      slot.ry = Math.random() * Math.PI;
+      slot.rz = Math.random() * Math.PI;
       slot.age = 0;
       slot.life = 0.32 + Math.random() * 0.24;
       slot.baseScale = (0.72 + Math.random() * 0.65) * scale;
       slot.active = true;
 
-      slot.material.color.setHex(colorHex).multiplyScalar(1.45);
-      slot.mesh.position.set(origin.x, origin.y, origin.z);
-      slot.mesh.scale.setScalar(slot.baseScale);
-      slot.mesh.rotation.set(
-        Math.random() * Math.PI,
-        Math.random() * Math.PI,
-        Math.random() * Math.PI,
-      );
-      slot.mesh.visible = true;
+      this.instanced.setColorAt(idx, _sparkColor);
+      _sparkDummy.position.set(slot.x, slot.y, slot.z);
+      _sparkDummy.rotation.set(slot.rx, slot.ry, slot.rz);
+      _sparkDummy.scale.setScalar(slot.baseScale);
+      _sparkDummy.updateMatrix();
+      this.instanced.setMatrixAt(idx, _sparkDummy.matrix);
+    }
+    this.instanced.visible = this.activeCount > 0;
+    this.instanced.instanceMatrix.needsUpdate = true;
+    if (this.instanced.instanceColor) {
+      this.instanced.instanceColor.needsUpdate = true;
     }
   }
 
   public update(deltaSeconds: number): void {
-    for (const slot of this.slots) {
+    if (this.activeCount <= 0) {
+      return;
+    }
+    let dirty = false;
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i];
       if (!slot.active) {
         continue;
       }
+      dirty = true;
       slot.age += deltaSeconds;
       if (slot.age >= slot.life) {
         slot.active = false;
-        slot.mesh.visible = false;
+        this.activeCount = Math.max(0, this.activeCount - 1);
+        _sparkDummy.scale.setScalar(0);
+        _sparkDummy.updateMatrix();
+        this.instanced.setMatrixAt(i, _sparkDummy.matrix);
         continue;
       }
       slot.vy -= 16 * deltaSeconds;
-      slot.mesh.position.x += slot.vx * deltaSeconds;
-      const nextY = slot.mesh.position.y + slot.vy * deltaSeconds;
+      slot.x += slot.vx * deltaSeconds;
+      const nextY = slot.y + slot.vy * deltaSeconds;
       if (nextY <= 0.08 && slot.vy < 0) {
-        slot.mesh.position.y = 0.08;
+        slot.y = 0.08;
         slot.vy = -slot.vy * 0.38;
         slot.vx *= 0.76;
         slot.vz *= 0.76;
       } else {
-        slot.mesh.position.y = nextY;
+        slot.y = nextY;
       }
-      slot.mesh.position.z += slot.vz * deltaSeconds;
-      slot.mesh.rotation.x += deltaSeconds * 11;
-      slot.mesh.rotation.y += deltaSeconds * 8;
+      slot.z += slot.vz * deltaSeconds;
+      slot.rx += deltaSeconds * 11;
+      slot.ry += deltaSeconds * 8;
       const remaining = 1 - slot.age / slot.life;
-      slot.mesh.scale.setScalar(Math.max(0.05, remaining * slot.baseScale));
+      _sparkDummy.position.set(slot.x, slot.y, slot.z);
+      _sparkDummy.rotation.set(slot.rx, slot.ry, slot.rz);
+      _sparkDummy.scale.setScalar(Math.max(0.05, remaining * slot.baseScale));
+      _sparkDummy.updateMatrix();
+      this.instanced.setMatrixAt(i, _sparkDummy.matrix);
+    }
+    if (dirty) {
+      this.instanced.instanceMatrix.needsUpdate = true;
+      this.instanced.visible = this.activeCount > 0;
     }
   }
 
   public clear(): void {
-    for (const slot of this.slots) {
-      slot.active = false;
-      slot.mesh.visible = false;
+    if (this.activeCount === 0) {
+      return;
     }
+    _sparkDummy.scale.setScalar(0);
+    _sparkDummy.updateMatrix();
+    for (let i = 0; i < this.slots.length; i += 1) {
+      this.slots[i].active = false;
+      this.instanced.setMatrixAt(i, _sparkDummy.matrix);
+    }
+    this.activeCount = 0;
+    this.instanced.visible = false;
+    this.instanced.instanceMatrix.needsUpdate = true;
   }
 
   public dispose(): void {
     this.clear();
-    for (const slot of this.slots) {
-      slot.material.dispose();
-    }
+    this.instanced.dispose();
+    this.material.dispose();
     this.geometry.dispose();
   }
 }
@@ -240,44 +300,82 @@ interface FloatingNumberEntry {
   age: number;
   life: number;
   isBig: boolean;
+  active: boolean;
 }
+
+const MAX_FLOATING_NUMBERS = 48;
 
 export class DamageNumberOverlay {
   private readonly layer: HTMLDivElement;
-  private readonly entries: FloatingNumberEntry[] = [];
+  private readonly pool: FloatingNumberEntry[] = [];
+  private cursor = 0;
+  private activeCount = 0;
   private readonly projected = new THREE.Vector3();
 
   public constructor(container: HTMLElement) {
     this.layer = document.createElement('div');
     this.layer.className = 'damage-layer';
     this.layer.setAttribute('aria-hidden', 'true');
+    // Pre-allocate pooled DOM nodes so rapid-fire AR & multi-boss hits never churn DOM tree
+    for (let i = 0; i < MAX_FLOATING_NUMBERS; i += 1) {
+      const el = document.createElement('div');
+      el.className = 'damage-number dmg-enemy';
+      el.style.display = 'none';
+      el.style.willChange = 'transform, opacity';
+      this.layer.append(el);
+      this.pool.push({
+        el,
+        worldPos: new THREE.Vector3(),
+        vx: 0,
+        age: 0,
+        life: 0.68,
+        isBig: false,
+        active: false,
+      });
+    }
     container.append(this.layer);
   }
 
   public spawn(worldPos: Vec3, label: string, kind: DamageNumberKind): void {
-    const el = document.createElement('div');
-    el.className = `damage-number dmg-${kind}`;
-    el.textContent = label;
-    this.layer.append(el);
+    const entry = this.pool[this.cursor];
+    this.cursor = (this.cursor + 1) % this.pool.length;
+    if (!entry.active) {
+      this.activeCount += 1;
+    }
 
     const jitterX = (Math.random() - 0.5) * 0.55;
-    this.entries.push({
-      el,
-      worldPos: new THREE.Vector3(worldPos.x + jitterX, worldPos.y, worldPos.z),
-      vx: (Math.random() - 0.5) * 1.1,
-      age: 0,
-      life: kind === 'crit' ? 0.82 : 0.68,
-      isBig: kind === 'crit' || kind === 'player',
-    });
+    entry.worldPos.set(worldPos.x + jitterX, worldPos.y, worldPos.z);
+    entry.vx = (Math.random() - 0.5) * 1.1;
+    entry.age = 0;
+    entry.life = kind === 'crit' ? 0.82 : 0.68;
+    entry.isBig = kind === 'crit' || kind === 'player';
+    entry.active = true;
+
+    const nextClass = `damage-number dmg-${kind}`;
+    if (entry.el.className !== nextClass) {
+      entry.el.className = nextClass;
+    }
+    if (entry.el.textContent !== label) {
+      entry.el.textContent = label;
+    }
+    entry.el.style.display = 'block';
+    entry.el.style.opacity = '1';
   }
 
   public update(deltaSeconds: number, camera: THREE.Camera, width: number, height: number): void {
-    for (let i = this.entries.length - 1; i >= 0; i -= 1) {
-      const entry = this.entries[i];
+    if (this.activeCount <= 0) {
+      return;
+    }
+    for (let i = 0; i < this.pool.length; i += 1) {
+      const entry = this.pool[i];
+      if (!entry.active) {
+        continue;
+      }
       entry.age += deltaSeconds;
       if (entry.age >= entry.life) {
-        entry.el.remove();
-        this.entries.splice(i, 1);
+        entry.active = false;
+        entry.el.style.display = 'none';
+        this.activeCount = Math.max(0, this.activeCount - 1);
         continue;
       }
 
@@ -298,16 +396,19 @@ export class DamageNumberOverlay {
       const screenY = (-this.projected.y * 0.5 + 0.5) * height;
       const popPeak = entry.isBig ? 0.65 : 0.42;
       const scale = t < 0.16 ? 1 + (1 - t / 0.16) * popPeak : 1;
-      entry.el.style.transform = `translate(-50%, -50%) translate(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px) scale(${scale.toFixed(2)})`;
+      entry.el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(2)})`;
       entry.el.style.opacity = String(Math.max(0, 1 - t * t * t).toFixed(2));
     }
   }
 
   public clear(): void {
-    for (const entry of this.entries) {
-      entry.el.remove();
+    for (const entry of this.pool) {
+      if (entry.active) {
+        entry.active = false;
+        entry.el.style.display = 'none';
+      }
     }
-    this.entries.length = 0;
+    this.activeCount = 0;
   }
 
   public dispose(): void {

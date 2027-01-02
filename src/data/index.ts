@@ -4,8 +4,8 @@ import stagesRaw from './stages.json';
 import urbanStreetRaw from './urban-street.json';
 import weaponsRaw from './weapons.json';
 
-export type AmmoType = 'arrows' | 'bullets' | 'shells' | 'rifle_rounds' | 'rockets';
-export type MapId = 'urban' | 'countryside' | 'snow';
+export type AmmoType = 'arrows' | 'bullets' | 'shells' | 'rifle_rounds' | 'rockets' | 'hatchets';
+export type MapId = 'urban' | 'countryside' | 'snow' | 'swamp';
 export type ItemRarity = 'common' | 'rare' | 'epic';
 export type EnemyTier = 'basic' | 'elite' | 'boss';
 
@@ -33,8 +33,24 @@ export interface WeaponEntry {
   ammoDropAmount?: number;
 }
 
+export interface ThrowableConfig {
+  id: string;
+  name: string;
+  unlockStage: number;
+  damage: number;
+  range: number;
+  speed: number;
+  pierce: number;
+  knockback: number;
+  cooldownSeconds: number;
+  baseMaxAmmo: number;
+  crateRefillAmount: number;
+  chestRefillAmount: number;
+}
+
 export interface WeaponData {
   emptyAmmoFallback: string;
+  throwable: ThrowableConfig;
   weapons: WeaponEntry[];
 }
 
@@ -110,6 +126,7 @@ export interface BossArchetype extends EnemyArchetype {
 export interface MapEnemyRoster {
   stageStart: number;
   stageEnd: number;
+  revivesAllBosses?: boolean;
   basic: EnemyArchetype[];
   elite: EnemyArchetype[];
   bosses: BossArchetype[];
@@ -489,10 +506,10 @@ function assertPositiveFinite(value: number, code: string, label: string): void 
 }
 
 function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void {
-  if (stages.totalStages !== 35) {
+  if (stages.totalStages !== 36) {
     throw new DataValidationError(
       'INVALID_STAGE_COUNT',
-      `Expected totalStages to be 35, got ${stages.totalStages}.`,
+      `Expected totalStages to be 36, got ${stages.totalStages}.`,
     );
   }
   assertPositiveFinite(stages.player.moveSpeed, 'INVALID_PLAYER_RULE', 'player.moveSpeed');
@@ -822,7 +839,7 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
   assertPositiveFinite(butcher.maxHp, 'INVALID_BOSS_STATS', 'butcher.maxHp');
   assertPositiveFinite(butcher.chargeSpeed, 'INVALID_BOSS_STATS', 'butcher.chargeSpeed');
   assertPositiveFinite(butcher.spinRadius, 'INVALID_BOSS_STATS', 'butcher.spinRadius');
-  const expectedBossStages = [5, 10, 15, 20, 25, 30, 35];
+  const expectedBossStages = [5, 10, 15, 20, 25, 30, 35, 36];
   if (
     stages.bossStages.length !== expectedBossStages.length ||
     stages.bossStages.some((stage, index) => stage !== expectedBossStages[index])
@@ -873,6 +890,7 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
     }
   }
   const mapIds: MapId[] = ['urban', 'countryside', 'snow'];
+  const expectedStandardBossStages = [5, 10, 15, 20, 25, 30, 35];
   const bossStagesFromEnemies: number[] = [];
   for (const mapId of mapIds) {
     const roster = enemies.maps[mapId];
@@ -906,12 +924,18 @@ function validateStagesAndEnemies(stages: StagesData, enemies: EnemyData): void 
   }
   bossStagesFromEnemies.sort((a, b) => a - b);
   if (
-    bossStagesFromEnemies.length !== expectedBossStages.length ||
-    bossStagesFromEnemies.some((stage, index) => stage !== expectedBossStages[index])
+    bossStagesFromEnemies.length !== expectedStandardBossStages.length ||
+    bossStagesFromEnemies.some((stage, index) => stage !== expectedStandardBossStages[index])
   ) {
     throw new DataValidationError(
       'INVALID_ENEMY_BOSS_STAGES',
-      `Boss stages in enemies.json (${bossStagesFromEnemies.join(',')}) do not match ${expectedBossStages.join(',')}.`,
+      `Boss stages in enemies.json (${bossStagesFromEnemies.join(',')}) do not match ${expectedStandardBossStages.join(',')}.`,
+    );
+  }
+  if (!enemies.maps.swamp?.revivesAllBosses) {
+    throw new DataValidationError(
+      'INVALID_SWAMP_CONFIG',
+      'Swamp map in enemies.json must set revivesAllBosses: true.',
     );
   }
 }

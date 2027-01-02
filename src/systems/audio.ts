@@ -106,7 +106,8 @@ export class SoundEngine {
   public setBiomeMood(mood: MapMood): void {
     this.ambientMood = mood;
     if (this.ambientFilter && this.ctx) {
-      const targetHz = mood === 'snow' ? 680 : mood === 'countryside' ? 420 : 310;
+      const targetHz =
+        mood === 'snow' ? 680 : mood === 'countryside' ? 420 : mood === 'swamp' ? 350 : 310;
       this.ambientFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.45);
     }
   }

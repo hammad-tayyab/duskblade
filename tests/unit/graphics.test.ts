@@ -5,7 +5,7 @@ import { createRadialLightPoolMaterial } from '../../src/render/lights';
 import { MAP_PALETTES, type MapMood } from '../../src/render/sky';
 
 describe('Graphics & lighting configuration (src/render)', () => {
-  const moods: MapMood[] = ['urban', 'countryside', 'snow'];
+  const moods: MapMood[] = ['urban', 'countryside', 'snow', 'swamp'];
 
   it('defines valid hex colors, exposure 1.0, and balanced lighting for all moods', () => {
     for (const mood of moods) {

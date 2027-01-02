@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getMapForStage, loadGameData } from '../../src/data';
 import { DynamicBossController } from '../../src/entities/dynamic-boss';
 import { PlayerController } from '../../src/entities/player';
+import { ProjectileManager } from '../../src/entities/projectile';
 import { FIXED_TIMESTEP_SECONDS, initPhysics, PhysicsWorld } from '../../src/systems/physics';
 import { WeaponProgression } from '../../src/systems/progression';
 import { WaveManager } from '../../src/systems/waves';
@@ -128,7 +129,7 @@ describe('Countryside (Sprint 9), Snow, Warlord 3 phases, and Victory (Sprint 10
     expect(warlord.isAlive()).toBe(false);
   });
 
-  it('completes a full 35-stage run with God Mode, unlocking all weapons and reaching Stage 35 Victory', async () => {
+  it('completes a full 36-stage run through Swamp, unlocking all 9 weapons (including Slot 9 AR)', async () => {
     const rapier = await initPhysics();
     world = new PhysicsWorld(rapier);
     world.addStaticCuboid({ x: 46, y: 0.5, z: 46 }, { x: 0, y: -0.5, z: 0 });
@@ -167,7 +168,7 @@ describe('Countryside (Sprint 9), Snow, Warlord 3 phases, and Victory (Sprint 10
       }
     }
 
-    expect(Array.from(visitedMaps)).toEqual(['urban', 'countryside', 'snow']);
+    expect(Array.from(visitedMaps)).toEqual(['urban', 'countryside', 'snow', 'swamp']);
     expect(unlockedWeapons).toEqual([
       'melee',
       'bow',
@@ -176,8 +177,52 @@ describe('Countryside (Sprint 9), Snow, Warlord 3 phases, and Victory (Sprint 10
       'greatsword',
       'frost_glaive',
       'sunblade',
+      'ar',
     ]);
-    expect(xp.getSnapshot().stage).toBe(35);
-    expect(xp.getSnapshot().playerLevel).toBe(35);
+    expect(xp.getSnapshot().stage).toBe(36);
+    expect(xp.getSnapshot().playerLevel).toBe(36);
+  });
+
+  it('allows spinning Throwing Hatchet projectiles to pierce across multiple Swamp bosses', async () => {
+    const rapier = await initPhysics();
+    world = new PhysicsWorld(rapier);
+    world.addStaticCuboid({ x: 52, y: 0.5, z: 52 }, { x: 0, y: -0.5, z: 0 });
+    world.syncQueries();
+
+    const pm = new ProjectileManager();
+    pm.spawnPlayerProjectile({
+      origin: { x: 0, y: 1.35, z: 0 },
+      dir: { x: 0, y: 0, z: -1 },
+      speed: 36,
+      maxRange: 36,
+      damage: 96,
+      knockback: 9.5,
+      pierce: 3,
+      blastRadius: 0,
+      kind: 'hatchet',
+    });
+
+    const bosses = [
+      { id: 1, position: { x: 0, y: 0, z: -4 }, radius: 1.2, height: 2.8 },
+      { id: 2, position: { x: 0, y: 0, z: -9 }, radius: 1.2, height: 2.8 },
+    ];
+    const hitBossIds = new Set<number>();
+    for (let step = 0; step < 30; step += 1) {
+      const res = pm.update(
+        FIXED_TIMESTEP_SECONDS,
+        world,
+        [],
+        bosses,
+        { x: 0, y: 0, z: 10 },
+        0.45,
+        true,
+      );
+      for (const h of res.bossHits) {
+        hitBossIds.add(h.targetId);
+      }
+    }
+    expect(hitBossIds.has(1)).toBe(true);
+    expect(hitBossIds.has(2)).toBe(true);
+    pm.dispose();
   });
 });

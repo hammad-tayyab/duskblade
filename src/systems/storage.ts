@@ -22,7 +22,7 @@ export const STORAGE_KEY = 'lowpoly-roguelite:v1';
 
 export const DEFAULT_SETTINGS: GameSettings = {
   shadows: true,
-  bloom: true,
+  bloom: false,
   screenShake: true,
   sound: true,
   volume: 0.7,
@@ -162,10 +162,10 @@ export const GRAPHICS_STORAGE_KEY = 'duskblade-graphics:v1';
 
 export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   ssao: true,
-  volumetrics: true,
-  motionBlur: true,
+  volumetrics: false,
+  motionBlur: false,
   colorGrade: true,
-  planarReflections: true,
+  planarReflections: false,
 };
 
 function sanitizeGraphicsSettings(raw: unknown): GraphicsSettings {
@@ -224,4 +224,68 @@ export function saveGraphicsSettings(
     }
   }
   return clean;
+}
+
+export type ResolutionPreset = '540p' | '720p' | '1080p' | 'native';
+
+export const RESOLUTION_STORAGE_KEY = 'duskblade-resolution:v1';
+
+export const DEFAULT_RESOLUTION_PRESET: ResolutionPreset = 'native';
+
+const VALID_RESOLUTION_PRESETS = new Set<ResolutionPreset>(['540p', '720p', '1080p', 'native']);
+
+function sanitizeResolutionPreset(raw: unknown): ResolutionPreset {
+  if (typeof raw === 'string' && VALID_RESOLUTION_PRESETS.has(raw as ResolutionPreset)) {
+    return raw as ResolutionPreset;
+  }
+  return DEFAULT_RESOLUTION_PRESET;
+}
+
+export function loadResolutionPreset(storage?: StorageLike | null): ResolutionPreset {
+  const target = storage === undefined ? resolveDefaultStorage() : storage;
+  if (!target) {
+    return DEFAULT_RESOLUTION_PRESET;
+  }
+  try {
+    const raw = target.getItem(RESOLUTION_STORAGE_KEY);
+    return sanitizeResolutionPreset(raw);
+  } catch {
+    return DEFAULT_RESOLUTION_PRESET;
+  }
+}
+
+export function saveResolutionPreset(
+  preset: ResolutionPreset,
+  storage?: StorageLike | null,
+): ResolutionPreset {
+  const target = storage === undefined ? resolveDefaultStorage() : storage;
+  const clean = sanitizeResolutionPreset(preset);
+  if (target) {
+    try {
+      target.setItem(RESOLUTION_STORAGE_KEY, clean);
+    } catch {
+      // Ignore quota or restricted-storage failures silently
+    }
+  }
+  return clean;
+}
+
+export function computeResolutionPixelRatio(
+  preset: ResolutionPreset,
+  viewportHeight: number,
+  devicePixelRatio: number,
+): number {
+  const safeH = Math.max(1, viewportHeight);
+  const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  switch (preset) {
+    case '540p':
+      return clamp(540 / safeH, 0.35, 2.0);
+    case '720p':
+      return clamp(720 / safeH, 0.35, 2.0);
+    case '1080p':
+      return clamp(1080 / safeH, 0.35, 2.5);
+    case 'native':
+    default:
+      return clamp(safeDpr, 0.5, 1.5);
+  }
 }

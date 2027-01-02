@@ -62,14 +62,16 @@ export function computeStageComposition(
 
   const resolvedMap: MapId =
     mapIdOverride ??
-    (safeStage >= 25 ? 'snow' : safeStage >= 13 ? 'countryside' : 'urban');
+    (safeStage >= 36 ? 'swamp' : safeStage >= 25 ? 'snow' : safeStage >= 13 ? 'countryside' : 'urban');
 
   const elitePair: [WaveArchetypeId, WaveArchetypeId] =
     resolvedMap === 'snow'
       ? ['frost_knight', 'avalanche_bomber']
       : resolvedMap === 'countryside'
         ? ['hunter', 'scarecrow']
-        : ['weaponized_villager', 'watchman'];
+        : resolvedMap === 'swamp'
+          ? ['scarecrow', 'frost_knight']
+          : ['weaponized_villager', 'watchman'];
 
   if (safeStage === 1 && resolvedMap === 'urban') {
     // Stage 1 exception from PLAN.md: one weaponized villager with a stick in Wave 2
@@ -233,7 +235,7 @@ function buildWaveQueue(
   const queue: QueuedSpawn[] = [];
   const resolvedMap: MapId =
     mapIdOverride ??
-    (stage >= 25 ? 'snow' : stage >= 13 ? 'countryside' : 'urban');
+    (stage >= 36 ? 'swamp' : stage >= 25 ? 'snow' : stage >= 13 ? 'countryside' : 'urban');
   const shooterCap = getRockShooterCountForStage(stage, difficulty.rockShooterPerSwarm);
 
   if (resolvedMap === 'snow') {

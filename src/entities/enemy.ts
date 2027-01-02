@@ -22,6 +22,13 @@ import {
   toFlatFaceted,
 } from '../render/lowpoly';
 import { applySkinSSS } from '../render/pbr-materials';
+import {
+  attachPropToBone,
+  ProceduralRigAnimator,
+  setMaterialsEmissive,
+  type QuaterniusAssetRegistry,
+  type QuaterniusModelId,
+} from '../render/quaternius-assets';
 
 export type EnemyArchetypeId =
   | 'villager'
@@ -830,10 +837,22 @@ export class VillagerVisual {
   private readonly windupAlertMesh: THREE.Mesh;
   private readonly tunicMaterial: THREE.MeshStandardMaterial;
 
+  private readonly glbMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly glbMixer: THREE.AnimationMixer | null = null;
+  private readonly glbActions = new Map<string, THREE.AnimationAction>();
+  private activeGlbAction: string | null = null;
+  private readonly rigAnimator: ProceduralRigAnimator | null = null;
+  private readonly useGlb: boolean = false;
+  private readonly isQuadrupedGlb: boolean = false;
+  private readonly isFlyingGlb: boolean = false;
+  private readonly glbHoverY: number = 0;
+  private readonly holdsFrontShield: boolean = false;
+
   private stridePhase = Math.random() * Math.PI * 2;
   private deathFall = 0;
   private hitSquash = 1;
   private wasFlashing = false;
+  private legSwing = 0;
 
   private readonly baseScale: number;
 
@@ -842,11 +861,13 @@ export class VillagerVisual {
     tunicHex: number,
     archetypeId: UrbanEnemyArchetypeId = 'villager',
     stage = 1,
+    quaternius?: QuaterniusAssetRegistry | null,
+    variantIndex = 0,
   ) {
     this.root.name = `enemy-${archetypeId}`;
     this.root.add(this.bodyGroup);
     const contactShadow = new THREE.Mesh(shared.shadowGeo, shared.shadowMat);
-    contactShadow.position.y = 0.025;
+    contactShadow.position.y = 0.044;
     this.root.add(contactShadow);
 
     const isElite =
@@ -892,6 +913,158 @@ export class VillagerVisual {
       emissiveIntensity: 0,
       flatShading: true,
     });
+
+    // Map urban & matching humanoid/canine archetypes to cohesive Quaternius CC0 GLB models
+    const glbChoice = this.resolveQuaterniusArchetype(archetypeId, variantIndex);
+    const charInst =
+      glbChoice && quaternius
+        ? quaternius.instantiateCharacter(glbChoice.modelId, glbChoice.height, {
+            materialColorOverrides: glbChoice.materialOverrides,
+            colorMultiply: glbChoice.colorMultiply,
+            allMaterialColor: glbChoice.allMaterialColor,
+          })
+        : null;
+
+    if (charInst && glbChoice && quaternius) {
+      this.useGlb = true;
+      this.isQuadrupedGlb = glbChoice.isQuadruped;
+      this.isFlyingGlb = glbChoice.isFlying ?? false;
+      this.glbHoverY = glbChoice.hoverY ?? 0;
+      this.holdsFrontShield = archetypeId === 'watchman' || archetypeId === 'frost_knight';
+      this.baseScale = 1.0;
+      this.bodyGroup.add(charInst.group);
+      this.glbMaterials.push(...charInst.materials);
+
+      if (charInst.animations.length > 0) {
+        const mixer = new THREE.AnimationMixer(charInst.model);
+        this.glbMixer = mixer;
+        for (const clip of charInst.animations) {
+          this.glbActions.set(clip.name, mixer.clipAction(clip));
+        }
+        const initialClip = this.glbActions.has('WaspArmature|Wasp_Flying')
+          ? 'WaspArmature|Wasp_Flying'
+          : this.glbActions.has('AnimalArmature|Idle')
+            ? 'AnimalArmature|Idle'
+            : charInst.animations[0].name;
+        this.playGlbAction(initialClip, { loop: true, fade: 0 });
+      } else {
+        this.rigAnimator = new ProceduralRigAnimator(charInst.group, charInst.model);
+        this.applyRigPose(0, 'chase', false);
+      }
+
+      // Attach archetype-specific weapons, shields, helmets, pumpkins & rocks onto real skeleton bones
+      if (archetypeId === 'thrower' || archetypeId === 'avalanche_bomber') {
+        const rock = quaternius.instantiateStatic('q-rock-1', { targetHeight: 0.34 });
+        if (rock) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', rock, {
+            offsetMeters: [0, -0.06, 0.08],
+          });
+        }
+      } else if (archetypeId === 'weaponized_villager') {
+        const useBlade = stage >= 6;
+        const weapon = quaternius.instantiateStatic(useBlade ? 'q-weapon-dagger' : 'q-weapon-club', {
+          targetHeight: useBlade ? 0.78 : 0.92,
+        });
+        if (weapon) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', weapon, {
+            offsetMeters: [0, -0.05, 0.05],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+      } else if (archetypeId === 'watchman' || archetypeId === 'frost_knight') {
+        const shield = quaternius.instantiateStatic('q-watchman-shield', {
+          targetHeight: 0.85,
+          colorMultiply: archetypeId === 'frost_knight' ? 0x9cd8ff : undefined,
+        });
+        if (shield) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.L', shield, {
+            offsetMeters: [0.06, -0.1, 0.2],
+            eulerRad: [0, 0, 0],
+          });
+        }
+        const helm = quaternius.instantiateStatic('q-watchman-helmet', {
+          targetHeight: 0.38,
+          colorMultiply: archetypeId === 'frost_knight' ? 0x9cd8ff : undefined,
+        });
+        if (helm) {
+          attachPropToBone(charInst.group, charInst.model, 'Head', helm, {
+            offsetMeters: [0, 0.06, 0],
+          });
+        }
+        const weapon = quaternius.instantiateStatic(
+          archetypeId === 'frost_knight' ? 'q-sword' : 'q-weapon-club',
+          { targetHeight: archetypeId === 'frost_knight' ? 1.0 : 0.78 },
+        );
+        if (weapon) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', weapon, {
+            offsetMeters: [0, -0.04, 0.05],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+      } else if (archetypeId === 'farmhand' || archetypeId === 'scarecrow') {
+        const spear = quaternius.instantiateStatic('q-spear', { targetHeight: 1.35 });
+        if (spear) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', spear, {
+            offsetMeters: [0, -0.04, 0.06],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+        if (archetypeId === 'scarecrow') {
+          const pumpkin = quaternius.instantiateStatic('q-pumpkin', { targetHeight: 0.44 });
+          if (pumpkin) {
+            attachPropToBone(charInst.group, charInst.model, 'Head', pumpkin, {
+              offsetMeters: [0, 0.08, 0.02],
+            });
+          }
+        }
+      } else if (archetypeId === 'poacher' || archetypeId === 'hunter' || archetypeId === 'ice_scout') {
+        const bow = quaternius.instantiateStatic('q-bow-wooden', { targetHeight: 1.05 });
+        if (bow) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.L', bow, {
+            offsetMeters: [0.02, -0.04, 0.08],
+            eulerRad: [0, Math.PI / 2, 0],
+          });
+        }
+      } else if (archetypeId === 'mountaineer') {
+        const axe = quaternius.instantiateStatic('q-axe-double', { targetHeight: 1.2 });
+        if (axe) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', axe, {
+            offsetMeters: [0, -0.04, 0.06],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+      } else if (archetypeId === 'bandit_rider') {
+        const sword = quaternius.instantiateStatic('q-sword', { targetHeight: 1.02 });
+        if (sword) {
+          attachPropToBone(charInst.group, charInst.model, 'Hand.R', sword, {
+            offsetMeters: [0, -0.04, 0.06],
+            eulerRad: [Math.PI / 2, 0, 0],
+          });
+        }
+      }
+
+      const barHeight = this.isFlyingGlb
+        ? this.glbHoverY + glbChoice.height + 0.35
+        : glbChoice.isQuadruped
+          ? 1.42
+          : glbChoice.height + 0.34;
+      this.hpBarGroup.position.set(0, barHeight, 0);
+      this.hpBarGroup.visible = false;
+      const hpBg = new THREE.Mesh(shared.hpBgGeo, shared.hpBgMat);
+      this.hpFillMesh = new THREE.Mesh(
+        shared.hpFillGeo,
+        isElite ? shared.hpEliteFillMat : shared.hpFillMat,
+      );
+      this.hpFillMesh.position.z = 0.005;
+      this.hpBarGroup.add(hpBg, this.hpFillMesh);
+      this.root.add(this.hpBarGroup);
+
+      this.windupAlertMesh = new THREE.Mesh(shared.alertGeo, shared.alertMat);
+      this.windupAlertMesh.position.set(0, barHeight + 0.3, 0);
+      this.windupAlertMesh.visible = false;
+      this.root.add(this.windupAlertMesh);
+      return;
+    }
 
     if (archetypeId === 'stray_dog' || archetypeId === 'wild_boar' || archetypeId === 'snow_wolf') {
       const quadScale = archetypeId === 'wild_boar' ? 1.25 : 1.0;
@@ -1167,6 +1340,182 @@ export class VillagerVisual {
     applyCartoonOutlines(this.bodyGroup, { sharedMaterial: shared.outlineMat, minRadius: 0.085 });
   }
 
+  private resolveQuaterniusArchetype(
+    archetypeId: UrbanEnemyArchetypeId,
+    variantIndex: number,
+  ): {
+    modelId: QuaterniusModelId;
+    height: number;
+    isQuadruped: boolean;
+    isFlying?: boolean;
+    hoverY?: number;
+    materialOverrides?: Readonly<Record<string, number>>;
+    colorMultiply?: number;
+    allMaterialColor?: number;
+  } | null {
+    switch (archetypeId) {
+      case 'villager': {
+        const pool: QuaterniusModelId[] = ['q-villager-a', 'q-villager-b', 'q-villager-woman'];
+        return { modelId: pool[Math.abs(variantIndex) % pool.length], height: 1.74, isQuadruped: false };
+      }
+      case 'stray_dog': {
+        const pool: QuaterniusModelId[] = ['q-stray-dog-husky', 'q-stray-dog-shiba'];
+        return { modelId: pool[Math.abs(variantIndex) % pool.length], height: 0.92, isQuadruped: true };
+      }
+      case 'thrower':
+        return { modelId: 'q-thrower', height: 1.76, isQuadruped: false };
+      case 'weaponized_villager':
+        return { modelId: 'q-weaponized-villager', height: 1.9, isQuadruped: false };
+      case 'watchman': {
+        const pool: QuaterniusModelId[] = ['q-watchman', 'q-watchman-woman'];
+        return { modelId: pool[Math.abs(variantIndex) % pool.length], height: 1.98, isQuadruped: false };
+      }
+      case 'farmhand':
+        return { modelId: 'q-farmer', height: 1.78, isQuadruped: false };
+      case 'wild_boar':
+        return {
+          modelId: 'q-wild-boar',
+          height: 1.12,
+          isQuadruped: true,
+          materialOverrides: { Main: 0x5c3c28, Main_Light: 0x7c563c },
+        };
+      case 'poacher':
+        return { modelId: 'q-adventurer-man', height: 1.82, isQuadruped: false };
+      case 'hunter':
+        return { modelId: 'q-adventurer-woman', height: 1.86, isQuadruped: false };
+      case 'scarecrow':
+        return {
+          modelId: 'q-farmer',
+          height: 1.92,
+          isQuadruped: false,
+          colorMultiply: 0xdfb962,
+        };
+      case 'crow':
+        return {
+          modelId: 'q-crow',
+          height: 0.78,
+          isQuadruped: false,
+          isFlying: true,
+          hoverY: 1.15,
+          allMaterialColor: 0x22252e,
+        };
+      case 'bandit_rider':
+        return {
+          modelId: 'q-adventurer-man',
+          height: 1.86,
+          isQuadruped: false,
+          materialOverrides: { Green: 0x8f2e2b, LightGreen: 0xb0453e },
+        };
+      case 'mountaineer':
+        return { modelId: 'q-weaponized-villager', height: 1.98, isQuadruped: false };
+      case 'snow_wolf':
+        return {
+          modelId: 'q-wolf',
+          height: 1.04,
+          isQuadruped: true,
+          materialOverrides: { Main: 0xeaf2fa, Main_Light: 0xd4e4f2 },
+        };
+      case 'ice_scout':
+        return {
+          modelId: 'q-witch',
+          height: 1.82,
+          isQuadruped: false,
+          materialOverrides: { Purple: 0x428ec7 },
+        };
+      case 'frost_knight':
+        return {
+          modelId: 'q-watchman',
+          height: 2.04,
+          isQuadruped: false,
+          colorMultiply: 0xb4dcff,
+        };
+      case 'avalanche_bomber':
+        return {
+          modelId: 'q-adventurer-man',
+          height: 1.9,
+          isQuadruped: false,
+          materialOverrides: { Green: 0x8c3c4c, LightGreen: 0xa64e5e },
+        };
+      default:
+        return null;
+    }
+  }
+
+  private playGlbAction(
+    name: string,
+    options?: { loop?: boolean; timeScale?: number; fade?: number },
+  ): void {
+    const action = this.glbActions.get(name);
+    if (!action) {
+      return;
+    }
+    const loop = options?.loop ?? true;
+    const timeScale = options?.timeScale ?? 1;
+    const fade = options?.fade ?? 0.12;
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.timeScale = timeScale;
+    if (this.activeGlbAction === name) {
+      return;
+    }
+    const prev = this.activeGlbAction ? this.glbActions.get(this.activeGlbAction) : null;
+    action.reset();
+    action.play();
+    if (prev && prev !== action && fade > 0) {
+      prev.crossFadeTo(action, fade, false);
+    } else if (prev && prev !== action) {
+      prev.stop();
+    }
+    this.activeGlbAction = name;
+  }
+
+  private applyRigPose(strideSwing: number, state: VillagerAiState, moving: boolean): void {
+    if (!this.rigAnimator) {
+      return;
+    }
+    // Lower arms out of T-pose: left arm rotates around Z by -1.18, right arm by +1.18 in character root space
+    const legA = moving ? strideSwing : 0;
+    const kneeL = moving ? Math.max(0, -strideSwing) * 0.65 : 0.04;
+    const kneeR = moving ? Math.max(0, strideSwing) * 0.65 : 0.04;
+
+    this.rigAnimator.setBoneRootEuler('UpperLeg.L', legA, 0, 0);
+    this.rigAnimator.setBoneRootEuler('UpperLeg.R', -legA, 0, 0);
+    this.rigAnimator.setBoneRootEuler('LowerLeg.L', kneeL, 0, 0);
+    this.rigAnimator.setBoneRootEuler('LowerLeg.R', kneeR, 0, 0);
+
+    if (state === 'windup') {
+      this.rigAnimator.setBoneRootEuler('UpperArm.R', -2.15, 0, 1.15);
+      this.rigAnimator.setBoneRootEuler('LowerArm.R', 0, 0.5, 0);
+      if (this.holdsFrontShield) {
+        this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.95, 0.25, -1.05);
+        this.rigAnimator.setBoneRootEuler('LowerArm.L', 0, -0.65, 0);
+      } else {
+        this.rigAnimator.setBoneRootEuler('UpperArm.L', -1.85, 0, -1.15);
+        this.rigAnimator.setBoneRootEuler('LowerArm.L', 0, -0.45, 0);
+      }
+      this.rigAnimator.setBoneRootEuler('Torso', -0.14, 0, 0);
+    } else if (state === 'recover') {
+      this.rigAnimator.setBoneRootEuler('UpperArm.R', -0.55, 0, 1.2);
+      this.rigAnimator.setBoneRootEuler('LowerArm.R', 0, 0.4, 0);
+      this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.55, 0, -1.2);
+      this.rigAnimator.setBoneRootEuler('LowerArm.L', 0, -0.4, 0);
+      this.rigAnimator.setBoneRootEuler('Torso', 0.14, 0, 0);
+    } else {
+      const armSwing = moving ? strideSwing * 0.72 : 0;
+      if (this.holdsFrontShield) {
+        // Watchman holds round shield across front
+        this.rigAnimator.setBoneRootEuler('UpperArm.L', -0.85, 0.25, -1.05);
+        this.rigAnimator.setBoneRootEuler('LowerArm.L', 0, -0.65, 0);
+      } else {
+        this.rigAnimator.setBoneRootEuler('UpperArm.L', -armSwing - 0.18, 0, -1.24);
+        this.rigAnimator.setBoneRootEuler('LowerArm.L', 0, -0.42, 0);
+      }
+      this.rigAnimator.setBoneRootEuler('UpperArm.R', armSwing - 0.26, 0, 1.24);
+      this.rigAnimator.setBoneRootEuler('LowerArm.R', 0, 0.48, 0);
+      this.rigAnimator.setBoneRootEuler('Torso', moving ? 0.08 : 0.02, 0, 0);
+    }
+  }
+
   public sync(
     controller: VillagerController,
     deltaSeconds: number,
@@ -1182,9 +1531,21 @@ export class VillagerVisual {
     if (state === 'dead') {
       this.hpBarGroup.visible = false;
       this.windupAlertMesh.visible = false;
-      this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-10 * deltaSeconds));
-      this.bodyGroup.rotation.x = this.deathFall;
-      this.bodyGroup.position.y = Math.max(0.18, 0.28 * (1 - this.deathFall / (Math.PI / 2)));
+      const deathClip = this.glbActions.has('AnimalArmature|Death')
+        ? 'AnimalArmature|Death'
+        : this.glbActions.has('WaspArmature|Wasp_Death')
+          ? 'WaspArmature|Wasp_Death'
+          : null;
+      if (this.glbMixer && deathClip) {
+        this.playGlbAction(deathClip, { loop: false, timeScale: 1.2, fade: 0.1 });
+        this.glbMixer.update(deltaSeconds);
+        this.bodyGroup.rotation.x = 0;
+        this.bodyGroup.position.y = 0;
+      } else {
+        this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-10 * deltaSeconds));
+        this.bodyGroup.rotation.x = this.deathFall;
+        this.bodyGroup.position.y = Math.max(0.18, 0.28 * (1 - this.deathFall / (Math.PI / 2)));
+      }
       const fadeScale = Math.max(0, 1 - Math.max(0, controller.getDeathTimer() - 0.8) / 0.5);
       this.root.scale.setScalar(Math.max(0.01, fadeScale));
       this.root.visible = controller.getDeathTimer() < 1.3;
@@ -1196,7 +1557,6 @@ export class VillagerVisual {
 
       const isFlashing = controller.isHitFlashing();
       if (isFlashing && !this.wasFlashing) {
-        // Punchy Megabonk squash-pop impact feel when bonked!
         this.hitSquash = 0.72;
       }
       this.wasFlashing = isFlashing;
@@ -1208,28 +1568,63 @@ export class VillagerVisual {
         this.baseScale * invSqrt,
       );
 
-      let hopY = 0;
-      if (state === 'windup') {
-        this.leftArmPivot.rotation.x += (-2.2 - this.leftArmPivot.rotation.x) * blend;
-        this.rightArmPivot.rotation.x += (-2.2 - this.rightArmPivot.rotation.x) * blend;
-      } else if (state === 'recover') {
-        this.leftArmPivot.rotation.x += (-0.8 - this.leftArmPivot.rotation.x) * blend;
-        this.rightArmPivot.rotation.x += (-0.8 - this.rightArmPivot.rotation.x) * blend;
-      } else if (controller.isMoving()) {
-        this.stridePhase += deltaSeconds * 10.5;
-        const swing = Math.sin(this.stridePhase) * 0.58;
-        hopY = Math.abs(Math.sin(this.stridePhase)) * 0.08;
-        this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * blend;
-        this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * blend;
-        this.leftArmPivot.rotation.x += (-swing * 0.7 - this.leftArmPivot.rotation.x) * blend;
-        this.rightArmPivot.rotation.x += (swing * 0.7 - this.rightArmPivot.rotation.x) * blend;
+      if (this.glbMixer && this.isFlyingGlb) {
+        this.stridePhase += deltaSeconds * 6.5;
+        if (state === 'windup' || state === 'recover') {
+          this.playGlbAction('WaspArmature|Wasp_Attack', { loop: true, timeScale: 1.4, fade: 0.08 });
+        } else {
+          this.playGlbAction('WaspArmature|Wasp_Flying', { loop: true, timeScale: 1.25, fade: 0.1 });
+        }
+        this.glbMixer.update(deltaSeconds);
+        this.bodyGroup.position.y = this.glbHoverY + Math.sin(this.stridePhase) * 0.14;
+      } else if (this.glbMixer && this.isQuadrupedGlb) {
+        const atkClip = this.glbActions.has('AnimalArmature|Attack')
+          ? 'AnimalArmature|Attack'
+          : 'AnimalArmature|Attack_Headbutt';
+        if (state === 'windup' || state === 'recover') {
+          this.playGlbAction(atkClip, { loop: true, timeScale: 1.4, fade: 0.08 });
+        } else if (controller.isMoving()) {
+          this.playGlbAction('AnimalArmature|Gallop', { loop: true, timeScale: 1.35, fade: 0.1 });
+        } else {
+          this.playGlbAction('AnimalArmature|Idle', { loop: true, timeScale: 1.0, fade: 0.12 });
+        }
+        this.glbMixer.update(deltaSeconds);
+      } else if (this.rigAnimator) {
+        let hopY = 0;
+        if (controller.isMoving() && state !== 'windup' && state !== 'recover') {
+          this.stridePhase += deltaSeconds * 10.5;
+          const targetSwing = Math.sin(this.stridePhase) * 0.62;
+          this.legSwing += (targetSwing - this.legSwing) * blend;
+          hopY = Math.abs(Math.sin(this.stridePhase)) * 0.06;
+        } else {
+          this.legSwing += (0 - this.legSwing) * blend;
+        }
+        this.applyRigPose(this.legSwing, state, controller.isMoving());
+        this.bodyGroup.position.y = hopY;
       } else {
-        this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * blend;
-        this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * blend;
-        this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * blend;
-        this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * blend;
+        let hopY = 0;
+        if (state === 'windup') {
+          this.leftArmPivot.rotation.x += (-2.2 - this.leftArmPivot.rotation.x) * blend;
+          this.rightArmPivot.rotation.x += (-2.2 - this.rightArmPivot.rotation.x) * blend;
+        } else if (state === 'recover') {
+          this.leftArmPivot.rotation.x += (-0.8 - this.leftArmPivot.rotation.x) * blend;
+          this.rightArmPivot.rotation.x += (-0.8 - this.rightArmPivot.rotation.x) * blend;
+        } else if (controller.isMoving()) {
+          this.stridePhase += deltaSeconds * 10.5;
+          const swing = Math.sin(this.stridePhase) * 0.58;
+          hopY = Math.abs(Math.sin(this.stridePhase)) * 0.08;
+          this.leftLegPivot.rotation.x += (swing - this.leftLegPivot.rotation.x) * blend;
+          this.rightLegPivot.rotation.x += (-swing - this.rightLegPivot.rotation.x) * blend;
+          this.leftArmPivot.rotation.x += (-swing * 0.7 - this.leftArmPivot.rotation.x) * blend;
+          this.rightArmPivot.rotation.x += (swing * 0.7 - this.rightArmPivot.rotation.x) * blend;
+        } else {
+          this.leftLegPivot.rotation.x += (0 - this.leftLegPivot.rotation.x) * blend;
+          this.rightLegPivot.rotation.x += (0 - this.rightLegPivot.rotation.x) * blend;
+          this.leftArmPivot.rotation.x += (0 - this.leftArmPivot.rotation.x) * blend;
+          this.rightArmPivot.rotation.x += (0 - this.rightArmPivot.rotation.x) * blend;
+        }
+        this.bodyGroup.position.y = hopY;
       }
-      this.bodyGroup.position.y = hopY;
 
       const ratio = controller.getHp() / controller.getMaxHp();
       if (ratio < 1) {
@@ -1243,24 +1638,40 @@ export class VillagerVisual {
     }
 
     if (controller.isHitFlashing()) {
-      this.tunicMaterial.emissive.setHex(0xffffff);
-      this.tunicMaterial.emissiveIntensity = 0.9;
+      if (this.useGlb) {
+        setMaterialsEmissive(this.glbMaterials, 0xffffff, 0.85);
+      } else {
+        this.tunicMaterial.emissive.setHex(0xffffff);
+        this.tunicMaterial.emissiveIntensity = 0.9;
+      }
       this.windupAlertMesh.visible = false;
     } else if (state === 'windup') {
-      this.tunicMaterial.emissive.setHex(0xff5a3d);
-      this.tunicMaterial.emissiveIntensity = 0.55;
+      if (this.useGlb) {
+        setMaterialsEmissive(this.glbMaterials, 0xff5a3d, 0.48);
+      } else {
+        this.tunicMaterial.emissive.setHex(0xff5a3d);
+        this.tunicMaterial.emissiveIntensity = 0.55;
+      }
       this.windupAlertMesh.visible = true;
       this.windupAlertMesh.rotation.y += deltaSeconds * 9;
       const pulse = 1 + Math.sin(this.stridePhase * 3 + deltaSeconds * 20) * 0.18;
       this.windupAlertMesh.scale.setScalar(pulse);
     } else {
-      this.tunicMaterial.emissive.setHex(0x000000);
-      this.tunicMaterial.emissiveIntensity = 0;
+      if (this.useGlb) {
+        setMaterialsEmissive(this.glbMaterials, 0x000000, 0);
+      } else {
+        this.tunicMaterial.emissive.setHex(0x000000);
+        this.tunicMaterial.emissiveIntensity = 0;
+      }
       this.windupAlertMesh.visible = false;
     }
   }
 
   public dispose(): void {
     this.tunicMaterial.dispose();
+    for (const mat of this.glbMaterials) {
+      mat.dispose();
+    }
+    this.glbMaterials.length = 0;
   }
 }

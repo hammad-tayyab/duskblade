@@ -26,6 +26,12 @@ import {
   createPbrTextureSet,
   type PbrTextureSet,
 } from '../render/pbr-materials';
+import {
+  attachPropToBone,
+  setMaterialsEmissive,
+  type QuaterniusAssetRegistry,
+  type QuaterniusModelId,
+} from '../render/quaternius-assets';
 
 export interface PlayerInputFrame {
   forwardInput: number;
@@ -563,6 +569,12 @@ export class PlayerController {
     return this.facingYaw;
   }
 
+  public setFacingYaw(yaw: number): void {
+    if (Number.isFinite(yaw)) {
+      this.facingYaw = yaw;
+    }
+  }
+
   public getArenaBounds(): ArenaBounds {
     return {
       halfWidth: this.arenaBounds.halfWidth,
@@ -624,26 +636,32 @@ export class PlayerVisual {
   public readonly root: THREE.Group;
   public readonly visualRoot: THREE.Group;
 
-  private readonly leftLegPivot: THREE.Group;
-  private readonly rightLegPivot: THREE.Group;
-  private readonly leftArmPivot: THREE.Group;
-  private readonly rightArmPivot: THREE.Group;
+  private readonly leftLegPivot: THREE.Group | null = null;
+  private readonly rightLegPivot: THREE.Group | null = null;
+  private readonly leftArmPivot: THREE.Group | null = null;
+  private readonly rightArmPivot: THREE.Group | null = null;
   private readonly weaponProps = new Map<string, THREE.Group>();
   private readonly dashRingMaterial: THREE.MeshBasicMaterial;
   private activeWeaponId = 'fists';
   private readonly dashRingMesh: THREE.Mesh;
   private readonly shadowBlobMesh: THREE.Mesh;
   private readonly shadowBlobMat: THREE.MeshBasicMaterial;
-  private readonly torsoMaterial: THREE.MeshStandardMaterial;
-  private readonly visorMaterial: THREE.MeshStandardMaterial;
+  private readonly torsoMaterial: THREE.MeshStandardMaterial | null = null;
+  private readonly visorMaterial: THREE.MeshStandardMaterial | null = null;
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly pbrSets: PbrTextureSet[] = [];
-  private readonly cloakMesh: THREE.Mesh;
-  private readonly cloakBasePositions: Float32Array;
+  private readonly cloakMesh: THREE.Mesh | null = null;
+  private readonly cloakBasePositions: Float32Array | null = null;
   private cloakPhase = 0;
   private cloakAccum = 0;
+
+  private readonly glbMixer: THREE.AnimationMixer | null = null;
+  private readonly glbActions = new Map<string, THREE.AnimationAction>();
+  private readonly glbMaterials: THREE.MeshStandardMaterial[] = [];
+  private activeGlbActionName: string | null = null;
+  private lastMenuShowcaseElapsed = 0;
 
   private stridePhase = 0;
   private dashLean = 0;
@@ -651,13 +669,133 @@ export class PlayerVisual {
   private squashY = 1;
   private wasGrounded = true;
 
-  public constructor() {
+  public constructor(quaternius?: QuaterniusAssetRegistry | null) {
     this.root = new THREE.Group();
     this.root.name = 'player-root';
 
     this.visualRoot = new THREE.Group();
     this.visualRoot.name = 'player-visual-root';
     this.root.add(this.visualRoot);
+
+    // Subtle diegetic dash-readiness ring projected on the ground beneath player
+    const ringGeo = this.trackGeometry(new THREE.RingGeometry(0.54, 0.66, 24));
+    ringGeo.rotateX(-Math.PI / 2);
+    this.dashRingMaterial = this.trackMaterial(
+      new THREE.MeshBasicMaterial({
+        color: 0xe6b85c,
+        transparent: true,
+        opacity: 0.68,
+        depthWrite: false,
+        toneMapped: true,
+      }),
+    );
+    this.dashRingMesh = new THREE.Mesh(ringGeo, this.dashRingMaterial);
+    this.dashRingMesh.position.y = 0.048;
+    this.dashRingMesh.name = 'dash-readiness-ring';
+    this.root.add(this.dashRingMesh);
+
+    // Crisp grounded contact shadow disc (scales dynamically with jump height for platforming clarity)
+    const blobGeo = this.trackGeometry(new THREE.CircleGeometry(0.48, 16));
+    blobGeo.rotateX(-Math.PI / 2);
+    this.shadowBlobMat = this.trackMaterial(
+      new THREE.MeshBasicMaterial({
+        color: 0x0b0807,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    );
+    this.shadowBlobMesh = new THREE.Mesh(blobGeo, this.shadowBlobMat);
+    this.shadowBlobMesh.position.y = 0.044;
+    this.root.add(this.shadowBlobMesh);
+
+    // Preferred path: rigged & animated Quaternius Knight Hero + matching shield & weapon props
+    const knightInstance = quaternius?.instantiateCharacter('q-knight-hero', 1.88) ?? null;
+    if (knightInstance && quaternius) {
+      knightInstance.group.position.y = 0.038;
+      this.visualRoot.add(knightInstance.group);
+      this.glbMaterials.push(...knightInstance.materials);
+      for (const m of knightInstance.materials) {
+        this.materials.push(m);
+      }
+
+      const mixer = new THREE.AnimationMixer(knightInstance.model);
+      this.glbMixer = mixer;
+      for (const clip of knightInstance.animations) {
+        this.glbActions.set(clip.name, mixer.clipAction(clip));
+      }
+
+      // Attach Heater Shield centered on the hero's back (Torso) so the knight silhouette stays iconic
+      const backShield = quaternius.instantiateStatic('q-shield-heater', { targetHeight: 0.7 });
+      if (backShield) {
+        attachPropToBone(knightInstance.group, knightInstance.model, 'Torso', backShield, {
+          offsetMeters: [-0.03, -0.34, -0.22],
+          eulerRad: [0.06, Math.PI, 0.14],
+        });
+      }
+
+      // Attach swappable Quaternius weapons to right palm bone
+      const weaponSpecs: Array<{
+        id: string;
+        modelId: QuaterniusModelId;
+        height: number;
+        euler: [number, number, number];
+        offset: [number, number, number];
+        cloneMaterials?: boolean;
+        materialColorOverrides?: Record<string, number>;
+      }> = [
+        { id: 'melee', modelId: 'q-sword', height: 1.05, euler: [Math.PI / 2, 0, 0], offset: [0, 0, 0.04] },
+        { id: 'bow', modelId: 'q-bow-wooden', height: 1.12, euler: [0, Math.PI / 2, 0], offset: [0, -0.45, 0.1] },
+        { id: 'battle_axe', modelId: 'q-axe-double', height: 1.25, euler: [Math.PI / 2, 0, 0], offset: [0, 0, 0.06] },
+        { id: 'halberd', modelId: 'q-spear', height: 1.65, euler: [Math.PI / 2, 0, 0], offset: [0, 0, -0.25] },
+        { id: 'greatsword', modelId: 'q-claymore', height: 1.48, euler: [Math.PI / 2, 0, 0], offset: [0, 0, 0.05] },
+        { id: 'frost_glaive', modelId: 'q-spear', height: 1.72, euler: [Math.PI / 2, 0, 0], offset: [0, 0, -0.25] },
+        { id: 'sunblade', modelId: 'q-claymore', height: 1.56, euler: [Math.PI / 2, 0, 0], offset: [0, 0, 0.05] },
+        {
+          id: 'ar',
+          modelId: 'q-assault-rifle',
+          height: 0.34,
+          euler: [Math.PI / 2, -Math.PI / 2, 0],
+          offset: [0.0, -0.22, -0.06],
+          cloneMaterials: true,
+          materialColorOverrides: {
+            White: 0x48505a,
+            Main: 0x3b483c,
+            Grey: 0x5c646e,
+            Black: 0x262a30,
+          },
+        },
+      ];
+      for (const spec of weaponSpecs) {
+        const prop = quaternius.instantiateStatic(spec.modelId, {
+          targetHeight: spec.height,
+          cloneMaterials: spec.cloneMaterials,
+          materialColorOverrides: spec.materialColorOverrides,
+        });
+        if (!prop) {
+          continue;
+        }
+        if (spec.cloneMaterials) {
+          prop.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              const ms = Array.isArray(child.material) ? child.material : [child.material];
+              for (const m of ms) {
+                this.materials.push(m);
+              }
+            }
+          });
+        }
+        prop.visible = false;
+        attachPropToBone(knightInstance.group, knightInstance.model, 'Palm.R', prop, {
+          offsetMeters: spec.offset,
+          eulerRad: spec.euler,
+        });
+        this.weaponProps.set(spec.id, prop);
+      }
+
+      this.playGlbAction('HumanArmature|Idle_swordRight', { loop: true, fade: 0 });
+      return;
+    }
 
     const fabricPbr = createPbrTextureSet('fabric', 2, 2);
     const leatherPbr = createPbrTextureSet('wood', 2, 2);
@@ -1054,7 +1192,7 @@ export class PlayerVisual {
     const mountProp = (id: string, group: THREE.Group): void => {
       group.position.set(0, -0.44, 0.08);
       group.visible = false;
-      this.rightArmPivot.add(group);
+      this.rightArmPivot?.add(group);
       this.weaponProps.set(id, group);
     };
 
@@ -1540,38 +1678,35 @@ export class PlayerVisual {
     if (outlineMat) {
       this.trackMaterial(outlineMat);
     }
+  }
 
-    // Subtle diegetic dash-readiness ring projected on the ground beneath player
-    const ringGeo = this.trackGeometry(new THREE.RingGeometry(0.54, 0.66, 24));
-    ringGeo.rotateX(-Math.PI / 2);
-    this.dashRingMaterial = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0xe6b85c,
-        transparent: true,
-        opacity: 0.68,
-        depthWrite: false,
-        toneMapped: true,
-      }),
-    );
-    this.dashRingMesh = new THREE.Mesh(ringGeo, this.dashRingMaterial);
-    this.dashRingMesh.position.y = 0.028;
-    this.dashRingMesh.name = 'dash-readiness-ring';
-    this.root.add(this.dashRingMesh);
+  private playGlbAction(
+    name: string,
+    options?: { loop?: boolean; timeScale?: number; fade?: number; forceRestart?: boolean },
+  ): void {
+    const action = this.glbActions.get(name);
+    if (!action) {
+      return;
+    }
+    const loop = options?.loop ?? true;
+    const timeScale = options?.timeScale ?? 1;
+    const fade = options?.fade ?? 0.12;
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.timeScale = timeScale;
 
-    // Crisp grounded contact shadow disc (scales dynamically with jump height for platforming clarity)
-    const blobGeo = this.trackGeometry(new THREE.CircleGeometry(0.48, 16));
-    blobGeo.rotateX(-Math.PI / 2);
-    this.shadowBlobMat = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0x0b0807,
-        transparent: true,
-        opacity: 0.36,
-        depthWrite: false,
-      }),
-    );
-    this.shadowBlobMesh = new THREE.Mesh(blobGeo, this.shadowBlobMat);
-    this.shadowBlobMesh.position.y = 0.022;
-    this.root.add(this.shadowBlobMesh);
+    if (this.activeGlbActionName === name && !options?.forceRestart) {
+      return;
+    }
+    const prev = this.activeGlbActionName ? this.glbActions.get(this.activeGlbActionName) : null;
+    action.reset();
+    action.play();
+    if (prev && prev !== action && fade > 0) {
+      prev.crossFadeTo(action, fade, false);
+    } else if (prev && prev !== action) {
+      prev.stop();
+    }
+    this.activeGlbActionName = name;
   }
 
   public setMenuShowcasePose(elapsedSeconds: number, weaponId = 'melee'): void {
@@ -1585,13 +1720,25 @@ export class PlayerVisual {
     const breathe = 1 + Math.sin(elapsedSeconds * 1.9) * 0.015;
     this.visualRoot.scale.set(1 / Math.sqrt(breathe), breathe, 1 / Math.sqrt(breathe));
     this.visualRoot.position.y = Math.sin(elapsedSeconds * 1.9) * 0.012;
-    this.leftLegPivot.rotation.x = 0.08;
-    this.rightLegPivot.rotation.x = -0.08;
-    this.leftArmPivot.rotation.x = -0.1 + Math.sin(elapsedSeconds * 1.4) * 0.03;
-    this.rightArmPivot.rotation.x = -0.32 + Math.sin(elapsedSeconds * 1.4 + 0.8) * 0.04;
-    this.leftArmPivot.position.z = 0;
-    this.rightArmPivot.position.z = 0;
-    this.animateCloak(elapsedSeconds, 0.35);
+
+    if (this.glbMixer) {
+      const dt = Math.min(0.1, Math.max(0, elapsedSeconds - this.lastMenuShowcaseElapsed));
+      this.lastMenuShowcaseElapsed = elapsedSeconds;
+      const idleClip =
+        weaponId !== 'fists' && this.glbActions.has('HumanArmature|Idle_swordRight')
+          ? 'HumanArmature|Idle_swordRight'
+          : 'HumanArmature|Idle';
+      this.playGlbAction(idleClip, { loop: true, timeScale: 1, fade: 0.15 });
+      this.glbMixer.update(dt > 0 ? dt : 1 / 60);
+    } else if (this.leftLegPivot && this.rightLegPivot && this.leftArmPivot && this.rightArmPivot) {
+      this.leftLegPivot.rotation.x = 0.08;
+      this.rightLegPivot.rotation.x = -0.08;
+      this.leftArmPivot.rotation.x = -0.1 + Math.sin(elapsedSeconds * 1.4) * 0.03;
+      this.rightArmPivot.rotation.x = -0.32 + Math.sin(elapsedSeconds * 1.4 + 0.8) * 0.04;
+      this.leftArmPivot.position.z = 0;
+      this.rightArmPivot.position.z = 0;
+      this.animateCloak(elapsedSeconds, 0.35);
+    }
     this.dashRingMesh.visible = false;
     this.shadowBlobMesh.position.y = 0.022;
     this.shadowBlobMesh.scale.setScalar(1);
@@ -1599,6 +1746,9 @@ export class PlayerVisual {
   }
 
   private animateCloak(elapsedSeconds: number, speedFactor: number): void {
+    if (!this.cloakMesh || !this.cloakBasePositions) {
+      return;
+    }
     // Throttle cloth wave & normal recalculation to ~30 Hz for smooth motion with ~6x lower CPU cost
     const dt = elapsedSeconds - this.cloakAccum;
     if (dt >= 0 && dt < 1 / 30) {
@@ -1635,12 +1785,12 @@ export class PlayerVisual {
     }
     const pos = controller.getPosition();
     this.root.position.set(pos.x, pos.y, pos.z);
-    this.dashRingMesh.position.y = groundY + 0.028 - pos.y;
-    this.shadowBlobMesh.position.y = groundY + 0.022 - pos.y;
+    this.dashRingMesh.position.y = groundY + 0.048 - pos.y;
+    this.shadowBlobMesh.position.y = groundY + 0.044 - pos.y;
     const airHeight = Math.max(0, pos.y - groundY);
     const blobScale = Math.max(0.42, 1 - airHeight * 0.14);
     this.shadowBlobMesh.scale.setScalar(blobScale);
-    this.shadowBlobMat.opacity = Math.max(0.12, 0.36 - airHeight * 0.06);
+    this.shadowBlobMat.opacity = Math.max(0.14, 0.42 - airHeight * 0.07);
     this.visualRoot.rotation.y = controller.getFacingYaw();
 
     const isMoving = controller.isMoving();
@@ -1653,14 +1803,76 @@ export class PlayerVisual {
     const punchHand = controller.getPunchHand();
 
     const swingBlend = 1 - Math.exp(-14 * deltaSeconds);
-    if (!isAlive) {
+    if (this.glbMixer) {
+      const hasWeapon = weaponId !== 'fists';
+      if (!isAlive) {
+        this.visualRoot.rotation.z = 0;
+        this.visualRoot.position.y = 0;
+        this.visualRoot.scale.set(1, 1, 1);
+        this.playGlbAction('HumanArmature|Death', { loop: false, timeScale: 1.1, fade: 0.14 });
+      } else {
+        this.deathFall = 0;
+        this.visualRoot.rotation.z = 0;
+
+        if (this.wasGrounded && !isGrounded) {
+          this.squashY = 1.18;
+        } else if (!this.wasGrounded && isGrounded) {
+          this.squashY = 0.84;
+        } else if (isDashing) {
+          this.squashY = Math.min(this.squashY, 0.94);
+        }
+        this.wasGrounded = isGrounded;
+        this.squashY += (1 - this.squashY) * (1 - Math.exp(-15 * deltaSeconds));
+        const invSqrt = 1 / Math.sqrt(Math.max(0.65, this.squashY));
+        this.visualRoot.scale.set(invSqrt, this.squashY, invSqrt);
+        this.visualRoot.position.y = 0;
+
+        const isRangedWeapon = weaponId === 'ar' || weaponId === 'bow';
+        if (attackProgress > 0 && !isRangedWeapon) {
+          const twistDir = punchHand === 'right' || hasWeapon ? -1 : 1;
+          this.visualRoot.rotation.y += twistDir * Math.sin(attackProgress * Math.PI) * 0.28;
+          this.playGlbAction('HumanArmature|Run_swordAttack', {
+            loop: true,
+            timeScale: 2.1,
+            fade: 0.06,
+          });
+        } else if (isDashing) {
+          this.playGlbAction(
+            hasWeapon ? 'HumanArmature|Roll_sword' : 'HumanArmature|Roll',
+            { loop: true, timeScale: 1.7, fade: 0.06 },
+          );
+        } else if (!isGrounded) {
+          this.playGlbAction('HumanArmature|Jump', { loop: true, timeScale: 1.0, fade: 0.08 });
+        } else if (isMoving) {
+          this.playGlbAction(
+            hasWeapon ? 'HumanArmature|Run_swordRight' : 'HumanArmature|Run',
+            { loop: true, timeScale: 1.35, fade: 0.1 },
+          );
+        } else {
+          this.playGlbAction(
+            this.glbActions.has('HumanArmature|Idle_swordRight')
+              ? 'HumanArmature|Idle_swordRight'
+              : 'HumanArmature|Idle',
+            { loop: true, timeScale: 1.0, fade: 0.14 },
+          );
+        }
+        if (isRangedWeapon && attackProgress > 0) {
+          this.visualRoot.position.z = -Math.sin(attackProgress * Math.PI) * 0.06;
+        } else {
+          this.visualRoot.position.z = 0;
+        }
+      }
+      this.glbMixer.update(deltaSeconds);
+    } else if (!isAlive) {
       this.deathFall += (Math.PI / 2 - this.deathFall) * (1 - Math.exp(-9 * deltaSeconds));
       this.visualRoot.rotation.z = this.deathFall;
       this.visualRoot.position.y = -Math.sin(this.deathFall) * 0.28;
       this.visualRoot.scale.set(1, 1, 1);
-      this.leftArmPivot.rotation.x += (0.2 - this.leftArmPivot.rotation.x) * swingBlend;
-      this.rightArmPivot.rotation.x += (0.2 - this.rightArmPivot.rotation.x) * swingBlend;
-    } else {
+      if (this.leftArmPivot && this.rightArmPivot) {
+        this.leftArmPivot.rotation.x += (0.2 - this.leftArmPivot.rotation.x) * swingBlend;
+        this.rightArmPivot.rotation.x += (0.2 - this.rightArmPivot.rotation.x) * swingBlend;
+      }
+    } else if (this.leftLegPivot && this.rightLegPivot && this.leftArmPivot && this.rightArmPivot) {
       this.deathFall = 0;
       this.visualRoot.rotation.z = 0;
 
@@ -1704,8 +1916,8 @@ export class PlayerVisual {
       }
       this.visualRoot.position.y = runHop;
 
-      // Crisp alternating fists/melee cleave with dynamic torso twist or bow recoil
-      const isRanged = this.activeWeaponId === 'bow';
+      // Crisp alternating fists/melee cleave with dynamic torso twist or ranged recoil
+      const isRanged = this.activeWeaponId === 'bow' || this.activeWeaponId === 'ar';
       if (isRanged) {
         const recoil = attackProgress > 0 ? Math.sin(attackProgress * Math.PI) * 0.28 : 0;
         this.rightArmPivot.rotation.x = -Math.PI / 2 - recoil;
@@ -1731,30 +1943,40 @@ export class PlayerVisual {
       }
     }
 
-    const targetLean = !isAlive ? 0 : isDashing ? 0.34 : isMoving ? 0.08 : 0;
+    const targetLean = !isAlive ? 0 : isDashing ? 0.22 : isMoving ? 0.06 : 0;
     this.dashLean += (targetLean - this.dashLean) * (1 - Math.exp(-16 * deltaSeconds));
-    this.visualRoot.rotation.x = this.dashLean;
+    this.visualRoot.rotation.x = this.glbMixer ? this.dashLean * 0.5 : this.dashLean;
 
     this.cloakPhase += deltaSeconds;
     const cloakSpeed = !isAlive ? 0 : isDashing ? 1.8 : isMoving ? 0.95 : 0.25;
     this.animateCloak(this.cloakPhase, cloakSpeed);
 
     // Keep emissive below bloom threshold (1.25) so only street lamps bloom
-    if (isHitFlashing) {
-      this.torsoMaterial.emissive.setHex(0xff5245);
-      this.torsoMaterial.emissiveIntensity = 0.95;
-      this.visorMaterial.emissive.setHex(0xff5245);
-      this.visorMaterial.emissiveIntensity = 0.95;
-    } else if (isInvulnerable && isAlive) {
-      this.torsoMaterial.emissive.setHex(0xffd27d);
-      this.torsoMaterial.emissiveIntensity = 0.72;
-      this.visorMaterial.emissive.setHex(0xffd27d);
-      this.visorMaterial.emissiveIntensity = 0.72;
-    } else {
-      this.torsoMaterial.emissive.setHex(0x000000);
-      this.torsoMaterial.emissiveIntensity = 0;
-      this.visorMaterial.emissive.setHex(0x000000);
-      this.visorMaterial.emissiveIntensity = 0;
+    if (this.glbMaterials.length > 0) {
+      if (isHitFlashing) {
+        setMaterialsEmissive(this.glbMaterials, 0xff5245, 0.85);
+      } else if (isInvulnerable && isAlive) {
+        setMaterialsEmissive(this.glbMaterials, 0xffd27d, 0.55);
+      } else {
+        setMaterialsEmissive(this.glbMaterials, 0x000000, 0);
+      }
+    } else if (this.torsoMaterial && this.visorMaterial) {
+      if (isHitFlashing) {
+        this.torsoMaterial.emissive.setHex(0xff5245);
+        this.torsoMaterial.emissiveIntensity = 0.95;
+        this.visorMaterial.emissive.setHex(0xff5245);
+        this.visorMaterial.emissiveIntensity = 0.95;
+      } else if (isInvulnerable && isAlive) {
+        this.torsoMaterial.emissive.setHex(0xffd27d);
+        this.torsoMaterial.emissiveIntensity = 0.72;
+        this.visorMaterial.emissive.setHex(0xffd27d);
+        this.visorMaterial.emissiveIntensity = 0.72;
+      } else {
+        this.torsoMaterial.emissive.setHex(0x000000);
+        this.torsoMaterial.emissiveIntensity = 0;
+        this.visorMaterial.emissive.setHex(0x000000);
+        this.visorMaterial.emissiveIntensity = 0;
+      }
     }
 
     const progress = controller.getDashCooldownProgress();

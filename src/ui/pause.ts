@@ -1,7 +1,14 @@
-import { DEFAULT_GRAPHICS_SETTINGS, type GameSettings, type GraphicsSettings } from '../systems/storage';
+import {
+  DEFAULT_GRAPHICS_SETTINGS,
+  DEFAULT_RESOLUTION_PRESET,
+  type GameSettings,
+  type GraphicsSettings,
+  type ResolutionPreset,
+} from '../systems/storage';
 import { createFiligreeDivider, createScenicNavButton } from './filigree';
 
 export type PauseMode = 'pause' | 'settings_only';
+export type SettingsTabId = 'graphics' | 'display' | 'audio';
 
 export interface PauseOverlayCallbacks {
   onResume: () => void;
@@ -10,6 +17,7 @@ export interface PauseOverlayCallbacks {
   onBackFromSettings: () => void;
   onSettingsChange: (next: GameSettings) => void;
   onGraphicsChange?: (next: GraphicsSettings) => void;
+  onResolutionChange?: (next: ResolutionPreset) => void;
   onUiHover?: () => void;
   onUiClick?: () => void;
 }
@@ -23,6 +31,9 @@ export class PauseOverlay {
   private readonly settingsBackEl: HTMLDivElement;
   private readonly resumeButton: HTMLButtonElement;
   private readonly backButton: HTMLButtonElement;
+  private readonly tabButtons = new Map<SettingsTabId, HTMLButtonElement>();
+  private readonly tabPanels = new Map<SettingsTabId, HTMLDivElement>();
+  private activeTab: SettingsTabId = 'graphics';
 
   private readonly shadowsInput: HTMLInputElement;
   private readonly bloomInput: HTMLInputElement;
@@ -36,7 +47,9 @@ export class PauseOverlay {
   private readonly volumeInput: HTMLInputElement;
   private readonly volumeValueEl: HTMLSpanElement;
   private readonly presetButtons = new Map<'low' | 'balanced' | 'high', HTMLButtonElement>();
+  private readonly resolutionButtons = new Map<ResolutionPreset, HTMLButtonElement>();
   private syncPresetHighlightFn: () => void = (): void => {};
+  private syncResolutionHighlightFn: () => void = (): void => {};
 
   private currentSettings: GameSettings = {
     shadows: true,
@@ -46,6 +59,7 @@ export class PauseOverlay {
     volume: 0.7,
   };
   private currentGraphics: GraphicsSettings = { ...DEFAULT_GRAPHICS_SETTINGS };
+  private currentResolution: ResolutionPreset = DEFAULT_RESOLUTION_PRESET;
   private mode: PauseMode = 'pause';
   private visible = false;
 
@@ -114,7 +128,60 @@ export class PauseOverlay {
     this.pauseDividerEl = document.createElement('div');
     this.pauseDividerEl.className = 'scenic-hairline-divider';
 
-    // One-click borderless quality presets strip (LOW / BALANCED / HIGH)
+    // Tab bar for organized settings (Graphics | Display | Audio)
+    const tabBar = document.createElement('div');
+    tabBar.className = 'settings-tab-bar';
+    tabBar.setAttribute('role', 'tablist');
+    tabBar.setAttribute('aria-label', 'Settings categories');
+
+    const TAB_SPECS: ReadonlyArray<{ id: SettingsTabId; label: string }> = [
+      { id: 'graphics', label: 'GRAPHICS' },
+      { id: 'display', label: 'DISPLAY' },
+      { id: 'audio', label: 'AUDIO' },
+    ];
+
+    const graphicsPanel = document.createElement('div');
+    graphicsPanel.id = 'settings-panel-graphics';
+    graphicsPanel.className = 'settings-tab-panel';
+    graphicsPanel.setAttribute('role', 'tabpanel');
+    graphicsPanel.dataset.active = 'true';
+
+    const displayPanel = document.createElement('div');
+    displayPanel.id = 'settings-panel-display';
+    displayPanel.className = 'settings-tab-panel';
+    displayPanel.setAttribute('role', 'tabpanel');
+    displayPanel.dataset.active = 'false';
+
+    const audioPanel = document.createElement('div');
+    audioPanel.id = 'settings-panel-audio';
+    audioPanel.className = 'settings-tab-panel';
+    audioPanel.setAttribute('role', 'tabpanel');
+    audioPanel.dataset.active = 'false';
+
+    this.tabPanels.set('graphics', graphicsPanel);
+    this.tabPanels.set('display', displayPanel);
+    this.tabPanels.set('audio', audioPanel);
+
+    for (const tab of TAB_SPECS) {
+      const tBtn = document.createElement('button');
+      tBtn.type = 'button';
+      tBtn.id = `settings-tab-${tab.id}`;
+      tBtn.className = 'settings-tab-btn';
+      tBtn.setAttribute('role', 'tab');
+      tBtn.setAttribute('aria-controls', `settings-panel-${tab.id}`);
+      tBtn.dataset.active = tab.id === this.activeTab ? 'true' : 'false';
+      tBtn.setAttribute('aria-selected', tab.id === this.activeTab ? 'true' : 'false');
+      tBtn.textContent = tab.label;
+      tBtn.addEventListener('mouseenter', () => callbacks.onUiHover?.());
+      tBtn.addEventListener('click', () => {
+        callbacks.onUiClick?.();
+        this.setActiveTab(tab.id);
+      });
+      this.tabButtons.set(tab.id, tBtn);
+      tabBar.append(tBtn);
+    }
+
+    // One-click quality presets strip inside Graphics tab (LOW / BALANCED / HIGH)
     const presetBar = document.createElement('div');
     presetBar.className = 'scenic-preset-bar';
     presetBar.setAttribute('role', 'group');
@@ -137,8 +204,8 @@ export class PauseOverlay {
       balanced: {
         label: 'BALANCED',
         shadows: true,
-        bloom: true,
-        gfx: { ssao: false, volumetrics: true, planarReflections: false, motionBlur: false, colorGrade: true },
+        bloom: false,
+        gfx: { ssao: true, volumetrics: false, planarReflections: false, motionBlur: false, colorGrade: true },
       },
       high: {
         label: 'HIGH',
@@ -189,14 +256,14 @@ export class PauseOverlay {
       presetBar.append(btn);
     }
 
-    // Borderless 2-column hairline settings grid matching the start screen
-    const settingsGrid = document.createElement('div');
-    settingsGrid.className = 'settings-grid scenic-settings-grid';
+    const graphicsGrid = document.createElement('div');
+    graphicsGrid.className = 'settings-grid scenic-settings-grid';
 
-    const settingsHeading = document.createElement('h2');
-    settingsHeading.className = 'settings-heading';
-    settingsHeading.textContent = 'Graphics & Audio';
-    settingsGrid.append(settingsHeading);
+    const displayGrid = document.createElement('div');
+    displayGrid.className = 'settings-grid scenic-settings-grid settings-grid-single';
+
+    const audioGrid = document.createElement('div');
+    audioGrid.className = 'settings-grid scenic-settings-grid settings-grid-single';
 
     const emit = (): void => {
       const next: GameSettings = {
@@ -226,6 +293,7 @@ export class PauseOverlay {
     };
 
     const addToggleRow = (
+      targetGrid: HTMLElement,
       id: string,
       labelText: string,
       onChange: () => void,
@@ -256,20 +324,72 @@ export class PauseOverlay {
 
       row.append(text, switchWrap);
       row.addEventListener('mouseenter', () => callbacks.onUiHover?.());
-      settingsGrid.append(row);
+      targetGrid.append(row);
       return input;
     };
 
-    this.shadowsInput = addToggleRow('setting-shadows', 'Soft Shadows', emit);
-    this.bloomInput = addToggleRow('setting-bloom', 'Emissive Bloom', emit);
-    this.ssaoInput = addToggleRow('setting-ssao', 'Ambient Occlusion', emitGraphics);
-    this.volumetricsInput = addToggleRow('setting-volumetrics', 'Volumetric Light & Fog', emitGraphics);
-    this.reflectionsInput = addToggleRow('setting-reflections', 'Planar Reflections', emitGraphics);
-    this.motionBlurInput = addToggleRow('setting-motion-blur', 'Motion Blur', emitGraphics);
-    this.colorGradeInput = addToggleRow('setting-color-grade', 'Color Grading', emitGraphics);
-    this.shakeInput = addToggleRow('setting-shake', 'Screen Shake', emit);
-    this.soundInput = addToggleRow('setting-sound', 'Sound Effects', emit);
+    // Graphics tab toggles
+    this.shadowsInput = addToggleRow(graphicsGrid, 'setting-shadows', 'Soft Shadows', emit);
+    this.bloomInput = addToggleRow(graphicsGrid, 'setting-bloom', 'Emissive Bloom', emit);
+    this.ssaoInput = addToggleRow(graphicsGrid, 'setting-ssao', 'Ambient Occlusion', emitGraphics);
+    this.volumetricsInput = addToggleRow(graphicsGrid, 'setting-volumetrics', 'Volumetric Light', emitGraphics);
+    this.reflectionsInput = addToggleRow(graphicsGrid, 'setting-reflections', 'Planar Reflections', emitGraphics);
+    this.motionBlurInput = addToggleRow(graphicsGrid, 'setting-motion-blur', 'Motion Blur', emitGraphics);
+    this.colorGradeInput = addToggleRow(graphicsGrid, 'setting-color-grade', 'Color Grading', emitGraphics);
+    graphicsPanel.append(presetBar, graphicsGrid);
 
+    // Display tab controls
+    const resolutionRow = document.createElement('div');
+    resolutionRow.className = 'setting-row scenic-setting-row setting-resolution-row';
+    resolutionRow.setAttribute('role', 'group');
+    resolutionRow.setAttribute('aria-label', 'Render resolution');
+    const resolutionLabel = document.createElement('span');
+    resolutionLabel.className = 'setting-label';
+    resolutionLabel.textContent = 'Resolution';
+    const resolutionWrap = document.createElement('div');
+    resolutionWrap.className = 'setting-resolution-options';
+
+    const RESOLUTION_OPTIONS: ReadonlyArray<{ id: ResolutionPreset; label: string }> = [
+      { id: '540p', label: '540P' },
+      { id: '720p', label: '720P' },
+      { id: '1080p', label: '1080P' },
+      { id: 'native', label: 'NATIVE' },
+    ];
+
+    const syncResolutionHighlight = (): void => {
+      for (const [key, btn] of this.resolutionButtons) {
+        const active = key === this.currentResolution;
+        btn.dataset.active = active ? 'true' : 'false';
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    };
+    this.syncResolutionHighlightFn = syncResolutionHighlight;
+
+    for (const opt of RESOLUTION_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = `setting-resolution-${opt.id}`;
+      btn.className = 'menu-preset-btn scenic-resolution-btn';
+      btn.textContent = opt.label;
+      btn.dataset.active = opt.id === this.currentResolution ? 'true' : 'false';
+      btn.setAttribute('aria-pressed', opt.id === this.currentResolution ? 'true' : 'false');
+      btn.addEventListener('mouseenter', () => callbacks.onUiHover?.());
+      btn.addEventListener('click', () => {
+        callbacks.onUiClick?.();
+        this.currentResolution = opt.id;
+        syncResolutionHighlight();
+        callbacks.onResolutionChange?.(opt.id);
+      });
+      this.resolutionButtons.set(opt.id, btn);
+      resolutionWrap.append(btn);
+    }
+    resolutionRow.append(resolutionLabel, resolutionWrap);
+    displayGrid.append(resolutionRow);
+    this.shakeInput = addToggleRow(displayGrid, 'setting-shake', 'Screen Shake', emit);
+    displayPanel.append(displayGrid);
+
+    // Audio tab controls
+    this.soundInput = addToggleRow(audioGrid, 'setting-sound', 'Sound Effects', emit);
     const volumeRow = document.createElement('label');
     volumeRow.className = 'setting-row scenic-setting-row setting-volume-row';
     volumeRow.htmlFor = 'setting-volume';
@@ -291,7 +411,12 @@ export class PauseOverlay {
     this.volumeValueEl.textContent = '70%';
     volumeWrap.append(this.volumeInput, this.volumeValueEl);
     volumeRow.append(volumeLabel, volumeWrap);
-    settingsGrid.append(volumeRow);
+    audioGrid.append(volumeRow);
+    audioPanel.append(audioGrid);
+
+    const tabBody = document.createElement('div');
+    tabBody.className = 'settings-tab-body';
+    tabBody.append(graphicsPanel, displayPanel, audioPanel);
 
     const bottomFiligree = createFiligreeDivider('bottom', 'gold');
 
@@ -313,8 +438,8 @@ export class PauseOverlay {
       topFiligree,
       this.pauseActionsEl,
       this.pauseDividerEl,
-      presetBar,
-      settingsGrid,
+      tabBar,
+      tabBody,
       bottomFiligree,
       this.settingsBackEl,
     );
@@ -322,16 +447,32 @@ export class PauseOverlay {
     container.append(this.root);
   }
 
+  public setActiveTab(tab: SettingsTabId): void {
+    this.activeTab = tab;
+    for (const [id, btn] of this.tabButtons) {
+      const active = id === tab;
+      btn.dataset.active = active ? 'true' : 'false';
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    for (const [id, panel] of this.tabPanels) {
+      panel.dataset.active = id === tab ? 'true' : 'false';
+    }
+  }
+
   public show(
     mode: PauseMode,
     settings: GameSettings,
     graphics?: GraphicsSettings,
+    resolution?: ResolutionPreset,
   ): void {
     this.mode = mode;
     this.visible = true;
     this.currentSettings = { ...settings };
     if (graphics) {
       this.currentGraphics = { ...graphics };
+    }
+    if (resolution) {
+      this.currentResolution = resolution;
     }
     this.shadowsInput.checked = settings.shadows;
     this.bloomInput.checked = settings.bloom;
@@ -345,6 +486,7 @@ export class PauseOverlay {
     this.volumeInput.value = String(Math.round(settings.volume * 100));
     this.volumeValueEl.textContent = `${Math.round(settings.volume * 100)}%`;
     this.syncPresetHighlightFn();
+    this.syncResolutionHighlightFn();
 
     if (mode === 'settings_only') {
       this.titleEl.textContent = 'SETTINGS';

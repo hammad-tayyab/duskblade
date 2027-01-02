@@ -27,11 +27,14 @@ export type GameIconId =
   | 'item_second_wind'
   | 'item_thunder_ring'
   | 'item_berserker_totem'
-  // Maps / Biomes (4)
+  // Maps / Biomes (5)
   | 'map_campaign'
   | 'map_urban'
   | 'map_countryside'
   | 'map_snow'
+  | 'map_swamp'
+  // Throwable
+  | 'throwable_hatchet'
   // Vitals / UI (13)
   | 'heart'
   | 'dash'
@@ -115,6 +118,10 @@ const ICON_MARKUP: Record<GameIconId, string> = {
     '<path d="M3 18.5c3.5-4.5 7.5-4.5 11-1.5 2.5-2 4.8-2.2 7-.5V20H3v-1.5Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10.5 14V7.5m0 0-3.2-2.8m3.2 2.8 3.2-2.8m-3.2 2.8-2.8 3m2.8-3 2.8 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   map_snow:
     '<path d="M2.5 19.5 9.2 6.8l4.4 7 3-4.3 4.9 10H2.5Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M7.2 10.6 9.2 9l2 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  map_swamp:
+    '<path d="M3 18.5c3-1.4 6-1.4 9 0s6 1.4 9 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 16.5V7.5c0-2 2-3.5 4.5-3.5M12 11c-2.2-1.5-4.5-1.2-6 1m6-3c2.5-1 5-.4 6.5 2" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 12v3m10-3v3.5" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.7" stroke-linecap="round"/>',
+  throwable_hatchet:
+    '<path d="M5.5 19.5 15.8 9.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12.5 6.2c2.8-2.2 6-2 7.8.2-1.2 2.4-2.5 4.8-5.3 6.3l-2.5-2.5 0-4Z" fill="currentColor" fill-opacity="0.3" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M4.5 9.5c1.5-2.5 4-4 7-4.5" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.65" stroke-linecap="round" stroke-dasharray="2 2"/>',
 
   // Vitals / UI
   heart:
@@ -230,6 +237,8 @@ export function getMapIconId(mapChoice: string): GameIconId {
       return 'map_countryside';
     case 'snow':
       return 'map_snow';
+    case 'swamp':
+      return 'map_swamp';
     default:
       return 'map_campaign';
   }

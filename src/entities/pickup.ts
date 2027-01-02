@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AmmoType, ArenaBounds, PickupRules } from '../data';
+import type { QuaterniusAssetRegistry } from '../render/quaternius-assets';
 import type { RolledDrops, Rng } from '../systems/loot';
 import type { Vec3 } from '../systems/physics';
 
@@ -68,12 +69,18 @@ export class PickupManager {
   private readonly healMat: THREE.MeshStandardMaterial;
   private readonly ammoMat: THREE.MeshStandardMaterial;
   private readonly ammoBrassMat: THREE.MeshStandardMaterial;
+  private readonly glbPrototypes = new Map<PickupKind, THREE.Object3D>();
+  private readonly ownedGlbMaterials: THREE.Material[] = [];
 
   private pickups: ActivePickup[] = [];
   private elapsedSeconds = 0;
   private disposed = false;
 
-  public constructor(rules: PickupRules, arenaBounds: ArenaBounds) {
+  public constructor(
+    rules: PickupRules,
+    arenaBounds: ArenaBounds,
+    quaternius?: QuaterniusAssetRegistry | null,
+  ) {
     this.group.name = 'pickups-group';
     this.rules = rules;
     this.maxBoundX = Math.max(1, arenaBounds.halfWidth - 0.8);
@@ -140,6 +147,50 @@ export class PickupManager {
       emissiveIntensity: 0.25,
       flatShading: true,
     });
+
+    if (quaternius) {
+      const registerProto = (kind: PickupKind, obj: THREE.Object3D | null): void => {
+        if (!obj) return;
+        obj.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            const ms = Array.isArray(child.material) ? child.material : [child.material];
+            for (const m of ms) this.ownedGlbMaterials.push(m);
+          }
+        });
+        this.glbPrototypes.set(kind, obj);
+      };
+      registerProto(
+        'gold',
+        quaternius.instantiateStatic('q-coin', {
+          targetHeight: 0.44,
+          cloneMaterials: true,
+          materialColorOverrides: { Gold: 0xf2c238 },
+        }),
+      );
+      registerProto(
+        'xp',
+        quaternius.instantiateStatic('q-crystal', {
+          targetHeight: 0.54,
+          cloneMaterials: true,
+          materialColorOverrides: { Purple: 0x38e8cc },
+        }),
+      );
+      registerProto(
+        'heal',
+        quaternius.instantiateStatic('q-heart', {
+          targetHeight: 0.46,
+          cloneMaterials: true,
+          materialColorOverrides: { Red: 0xe64552 },
+        }),
+      );
+      registerProto(
+        'ammo',
+        quaternius.instantiateStatic('q-crate', {
+          targetHeight: 0.54,
+          cloneMaterials: true,
+        }),
+      );
+    }
   }
 
   public spawnDrops(origin: Vec3, drops: RolledDrops, healRestoreHp: number, rng: Rng): void {
@@ -199,6 +250,34 @@ export class PickupManager {
     if (drops.ammo && drops.ammo.amount > 0) {
       spawnOne('ammo', drops.ammo.amount, drops.ammo.type);
     }
+  }
+
+  public spawnAmmoCrate(position: Vec3, ammoType: AmmoType, amount: number, rng?: Rng): void {
+    if (this.disposed || amount <= 0) {
+      return;
+    }
+    const mesh = this.createMesh('ammo');
+    const startX = clamp(position.x, -this.maxBoundX, this.maxBoundX);
+    const startZ = clamp(position.z, -this.maxBoundZ, this.maxBoundZ);
+    const startY = 0.75;
+    const angle = (rng ? rng() : 0.35) * Math.PI * 2;
+    mesh.position.set(startX, startY, startZ);
+    this.group.add(mesh);
+
+    this.pickups.push({
+      kind: 'ammo',
+      amount: Math.max(1, Math.floor(amount)),
+      ammoType,
+      mesh,
+      x: startX,
+      y: startY,
+      z: startZ,
+      vx: Math.cos(angle) * 1.1,
+      vy: 2.6,
+      vz: Math.sin(angle) * 1.1,
+      landed: false,
+      phase: angle,
+    });
   }
 
   public update(
@@ -329,9 +408,19 @@ export class PickupManager {
     this.healMat.dispose();
     this.ammoMat.dispose();
     this.ammoBrassMat.dispose();
+    for (const m of this.ownedGlbMaterials) {
+      m.dispose();
+    }
+    this.ownedGlbMaterials.length = 0;
+    this.glbPrototypes.clear();
   }
 
   private createMesh(kind: PickupKind): THREE.Object3D {
+    const proto = this.glbPrototypes.get(kind);
+    if (proto) {
+      return proto.clone(true);
+    }
+
     if (kind === 'gold') {
       const g = new THREE.Group();
       const rim = new THREE.Mesh(this.goldGeo, this.goldMat);
