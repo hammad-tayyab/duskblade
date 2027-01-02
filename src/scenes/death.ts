@@ -1,4 +1,11 @@
+import { createFiligreeDivider, createScenicNavButton } from '../ui/filigree';
 import { createSvgIcon } from '../ui/icons';
+
+export interface DeathOverlayOptions {
+  onMainMenu?: () => void;
+  onUiHover?: () => void;
+  onUiClick?: () => void;
+}
 
 export class DeathOverlay {
   private readonly root: HTMLElement;
@@ -8,40 +15,54 @@ export class DeathOverlay {
   private readonly restartButton: HTMLButtonElement;
   private visible = false;
 
-  public constructor(container: HTMLElement, onRestart: () => void) {
+  public constructor(
+    container: HTMLElement,
+    onRestart: () => void,
+    options?: DeathOverlayOptions,
+  ) {
     this.root = document.createElement('section');
     this.root.id = 'death-screen';
-    this.root.className = 'death-screen';
+    this.root.className = 'death-screen scenic-fullscreen-overlay scenic-death-overlay';
     this.root.dataset.visible = 'false';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'You fell');
 
-    const card = document.createElement('div');
-    card.className = 'death-card';
+    const vignette = document.createElement('div');
+    vignette.className = 'scenic-overlay-vignette scenic-death-vignette';
+    vignette.setAttribute('aria-hidden', 'true');
+
+    const stage = document.createElement('div');
+    stage.className = 'scenic-overlay-center scenic-end-stage';
 
     const emblem = document.createElement('div');
-    emblem.className = 'end-emblem death-emblem';
-    emblem.append(createSvgIcon('sword_broken', 'ui-icon end-emblem-svg'));
+    emblem.className = 'scenic-end-emblem scenic-death-emblem';
+    emblem.append(createSvgIcon('sword_broken', 'ui-icon scenic-end-emblem-svg'));
 
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'menu-scenic-title-wrap';
     const title = document.createElement('h1');
-    title.className = 'death-title';
-    title.textContent = 'You Fell';
+    title.className = 'scenic-overlay-title scenic-death-title';
+    title.textContent = 'YOU FELL';
+    const subtitle = document.createElement('p');
+    subtitle.className = 'menu-scenic-subtitle scenic-death-subtitle';
+    subtitle.textContent = 'The Dusk Claims Another Wanderer';
+    titleWrap.append(title, subtitle);
 
-    const rule = document.createElement('div');
-    rule.className = 'menu-rule death-rule';
+    const topFiligree = createFiligreeDivider('top', 'crimson');
 
+    // Borderless horizontal stat strip separated by subtle vertical hairlines
     const statsGrid = document.createElement('div');
-    statsGrid.className = 'end-stats-grid';
+    statsGrid.className = 'scenic-stats-strip';
 
     const makeStat = (label: string): HTMLSpanElement => {
       const box = document.createElement('div');
-      box.className = 'end-stat-box';
+      box.className = 'scenic-stat-item';
       const val = document.createElement('span');
-      val.className = 'end-stat-val';
+      val.className = 'scenic-stat-val';
       val.textContent = '0';
       const lbl = document.createElement('span');
-      lbl.className = 'end-stat-lbl';
+      lbl.className = 'scenic-stat-lbl';
       lbl.textContent = label;
       box.append(val, lbl);
       statsGrid.append(box);
@@ -52,27 +73,46 @@ export class DeathOverlay {
     this.killsValEl = makeStat('Defeated');
     this.goldValEl = makeStat('Gold Earned');
 
-    this.restartButton = document.createElement('button');
-    this.restartButton.id = 'restart-button';
-    this.restartButton.type = 'button';
-    this.restartButton.className = 'menu-play-btn death-restart-btn';
-    this.restartButton.append(createSvgIcon('play', 'ui-icon btn-icon'));
-    const rText = document.createElement('span');
-    rText.textContent = 'Restart Run';
-    this.restartButton.append(rText);
-    this.restartButton.addEventListener('click', () => {
-      onRestart();
+    const bottomFiligree = createFiligreeDivider('bottom', 'crimson');
+
+    const actions = document.createElement('nav');
+    actions.className = 'menu-scenic-nav';
+    actions.setAttribute('aria-label', 'Defeat actions');
+
+    this.restartButton = createScenicNavButton('RESTART RUN', {
+      id: 'restart-button',
+      primary: true,
+      variant: 'crimson',
+      onHover: () => options?.onUiHover?.(),
+      onClick: () => {
+        options?.onUiClick?.();
+        onRestart();
+      },
     });
+    actions.append(this.restartButton);
+
+    if (options?.onMainMenu) {
+      const menuBtn = createScenicNavButton('MAIN MENU', {
+        id: 'death-menu-button',
+        variant: 'crimson',
+        onHover: () => options.onUiHover?.(),
+        onClick: () => {
+          options.onUiClick?.();
+          options.onMainMenu?.();
+        },
+      });
+      actions.append(menuBtn);
+    }
 
     const hint = document.createElement('p');
-    hint.className = 'death-hint';
+    hint.className = 'death-hint scenic-end-hint';
     const rKey = document.createElement('kbd');
     rKey.className = 'ui-keycap';
     rKey.textContent = 'R';
     hint.append('Press ', rKey, ' to jump back in');
 
-    card.append(emblem, title, rule, statsGrid, this.restartButton, hint);
-    this.root.append(card);
+    stage.append(emblem, titleWrap, topFiligree, statsGrid, bottomFiligree, actions, hint);
+    this.root.append(vignette, stage);
     container.append(this.root);
   }
 

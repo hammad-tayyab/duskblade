@@ -1,3 +1,4 @@
+import { createFiligreeDivider, createScenicNavButton } from '../ui/filigree';
 import { createSvgIcon } from '../ui/icons';
 
 export interface VictorySummary {
@@ -5,6 +6,12 @@ export interface VictorySummary {
   gold: number;
   itemsCollected: number;
   elapsedSeconds: number;
+}
+
+export interface VictoryOverlayOptions {
+  onMainMenu?: () => void;
+  onUiHover?: () => void;
+  onUiClick?: () => void;
 }
 
 export class VictoryOverlay {
@@ -16,44 +23,53 @@ export class VictoryOverlay {
   private readonly restartButton: HTMLButtonElement;
   private visible = false;
 
-  public constructor(container: HTMLElement, onRestart: () => void) {
+  public constructor(
+    container: HTMLElement,
+    onRestart: () => void,
+    options?: VictoryOverlayOptions,
+  ) {
     this.root = document.createElement('section');
     this.root.id = 'victory-screen';
-    this.root.className = 'victory-screen';
+    this.root.className = 'victory-screen scenic-fullscreen-overlay scenic-victory-overlay';
     this.root.dataset.visible = 'false';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Victory');
 
-    const card = document.createElement('div');
-    card.className = 'victory-card';
+    const vignette = document.createElement('div');
+    vignette.className = 'scenic-overlay-vignette scenic-victory-vignette';
+    vignette.setAttribute('aria-hidden', 'true');
+
+    const stage = document.createElement('div');
+    stage.className = 'scenic-overlay-center scenic-end-stage';
 
     const emblem = document.createElement('div');
-    emblem.className = 'end-emblem victory-emblem';
-    emblem.append(createSvgIcon('crown', 'ui-icon end-emblem-svg'));
+    emblem.className = 'scenic-end-emblem scenic-victory-emblem';
+    emblem.append(createSvgIcon('crown', 'ui-icon scenic-end-emblem-svg'));
 
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'menu-scenic-title-wrap';
     const title = document.createElement('h1');
-    title.className = 'victory-title';
-    title.textContent = 'Victory';
-
+    title.className = 'scenic-overlay-title scenic-victory-title';
+    title.textContent = 'VICTORY';
     const subtitle = document.createElement('p');
-    subtitle.className = 'victory-subtitle';
+    subtitle.className = 'menu-scenic-subtitle';
     subtitle.textContent = 'All 35 Stages Conquered · Level 35';
+    titleWrap.append(title, subtitle);
 
-    const rule = document.createElement('div');
-    rule.className = 'menu-rule';
+    const topFiligree = createFiligreeDivider('top', 'gold');
 
     const statsGrid = document.createElement('div');
-    statsGrid.className = 'end-stats-grid end-stats-grid-4';
+    statsGrid.className = 'scenic-stats-strip scenic-stats-strip-4';
 
     const makeStat = (label: string): HTMLSpanElement => {
       const box = document.createElement('div');
-      box.className = 'end-stat-box';
+      box.className = 'scenic-stat-item';
       const val = document.createElement('span');
-      val.className = 'end-stat-val';
+      val.className = 'scenic-stat-val';
       val.textContent = '0';
       const lbl = document.createElement('span');
-      lbl.className = 'end-stat-lbl';
+      lbl.className = 'scenic-stat-lbl';
       lbl.textContent = label;
       box.append(val, lbl);
       statsGrid.append(box);
@@ -65,27 +81,44 @@ export class VictoryOverlay {
     this.itemsValEl = makeStat('Powerups');
     this.timeValEl = makeStat('Clear Time');
 
-    this.restartButton = document.createElement('button');
-    this.restartButton.id = 'victory-restart-button';
-    this.restartButton.type = 'button';
-    this.restartButton.className = 'victory-restart-btn';
-    this.restartButton.append(createSvgIcon('play', 'ui-icon btn-icon'));
-    const pText = document.createElement('span');
-    pText.textContent = 'Play Again';
-    this.restartButton.append(pText);
-    this.restartButton.addEventListener('click', () => {
-      onRestart();
+    const bottomFiligree = createFiligreeDivider('bottom', 'gold');
+
+    const actions = document.createElement('nav');
+    actions.className = 'menu-scenic-nav';
+    actions.setAttribute('aria-label', 'Victory actions');
+
+    this.restartButton = createScenicNavButton('PLAY AGAIN', {
+      id: 'victory-restart-button',
+      primary: true,
+      onHover: () => options?.onUiHover?.(),
+      onClick: () => {
+        options?.onUiClick?.();
+        onRestart();
+      },
     });
+    actions.append(this.restartButton);
+
+    if (options?.onMainMenu) {
+      const menuBtn = createScenicNavButton('MAIN MENU', {
+        id: 'victory-menu-button',
+        onHover: () => options.onUiHover?.(),
+        onClick: () => {
+          options.onUiClick?.();
+          options.onMainMenu?.();
+        },
+      });
+      actions.append(menuBtn);
+    }
 
     const hint = document.createElement('p');
-    hint.className = 'death-hint';
+    hint.className = 'death-hint scenic-end-hint';
     const rKey = document.createElement('kbd');
     rKey.className = 'ui-keycap';
     rKey.textContent = 'R';
     hint.append('Press ', rKey, ' to start a new run');
 
-    card.append(emblem, title, subtitle, rule, statsGrid, this.restartButton, hint);
-    this.root.append(card);
+    stage.append(emblem, titleWrap, topFiligree, statsGrid, bottomFiligree, actions, hint);
+    this.root.append(vignette, stage);
     container.append(this.root);
   }
 

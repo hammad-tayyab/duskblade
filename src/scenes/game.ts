@@ -546,13 +546,50 @@ export class GameScene {
       onGraphicsChange: (next) => {
         this.applyGraphicsSettings(next);
       },
+      onUiHover: () => {
+        this.sound.play('ui_hover');
+      },
+      onUiClick: () => {
+        this.sound.unlock();
+        this.sound.play('ui_click');
+      },
     });
-    this.deathOverlay = new DeathOverlay(this.container, () => {
-      this.restart();
-    });
-    this.victoryOverlay = new VictoryOverlay(this.container, () => {
-      this.restart();
-    });
+    this.deathOverlay = new DeathOverlay(
+      this.container,
+      () => {
+        this.restart();
+      },
+      {
+        onMainMenu: () => {
+          this.returnToMainMenu();
+        },
+        onUiHover: () => {
+          this.sound.play('ui_hover');
+        },
+        onUiClick: () => {
+          this.sound.unlock();
+          this.sound.play('ui_click');
+        },
+      },
+    );
+    this.victoryOverlay = new VictoryOverlay(
+      this.container,
+      () => {
+        this.restart();
+      },
+      {
+        onMainMenu: () => {
+          this.returnToMainMenu();
+        },
+        onUiHover: () => {
+          this.sound.play('ui_hover');
+        },
+        onUiClick: () => {
+          this.sound.unlock();
+          this.sound.play('ui_click');
+        },
+      },
+    );
 
     const scene = new THREE.Scene();
     this.scene = scene;

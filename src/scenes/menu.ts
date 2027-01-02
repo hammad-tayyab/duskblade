@@ -1,5 +1,6 @@
 import type { MapId } from '../data';
 import type { SavedProgress } from '../systems/storage';
+import { createFiligreeDivider, createScenicNavButton } from '../ui/filigree';
 import { createSvgIcon, getMapIconId } from '../ui/icons';
 
 export type MenuMapChoice = 'campaign' | MapId;
@@ -36,46 +37,6 @@ const CONTROL_KEYCAPS: ReadonlyArray<{ key: string; label: string }> = [
   { key: '1–8', label: 'Weapons' },
   { key: 'P', label: 'Pause' },
 ];
-
-function createFiligreeDivider(position: 'top' | 'bottom'): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 360 22');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('menu-filigree', `menu-filigree-${position}`);
-
-  const paths = [
-    // Symmetrical hairline branches
-    'M 12 11 L 154 11 M 206 11 L 348 11',
-    // Center botanical diamond emblem
-    'M 180 3 L 188 11 L 180 19 L 172 11 Z',
-    // Inner leaf flourishes flanking diamond
-    'M 164 11 C 158 6, 152 6, 146 11 C 152 16, 158 16, 164 11',
-    'M 196 11 C 202 6, 208 6, 214 11 C 208 16, 202 16, 196 11',
-    // Outer finial tips
-    'M 12 11 L 20 7 M 12 11 L 20 15 M 348 11 L 340 7 M 348 11 L 340 15',
-    // Tiny vertical sprig accent
-    'M 180 1 L 180 3 M 180 19 L 180 21',
-  ];
-  for (const d of paths) {
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', d);
-    p.setAttribute('fill', 'none');
-    p.setAttribute('stroke', 'currentColor');
-    p.setAttribute('stroke-width', '1.25');
-    p.setAttribute('stroke-linecap', 'round');
-    p.setAttribute('stroke-linejoin', 'round');
-    svg.append(p);
-  }
-  const coreDot = document.createElementNS(ns, 'circle');
-  coreDot.setAttribute('cx', '180');
-  coreDot.setAttribute('cy', '11');
-  coreDot.setAttribute('r', '2.1');
-  coreDot.setAttribute('fill', 'currentColor');
-  svg.append(coreDot);
-
-  return svg;
-}
 
 export class MainMenuOverlay {
   private readonly root: HTMLElement;
@@ -121,7 +82,7 @@ export class MainMenuOverlay {
     subtitle.textContent = '35 Stages · 3 Biomes · 8 Forged Weapons';
     titleWrap.append(title, subtitle);
 
-    const topFiligree = createFiligreeDivider('top');
+    const topFiligree = createFiligreeDivider('top', 'gold');
 
     // Minimalist centered uppercase text menu list
     const nav = document.createElement('nav');
@@ -133,60 +94,57 @@ export class MainMenuOverlay {
       btn.addEventListener('click', () => callbacks.onUiClick?.());
     };
 
-    const makeNavItem = (label: string, id?: string, isPrimary = false): HTMLButtonElement => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      if (id) btn.id = id;
-      btn.className = isPrimary ? 'menu-nav-item menu-nav-primary' : 'menu-nav-item';
-      const diamondL = document.createElement('span');
-      diamondL.className = 'menu-nav-diamond';
-      diamondL.setAttribute('aria-hidden', 'true');
-      diamondL.textContent = '◆';
-      const text = document.createElement('span');
-      text.className = 'menu-nav-label';
-      text.textContent = label;
-      const diamondR = document.createElement('span');
-      diamondR.className = 'menu-nav-diamond';
-      diamondR.setAttribute('aria-hidden', 'true');
-      diamondR.textContent = '◆';
-      btn.append(diamondL, text, diamondR);
-      attachAudio(btn);
-      return btn;
-    };
-
-    this.playButton = makeNavItem('NEW RUN', 'menu-play-button', true);
-    this.playButton.addEventListener('click', () => {
-      callbacks.onPlay({
-        mapChoice: this.selectedMap,
-        startStage: this.startStage,
-      });
+    this.playButton = createScenicNavButton('NEW RUN', {
+      id: 'menu-play-button',
+      primary: true,
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        callbacks.onPlay({
+          mapChoice: this.selectedMap,
+          startStage: this.startStage,
+        });
+      },
     });
 
-    const battlefieldBtn = makeNavItem('BATTLEFIELD');
-    battlefieldBtn.addEventListener('click', () => {
-      this.toggleDrawer('battlefield');
+    const battlefieldBtn = createScenicNavButton('BATTLEFIELD', {
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        this.toggleDrawer('battlefield');
+      },
     });
 
-    const stageBtn = makeNavItem('STAGE SELECT');
-    stageBtn.addEventListener('click', () => {
-      this.toggleDrawer('stage');
+    const stageBtn = createScenicNavButton('STAGE SELECT', {
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        this.toggleDrawer('stage');
+      },
     });
 
-    const settingsButton = makeNavItem('SETTINGS', 'menu-settings-button');
-    settingsButton.addEventListener('click', () => {
-      callbacks.onOpenSettings();
+    const settingsButton = createScenicNavButton('SETTINGS', {
+      id: 'menu-settings-button',
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        callbacks.onOpenSettings();
+      },
     });
 
-    const controlsBtn = makeNavItem('CONTROLS');
-    controlsBtn.addEventListener('click', () => {
-      this.toggleDrawer('controls');
+    const controlsBtn = createScenicNavButton('CONTROLS', {
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        this.toggleDrawer('controls');
+      },
     });
 
     nav.append(this.playButton, battlefieldBtn, stageBtn, settingsButton, controlsBtn);
 
-    const bottomFiligree = createFiligreeDivider('bottom');
+    const bottomFiligree = createFiligreeDivider('bottom', 'gold');
 
-    // Expandable floating translucent drawer panels beneath filigree
+    // Borderless scenic floating drawers beneath bottom filigree (zero opaque card boxes)
     this.battlefieldDrawer = document.createElement('div');
     this.battlefieldDrawer.className = 'menu-drawer';
     this.battlefieldDrawer.dataset.open = 'false';
@@ -218,7 +176,12 @@ export class MainMenuOverlay {
       hintSpan.textContent = opt.hint;
       textWrap.append(nameSpan, hintSpan);
 
-      btn.append(iconWrap, textWrap);
+      const indicator = document.createElement('span');
+      indicator.className = 'menu-map-diamond';
+      indicator.setAttribute('aria-hidden', 'true');
+      indicator.textContent = '◆';
+
+      btn.append(iconWrap, textWrap, indicator);
       attachAudio(btn);
       btn.addEventListener('click', () => {
         this.setSelectedMap(opt.id);
@@ -244,7 +207,7 @@ export class MainMenuOverlay {
     decBtn.type = 'button';
     decBtn.className = 'menu-step-btn';
     decBtn.setAttribute('aria-label', 'Decrease starting level');
-    decBtn.textContent = '−';
+    decBtn.textContent = '‹';
     attachAudio(decBtn);
     decBtn.addEventListener('click', () => this.setStartStage(this.startStage - 1));
 
@@ -257,7 +220,7 @@ export class MainMenuOverlay {
     incBtn.type = 'button';
     incBtn.className = 'menu-step-btn';
     incBtn.setAttribute('aria-label', 'Increase starting level');
-    incBtn.textContent = '+';
+    incBtn.textContent = '›';
     attachAudio(incBtn);
     incBtn.addEventListener('click', () => this.setStartStage(this.startStage + 1));
 

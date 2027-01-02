@@ -1,5 +1,5 @@
 import { DEFAULT_GRAPHICS_SETTINGS, type GameSettings, type GraphicsSettings } from '../systems/storage';
-import { createSvgIcon } from './icons';
+import { createFiligreeDivider, createScenicNavButton } from './filigree';
 
 export type PauseMode = 'pause' | 'settings_only';
 
@@ -10,12 +10,16 @@ export interface PauseOverlayCallbacks {
   onBackFromSettings: () => void;
   onSettingsChange: (next: GameSettings) => void;
   onGraphicsChange?: (next: GraphicsSettings) => void;
+  onUiHover?: () => void;
+  onUiClick?: () => void;
 }
 
 export class PauseOverlay {
   private readonly root: HTMLElement;
   private readonly titleEl: HTMLHeadingElement;
+  private readonly subtitleEl: HTMLParagraphElement;
   private readonly pauseActionsEl: HTMLDivElement;
+  private readonly pauseDividerEl: HTMLDivElement;
   private readonly settingsBackEl: HTMLDivElement;
   private readonly resumeButton: HTMLButtonElement;
   private readonly backButton: HTMLButtonElement;
@@ -46,63 +50,71 @@ export class PauseOverlay {
   public constructor(container: HTMLElement, callbacks: PauseOverlayCallbacks) {
     this.root = document.createElement('section');
     this.root.id = 'pause-screen';
-    this.root.className = 'pause-screen';
+    this.root.className = 'pause-screen scenic-fullscreen-overlay';
     this.root.dataset.visible = 'false';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Pause and settings');
 
-    const card = document.createElement('div');
-    card.className = 'pause-card';
+    const vignette = document.createElement('div');
+    vignette.className = 'scenic-overlay-vignette';
+    vignette.setAttribute('aria-hidden', 'true');
 
-    const titleHeader = document.createElement('div');
-    titleHeader.className = 'modal-title-row';
-    titleHeader.append(createSvgIcon('settings', 'ui-icon modal-crest-icon'));
+    const stage = document.createElement('div');
+    stage.className = 'scenic-overlay-center scenic-settings-stage';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'menu-scenic-title-wrap';
     this.titleEl = document.createElement('h1');
-    this.titleEl.className = 'pause-title';
-    this.titleEl.textContent = 'Paused';
-    titleHeader.append(this.titleEl);
+    this.titleEl.className = 'scenic-overlay-title';
+    this.titleEl.textContent = 'PAUSED';
+    this.subtitleEl = document.createElement('p');
+    this.subtitleEl.className = 'menu-scenic-subtitle';
+    this.subtitleEl.textContent = 'Graphics & Audio';
+    titleWrap.append(this.titleEl, this.subtitleEl);
 
-    const rule = document.createElement('div');
-    rule.className = 'menu-rule';
+    const topFiligree = createFiligreeDivider('top', 'gold');
 
+    // Borderless scenic pause actions row (shown in 'pause' mode)
     this.pauseActionsEl = document.createElement('div');
-    this.pauseActionsEl.className = 'pause-actions';
+    this.pauseActionsEl.className = 'scenic-pause-actions';
 
-    this.resumeButton = document.createElement('button');
-    this.resumeButton.id = 'pause-resume-button';
-    this.resumeButton.type = 'button';
-    this.resumeButton.className = 'menu-play-btn';
-    this.resumeButton.append(createSvgIcon('play', 'ui-icon btn-icon'));
-    const resumeLbl = document.createElement('span');
-    resumeLbl.textContent = 'Resume';
-    this.resumeButton.append(resumeLbl);
-    this.resumeButton.addEventListener('click', () => {
-      callbacks.onResume();
+    this.resumeButton = createScenicNavButton('RESUME', {
+      id: 'pause-resume-button',
+      primary: true,
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        callbacks.onResume();
+      },
     });
 
-    const restartButton = document.createElement('button');
-    restartButton.id = 'pause-restart-button';
-    restartButton.type = 'button';
-    restartButton.className = 'menu-secondary-btn';
-    restartButton.textContent = 'Restart Run';
-    restartButton.addEventListener('click', () => {
-      callbacks.onRestart();
+    const restartButton = createScenicNavButton('RESTART RUN', {
+      id: 'pause-restart-button',
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        callbacks.onRestart();
+      },
     });
 
-    const menuButton = document.createElement('button');
-    menuButton.id = 'pause-menu-button';
-    menuButton.type = 'button';
-    menuButton.className = 'menu-secondary-btn';
-    menuButton.textContent = 'Main Menu';
-    menuButton.addEventListener('click', () => {
-      callbacks.onMainMenu();
+    const menuButton = createScenicNavButton('MAIN MENU', {
+      id: 'pause-menu-button',
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        callbacks.onMainMenu();
+      },
     });
 
     this.pauseActionsEl.append(this.resumeButton, restartButton, menuButton);
 
+    this.pauseDividerEl = document.createElement('div');
+    this.pauseDividerEl.className = 'scenic-hairline-divider';
+
+    // Borderless 2-column hairline settings grid matching the start screen
     const settingsGrid = document.createElement('div');
-    settingsGrid.className = 'settings-grid';
+    settingsGrid.className = 'settings-grid scenic-settings-grid';
 
     const settingsHeading = document.createElement('h2');
     settingsHeading.className = 'settings-heading';
@@ -140,7 +152,7 @@ export class PauseOverlay {
       onChange: () => void,
     ): HTMLInputElement => {
       const row = document.createElement('label');
-      row.className = 'setting-row';
+      row.className = 'setting-row scenic-setting-row';
       row.htmlFor = id;
       const text = document.createElement('span');
       text.className = 'setting-label';
@@ -152,7 +164,10 @@ export class PauseOverlay {
       input.id = id;
       input.type = 'checkbox';
       input.className = 'ui-switch-input';
-      input.addEventListener('change', onChange);
+      input.addEventListener('change', () => {
+        callbacks.onUiClick?.();
+        onChange();
+      });
       const track = document.createElement('span');
       track.className = 'ui-switch-track';
       const thumb = document.createElement('span');
@@ -161,6 +176,7 @@ export class PauseOverlay {
       switchWrap.append(input, track);
 
       row.append(text, switchWrap);
+      row.addEventListener('mouseenter', () => callbacks.onUiHover?.());
       settingsGrid.append(row);
       return input;
     };
@@ -176,7 +192,7 @@ export class PauseOverlay {
     this.soundInput = addToggleRow('setting-sound', 'Sound Effects', emit);
 
     const volumeRow = document.createElement('label');
-    volumeRow.className = 'setting-row setting-volume-row';
+    volumeRow.className = 'setting-row scenic-setting-row setting-volume-row';
     volumeRow.htmlFor = 'setting-volume';
     const volumeLabel = document.createElement('span');
     volumeLabel.className = 'setting-label';
@@ -198,20 +214,31 @@ export class PauseOverlay {
     volumeRow.append(volumeLabel, volumeWrap);
     settingsGrid.append(volumeRow);
 
+    const bottomFiligree = createFiligreeDivider('bottom', 'gold');
+
     this.settingsBackEl = document.createElement('div');
-    this.settingsBackEl.className = 'pause-actions';
-    this.backButton = document.createElement('button');
-    this.backButton.id = 'settings-back-button';
-    this.backButton.type = 'button';
-    this.backButton.className = 'menu-play-btn';
-    this.backButton.textContent = 'Done';
-    this.backButton.addEventListener('click', () => {
-      callbacks.onBackFromSettings();
+    this.settingsBackEl.className = 'scenic-settings-footer';
+    this.backButton = createScenicNavButton('DONE', {
+      id: 'settings-back-button',
+      primary: true,
+      onHover: () => callbacks.onUiHover?.(),
+      onClick: () => {
+        callbacks.onUiClick?.();
+        callbacks.onBackFromSettings();
+      },
     });
     this.settingsBackEl.append(this.backButton);
 
-    card.append(titleHeader, rule, this.pauseActionsEl, settingsGrid, this.settingsBackEl);
-    this.root.append(card);
+    stage.append(
+      titleWrap,
+      topFiligree,
+      this.pauseActionsEl,
+      this.pauseDividerEl,
+      settingsGrid,
+      bottomFiligree,
+      this.settingsBackEl,
+    );
+    this.root.append(vignette, stage);
     container.append(this.root);
   }
 
@@ -239,14 +266,18 @@ export class PauseOverlay {
     this.volumeValueEl.textContent = `${Math.round(settings.volume * 100)}%`;
 
     if (mode === 'settings_only') {
-      this.titleEl.textContent = 'Settings';
+      this.titleEl.textContent = 'SETTINGS';
+      this.subtitleEl.textContent = 'Graphics & Audio';
       this.pauseActionsEl.style.display = 'none';
+      this.pauseDividerEl.style.display = 'none';
       this.settingsBackEl.style.display = 'flex';
       this.root.dataset.visible = 'true';
       this.backButton.focus();
     } else {
-      this.titleEl.textContent = 'Paused';
+      this.titleEl.textContent = 'PAUSED';
+      this.subtitleEl.textContent = 'The Dusk Waits';
       this.pauseActionsEl.style.display = 'flex';
+      this.pauseDividerEl.style.display = 'block';
       this.settingsBackEl.style.display = 'none';
       this.root.dataset.visible = 'true';
       this.resumeButton.focus();
