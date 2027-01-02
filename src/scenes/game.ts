@@ -94,6 +94,7 @@ import { MainMenuOverlay, type MenuMapChoice } from './menu';
 import { VictoryOverlay } from './victory';
 import { SoundEngine, type SoundEffect } from '../systems/audio';
 import { MemeAudioSystem } from '../systems/meme-audio';
+import { BackgroundMusicSystem } from '../systems/music';
 import {
   getTimedChestCost,
   ItemInventory,
@@ -202,6 +203,7 @@ export class GameScene {
   private mode: GameMode = 'menu';
   private readonly sound: SoundEngine;
   private readonly memes: MemeAudioSystem;
+  private readonly music: BackgroundMusicSystem;
   private readonly abortController = new AbortController();
   private readonly livingPositionsScratch: Vec3[] = [];
   private readonly aimDirScratch = new THREE.Vector3();
@@ -341,6 +343,10 @@ export class GameScene {
     this.autoStart = options.autoStart ?? false;
     this.sound = new SoundEngine(this.settings.sound, this.settings.volume);
     this.memes = new MemeAudioSystem({
+      enabled: this.settings.sound,
+      volume: this.settings.volume,
+    });
+    this.music = new BackgroundMusicSystem({
       enabled: this.settings.sound,
       volume: this.settings.volume,
     });
@@ -571,6 +577,7 @@ export class GameScene {
         this.selectedMapChoice = selection.mapChoice;
         this.selectedStartStage = selection.startStage;
         this.startNewRunFromMenu();
+        this.music.unlock();
       },
       onSelectMap: (choice) => {
         this.selectedMapChoice = choice;
@@ -588,6 +595,7 @@ export class GameScene {
       onOpenSettings: () => {
         this.sound.unlock();
         this.memes.unlock();
+        this.music.unlock();
         if (this.container.dataset.settingsFromMenu === 'true' && this.pauseOverlay?.isVisible()) {
           this.container.dataset.settingsFromMenu = 'false';
           this.pauseOverlay?.hide();
@@ -611,6 +619,7 @@ export class GameScene {
       onUiClick: () => {
         this.sound.unlock();
         this.memes.unlock();
+        this.music.unlock();
         this.sound.play('ui_click');
       },
     });
@@ -649,6 +658,7 @@ export class GameScene {
       onUiClick: () => {
         this.sound.unlock();
         this.memes.unlock();
+        this.music.unlock();
         this.sound.play('ui_click');
       },
     });
@@ -876,9 +886,11 @@ export class GameScene {
     if (this.autoStart) {
       this.mode = 'playing';
       this.mainMenuOverlay?.hide();
+      this.music.setMode('gameplay');
     } else {
       this.mode = 'menu';
       this.mainMenuOverlay?.show(this.savedProgress);
+      this.music.setMode('menu');
     }
 
     this.syncTelemetry();
@@ -890,6 +902,7 @@ export class GameScene {
     const unlockMedia = (): void => {
       this.sound.unlock();
       this.memes.unlock();
+      this.music.unlock();
     };
     window.addEventListener('pointerdown', unlockMedia, {
       once: true,
@@ -956,6 +969,7 @@ export class GameScene {
 
     this.sound.dispose();
     this.memes.dispose();
+    this.music.dispose();
 
     this.damageNumbers?.dispose();
     this.damageNumbers = null;
@@ -1742,6 +1756,7 @@ export class GameScene {
       true,
     );
     this.sound.play('victory');
+    this.music.setMode('none');
     this.memes.onVictory(true);
     this.input?.releasePointerLock();
     this.touchControls?.resetAllTouches();
@@ -1762,6 +1777,8 @@ export class GameScene {
     this.sound.setVolume(next.volume);
     this.memes.setEnabled(next.sound);
     this.memes.setVolume(next.volume);
+    this.music.setEnabled(next.sound);
+    this.music.setVolume(next.volume);
     this.savedProgress = saveSettings(next);
     this.syncTelemetry();
   }
@@ -1863,7 +1880,7 @@ export class GameScene {
     this.pauseOverlay?.hide();
     this.effects?.setMenuVignette(0.0);
     this.effects?.resetMotionHistory();
-    this.restart();
+    this.restart('playing');
     this.mode = 'playing';
     this.syncTelemetry();
   }
@@ -1874,6 +1891,7 @@ export class GameScene {
     }
     this.mode = 'paused';
     this.memes.setPaused(true);
+    this.music.setPaused(true);
     this.input?.releasePointerLock();
     this.touchControls?.resetAllTouches();
     this.pauseOverlay?.show(
@@ -1892,6 +1910,7 @@ export class GameScene {
     this.pauseOverlay?.hide();
     this.mode = 'playing';
     this.memes.setPaused(false);
+    this.music.setPaused(false);
     this.lastTimestamp = performance.now();
     this.syncTelemetry();
   }
@@ -1902,7 +1921,7 @@ export class GameScene {
     this.victoryOverlay?.hide();
     this.memes.stopAll();
     this.input?.releasePointerLock();
-    this.restart();
+    this.restart('menu');
     this.mode = 'menu';
     this.mainMenuOverlay?.show(this.savedProgress);
     this.syncTelemetry();
@@ -2048,7 +2067,7 @@ export class GameScene {
     });
   }
 
-  private restart(): void {
+  private restart(targetMode: 'playing' | 'menu' = 'playing'): void {
     if (!this.playerController || !this.cameraRig || !this.physics) {
       return;
     }
@@ -2059,13 +2078,16 @@ export class GameScene {
     this.stagesCleared = 0;
     this.victoryShown = false;
     this.godMode = false;
-    this.mode = 'playing';
+    this.mode = targetMode;
     this.elapsedSeconds = 0;
     this.comboCount = 0;
     this.comboTimer = 0;
     this.hitStopRemaining = 0;
     this.memes.setPaused(false);
     this.memes.stopAll();
+    this.music.setPaused(false);
+    this.music.setCoffinDuck(0, true);
+    this.music.setMode(targetMode === 'menu' ? 'menu' : 'gameplay');
     this.deathOverlay?.hide();
     this.victoryOverlay?.hide();
     this.pauseOverlay?.hide();
@@ -4174,6 +4196,7 @@ export class GameScene {
       }
       this.activeMapHandle?.update(deltaSeconds, this.elapsedSeconds, { x: 0, y: 0, z: 0 }, this.reducedMotion);
       this.urbanVista?.update(deltaSeconds, this.elapsedSeconds, this.reducedMotion);
+      this.music.update(deltaSeconds);
       this.syncTelemetry();
       this.effects.render();
       this.rafId = requestAnimationFrame((nextTimestamp: number) => {
@@ -4604,6 +4627,7 @@ export class GameScene {
             false,
           );
           this.sound.play('death');
+          this.music.setMode('none');
           this.memes.onPlayerDeath();
           this.input?.releasePointerLock();
           this.deathOverlay?.show(
@@ -5456,6 +5480,8 @@ export class GameScene {
       this.playerController.isAlive(),
       deltaSeconds,
     );
+    this.music.setCoffinDuck(this.memes.getCoffinVolume());
+    this.music.update(deltaSeconds);
     this.syncHud();
 
     if (this.finialOrbMesh && !this.reducedMotion) {
@@ -5592,6 +5618,8 @@ export class GameScene {
     setDs('soundEnabled', String(this.settings.sound));
     setDs('coffinPlaying', String(this.memes.isCoffinPlaying()));
     setDs('coffinVolume', this.memes.getCoffinVolume().toFixed(2));
+    setDs('musicMode', this.music.getMode());
+    setDs('musicTrack', this.music.getCurrentTrackId() ?? 'none');
     setDs('resolutionPreset', this.resolutionPreset);
     if (this.renderer) {
       setDs('renderWidth', String(this.renderer.domElement.width));
