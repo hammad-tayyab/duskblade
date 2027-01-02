@@ -5,8 +5,10 @@ import {
   createSculptedHeadGeometry,
   createTaperedTorsoGeometry,
 } from '../../src/render/lowpoly';
+import { createAtmosphericParticles } from '../../src/render/particles';
 import { applySubsurfaceScattering, createPbrTextureSet } from '../../src/render/pbr-materials';
 import { createGoldenHourHdriScene } from '../../src/render/sky';
+import { createPlanarReflectionSurface } from '../../src/render/water';
 import { SoundEngine, type SoundEffect } from '../../src/systems/audio';
 import {
   DEFAULT_GRAPHICS_SETTINGS,
@@ -117,5 +119,29 @@ describe('Next-level visual, audio & graphics settings upgrades', () => {
       expect(() => engine.play(cue)).not.toThrow();
     }
     engine.dispose();
+  });
+
+  it('keeps atmospheric particle counts lean across all biomes and creates throttled planar reflectors', () => {
+    for (const mood of ['urban', 'countryside', 'snow'] as const) {
+      const particles = createAtmosphericParticles(mood);
+      let totalPoints = 0;
+      particles.group.traverse((obj) => {
+        if (obj instanceof THREE.Points) {
+          totalPoints += obj.geometry.getAttribute('position').count;
+        }
+      });
+      expect(totalPoints).toBeLessThanOrEqual(160);
+      particles.dispose();
+    }
+
+    const geo = new THREE.CircleGeometry(2, 16);
+    const surf = createPlanarReflectionSurface({
+      geometry: geo,
+      mood: 'urban',
+      maxDistance: 40,
+    });
+    expect(typeof surf.mesh.onBeforeRender).toBe('function');
+    surf.dispose();
+    geo.dispose();
   });
 });

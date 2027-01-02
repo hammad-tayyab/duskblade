@@ -23,8 +23,13 @@ const pmremCacheByRenderer = new WeakMap<
   Partial<Record<MapMood, THREE.WebGLRenderTarget>>
 >();
 
-const SHADOW_FRUSTUM_HALF = 32;
-const SHADOW_MAP_SIZE = 2048;
+const SHADOW_FRUSTUM_HALF = 30;
+const SHADOW_MAP_SIZE =
+  typeof navigator !== 'undefined' &&
+  typeof navigator.hardwareConcurrency === 'number' &&
+  navigator.hardwareConcurrency <= 4
+    ? 1024
+    : 1536;
 const SUN_RIG_DISTANCE = 54;
 
 function getOrCreateGoldenHourEnvTarget(
@@ -81,9 +86,9 @@ export function createLightingRig(
   sunLight.shadow.camera.right = SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.top = SHADOW_FRUSTUM_HALF;
   sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_HALF;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.035;
-  sunLight.shadow.radius = 4.5;
+  sunLight.shadow.bias = -0.00045;
+  sunLight.shadow.normalBias = 0.038;
+  sunLight.shadow.radius = 3.5;
   scene.add(sunLight);
   scene.add(sunLight.target);
 

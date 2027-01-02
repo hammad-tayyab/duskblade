@@ -35,6 +35,8 @@ export class PauseOverlay {
   private readonly soundInput: HTMLInputElement;
   private readonly volumeInput: HTMLInputElement;
   private readonly volumeValueEl: HTMLSpanElement;
+  private readonly presetButtons = new Map<'low' | 'balanced' | 'high', HTMLButtonElement>();
+  private syncPresetHighlightFn: () => void = (): void => {};
 
   private currentSettings: GameSettings = {
     shadows: true,
@@ -112,6 +114,81 @@ export class PauseOverlay {
     this.pauseDividerEl = document.createElement('div');
     this.pauseDividerEl.className = 'scenic-hairline-divider';
 
+    // One-click borderless quality presets strip (LOW / BALANCED / HIGH)
+    const presetBar = document.createElement('div');
+    presetBar.className = 'scenic-preset-bar';
+    presetBar.setAttribute('role', 'group');
+    presetBar.setAttribute('aria-label', 'Graphics quality preset');
+    const presetLabel = document.createElement('span');
+    presetLabel.className = 'scenic-preset-label';
+    presetLabel.textContent = 'QUALITY';
+    presetBar.append(presetLabel);
+
+    const PRESETS: Record<
+      'low' | 'balanced' | 'high',
+      { label: string; shadows: boolean; bloom: boolean; gfx: GraphicsSettings }
+    > = {
+      low: {
+        label: 'LOW',
+        shadows: false,
+        bloom: false,
+        gfx: { ssao: false, volumetrics: false, planarReflections: false, motionBlur: false, colorGrade: true },
+      },
+      balanced: {
+        label: 'BALANCED',
+        shadows: true,
+        bloom: true,
+        gfx: { ssao: false, volumetrics: true, planarReflections: false, motionBlur: false, colorGrade: true },
+      },
+      high: {
+        label: 'HIGH',
+        shadows: true,
+        bloom: true,
+        gfx: { ssao: true, volumetrics: true, planarReflections: true, motionBlur: true, colorGrade: true },
+      },
+    };
+
+    const syncPresetHighlight = (): void => {
+      for (const [key, btn] of this.presetButtons) {
+        const p = PRESETS[key];
+        const matches =
+          this.shadowsInput.checked === p.shadows &&
+          this.bloomInput.checked === p.bloom &&
+          this.ssaoInput.checked === p.gfx.ssao &&
+          this.volumetricsInput.checked === p.gfx.volumetrics &&
+          this.reflectionsInput.checked === p.gfx.planarReflections &&
+          this.motionBlurInput.checked === p.gfx.motionBlur &&
+          this.colorGradeInput.checked === p.gfx.colorGrade;
+        btn.dataset.active = matches ? 'true' : 'false';
+      }
+    };
+    this.syncPresetHighlightFn = syncPresetHighlight;
+
+    for (const key of ['low', 'balanced', 'high'] as const) {
+      const p = PRESETS[key];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = `preset-${key}`;
+      btn.className = 'menu-preset-btn scenic-quality-btn';
+      btn.textContent = p.label;
+      btn.addEventListener('mouseenter', () => callbacks.onUiHover?.());
+      btn.addEventListener('click', () => {
+        callbacks.onUiClick?.();
+        this.shadowsInput.checked = p.shadows;
+        this.bloomInput.checked = p.bloom;
+        this.ssaoInput.checked = p.gfx.ssao;
+        this.volumetricsInput.checked = p.gfx.volumetrics;
+        this.reflectionsInput.checked = p.gfx.planarReflections;
+        this.motionBlurInput.checked = p.gfx.motionBlur;
+        this.colorGradeInput.checked = p.gfx.colorGrade;
+        emit();
+        emitGraphics();
+        syncPresetHighlight();
+      });
+      this.presetButtons.set(key, btn);
+      presetBar.append(btn);
+    }
+
     // Borderless 2-column hairline settings grid matching the start screen
     const settingsGrid = document.createElement('div');
     settingsGrid.className = 'settings-grid scenic-settings-grid';
@@ -131,6 +208,7 @@ export class PauseOverlay {
       };
       this.currentSettings = next;
       this.volumeValueEl.textContent = `${Math.round(next.volume * 100)}%`;
+      syncPresetHighlight();
       callbacks.onSettingsChange(next);
     };
 
@@ -143,6 +221,7 @@ export class PauseOverlay {
         colorGrade: this.colorGradeInput.checked,
       };
       this.currentGraphics = nextGfx;
+      syncPresetHighlight();
       callbacks.onGraphicsChange?.(nextGfx);
     };
 
@@ -234,6 +313,7 @@ export class PauseOverlay {
       topFiligree,
       this.pauseActionsEl,
       this.pauseDividerEl,
+      presetBar,
       settingsGrid,
       bottomFiligree,
       this.settingsBackEl,
@@ -264,6 +344,7 @@ export class PauseOverlay {
     this.soundInput.checked = settings.sound;
     this.volumeInput.value = String(Math.round(settings.volume * 100));
     this.volumeValueEl.textContent = `${Math.round(settings.volume * 100)}%`;
+    this.syncPresetHighlightFn();
 
     if (mode === 'settings_only') {
       this.titleEl.textContent = 'SETTINGS';

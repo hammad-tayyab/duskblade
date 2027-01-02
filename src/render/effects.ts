@@ -31,6 +31,9 @@ export interface PostEffects {
   setMood: (mood: MapMood) => void;
   setSunDirection: (dir: THREE.Vector3) => void;
   setDashBlurIntensity: (amount: number) => void;
+  setMotionBlurScale: (scale: number) => void;
+  setRenderScale: (scale: number) => void;
+  getRenderScale: () => number;
   setMenuVignette: (amount: number) => void;
   resetMotionHistory: () => void;
   getLastFrameStats: () => { calls: number; triangles: number };
@@ -134,11 +137,11 @@ const ATMOSPHERE_SSAO_SHADER = {
       float rawDepth = texture2D(tDepth, vUv).r;
       bool isSky = rawDepth >= 0.9992;
 
-      // 1. Screen-Space Ambient Occlusion (rotated 8-sample hemisphere kernel)
+      // 1. Screen-Space Ambient Occlusion (rotated 6-sample hemisphere kernel — fast & smooth)
       if (uSsaoEnabled > 0.5 && !isSky) {
         vec3 vp = viewPosFromDepth(vUv, rawDepth);
         float distFromCam = length(vp);
-        if (distFromCam < 68.0) {
+        if (distFromCam < 62.0) {
           vec3 dpdx = dFdx(vp);
           vec3 dpdy = dFdy(vp);
           vec3 vn = normalize(cross(dpdx, dpdy));
@@ -148,17 +151,15 @@ const ATMOSPHERE_SSAO_SHADER = {
           float occlusion = 0.0;
           float radius = clamp(0.65 / max(1.0, distFromCam * 0.18), 0.004, 0.022);
           float worldRadius = 0.9;
-          vec2 offsets[8];
-          offsets[0] = vec2(0.24, 0.12);
-          offsets[1] = vec2(-0.32, 0.28);
-          offsets[2] = vec2(0.18, -0.44);
-          offsets[3] = vec2(-0.48, -0.18);
-          offsets[4] = vec2(0.66, 0.34);
-          offsets[5] = vec2(-0.22, 0.72);
-          offsets[6] = vec2(0.38, -0.78);
-          offsets[7] = vec2(-0.82, -0.42);
+          vec2 offsets[6];
+          offsets[0] = vec2(0.28, 0.14);
+          offsets[1] = vec2(-0.36, 0.3);
+          offsets[2] = vec2(0.2, -0.46);
+          offsets[3] = vec2(-0.52, -0.22);
+          offsets[4] = vec2(0.7, 0.36);
+          offsets[5] = vec2(-0.26, 0.74);
 
-          for (int i = 0; i < 8; i++) {
+          for (int i = 0; i < 6; i++) {
             vec2 sUv = clamp(vUv + rot * offsets[i] * radius, vec2(0.002), vec2(0.998));
             float sDepth = texture2D(tDepth, sUv).r;
             if (sDepth < 0.9992) {
@@ -172,8 +173,8 @@ const ATMOSPHERE_SSAO_SHADER = {
               }
             }
           }
-          float ao = 1.0 - clamp(occlusion * 0.13, 0.0, 0.38);
-          color *= mix(1.0, ao, smoothstep(68.0, 26.0, distFromCam));
+          float ao = 1.0 - clamp(occlusion * 0.17, 0.0, 0.38);
+          color *= mix(1.0, ao, smoothstep(62.0, 24.0, distFromCam));
         }
       }
 
@@ -191,15 +192,15 @@ const ATMOSPHERE_SSAO_SHADER = {
           color = mix(color, fogTint, clamp(mist, 0.0, 0.42));
         }
 
-        // 3. Screen-Space Volumetric Light Shafts (20-tap golden-hour God Rays)
+        // 3. Screen-Space Volumetric Light Shafts (12-tap jittered golden-hour God Rays)
         if (uSunVisible > 0.01) {
-          vec2 deltaUv = (vUv - uSunScreenPos) * (0.82 / 20.0);
+          vec2 deltaUv = (vUv - uSunScreenPos) * (0.8 / 12.0);
           vec2 sampleUv = vUv;
           float jitter = hash12(vUv * uResolution + fract(uTime));
           sampleUv -= deltaUv * jitter * 0.65;
           float decay = 1.0;
           float shafts = 0.0;
-          for (int i = 0; i < 20; i++) {
+          for (int i = 0; i < 12; i++) {
             sampleUv -= deltaUv;
             if (sampleUv.x < 0.0 || sampleUv.x > 1.0 || sampleUv.y < 0.0 || sampleUv.y > 1.0) {
               break;
@@ -211,9 +212,9 @@ const ATMOSPHERE_SSAO_SHADER = {
               float lum = dot(sc, vec3(0.299, 0.587, 0.114));
               shafts += skyMask * smoothstep(0.58, 1.85, lum) * decay;
             }
-            decay *= 0.935;
+            decay *= 0.91;
           }
-          color += uSunColor * (shafts / 20.0) * 0.28 * uSunVisible;
+          color += uSunColor * (shafts / 12.0) * 0.28 * uSunVisible;
         }
       }
 
@@ -230,6 +231,7 @@ const MOTION_GRADE_SHADER = {
     uViewProjectionInverse: { value: new THREE.Matrix4() },
     uPrevViewProjection: { value: new THREE.Matrix4() },
     uMotionBlurEnabled: { value: 1.0 },
+    uMotionBlurScale: { value: 1.0 },
     uDashBlur: { value: 0.0 },
     uColorGradeEnabled: { value: 1.0 },
     uLift: { value: new THREE.Vector3(0.014, 0.004, 0.024) },
@@ -252,6 +254,7 @@ const MOTION_GRADE_SHADER = {
     uniform mat4 uViewProjectionInverse;
     uniform mat4 uPrevViewProjection;
     uniform float uMotionBlurEnabled;
+    uniform float uMotionBlurScale;
     uniform float uDashBlur;
     uniform float uColorGradeEnabled;
     uniform vec3 uLift;
@@ -269,8 +272,8 @@ const MOTION_GRADE_SHADER = {
     void main() {
       vec3 color = texture2D(tDiffuse, vUv).rgb;
 
-      // 1. Velocity-based camera + radial dash motion blur (masked off distant sky)
-      if (uMotionBlurEnabled > 0.5) {
+      // 1. Velocity-based camera + radial dash motion blur (4-tap fast blur, masked off sky)
+      if (uMotionBlurEnabled > 0.5 && uMotionBlurScale > 0.01) {
         float depth = texture2D(tDepth, vUv).r;
         vec2 vel = vec2(0.0);
         if (depth < 0.999) {
@@ -278,18 +281,18 @@ const MOTION_GRADE_SHADER = {
           vec4 world = uViewProjectionInverse * clip;
           vec4 prevClip = uPrevViewProjection * world;
           vec2 prevUv = (prevClip.xy / max(0.0001, prevClip.w)) * 0.5 + 0.5;
-          vel = (vUv - prevUv) * 0.24;
+          vel = (vUv - prevUv) * 0.22 * uMotionBlurScale;
         }
         // Radial speed blur during high-velocity dash
         vec2 radial = (vUv - vec2(0.5)) * uDashBlur * 0.022;
-        vec2 blurDir = clamp(vel + radial, vec2(-0.018), vec2(0.018));
+        vec2 blurDir = clamp(vel + radial, vec2(-0.016), vec2(0.016));
         float mag = length(blurDir);
-        if (mag > 0.0009) {
+        if (mag > 0.0011) {
           vec3 accum = color;
           float totalW = 1.0;
-          for (int i = 1; i <= 6; i++) {
-            float t = float(i) / 6.0;
-            float w = 1.0 - t * 0.6;
+          for (int i = 1; i <= 4; i++) {
+            float t = float(i) / 4.0;
+            float w = 1.0 - t * 0.55;
             accum += texture2D(tDiffuse, clamp(vUv - blurDir * t, vec2(0.001), vec2(0.999))).rgb * w;
             totalW += w;
           }
@@ -340,10 +343,21 @@ export function createPostEffects(
   let lastTriangles = 0;
   let hasPrevMatrix = false;
   let elapsed = 0;
-  const safeWidth = Math.max(1, options.width);
-  const safeHeight = Math.max(1, options.height);
-  const rtW = Math.max(1, Math.floor(safeWidth * options.pixelRatio));
-  const rtH = Math.max(1, Math.floor(safeHeight * options.pixelRatio));
+  let renderScale = 1.0;
+  let baseWidth = Math.max(1, options.width);
+  let baseHeight = Math.max(1, options.height);
+  let basePixelRatio = options.pixelRatio;
+  const computeTargetDims = (): { rtW: number; rtH: number; effPr: number } => {
+    const effPr = Math.max(0.5, basePixelRatio * renderScale);
+    return {
+      rtW: Math.max(1, Math.floor(baseWidth * effPr)),
+      rtH: Math.max(1, Math.floor(baseHeight * effPr)),
+      effPr,
+    };
+  };
+  const initDims = computeTargetDims();
+  const rtW = initDims.rtW;
+  const rtH = initDims.rtH;
 
   renderer.info.autoReset = false;
 
@@ -359,8 +373,8 @@ export function createPostEffects(
   });
 
   const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(options.pixelRatio);
-  composer.setSize(safeWidth, safeHeight);
+  composer.setPixelRatio(initDims.effPr);
+  composer.setSize(baseWidth, baseHeight);
 
   // Pass 1: SSAO + Volumetric Height Fog + Screen-Space God Rays
   // Pass '' as textureID so EffectComposer never overwrites our tScene HDR target with empty readBuffer
@@ -370,15 +384,25 @@ export function createPostEffects(
   atmospherePass.uniforms.uResolution.value.set(rtW, rtH);
   composer.addPass(atmospherePass);
 
-  // Pass 2: HDR Emissive Bloom
+  // Pass 2: Half-resolution HDR Emissive Bloom (4x less GPU fillrate, silkier halo)
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(safeWidth, safeHeight),
+    new THREE.Vector2(Math.max(1, rtW >> 1), Math.max(1, rtH >> 1)),
     BLOOM_DEFAULTS.strength,
     BLOOM_DEFAULTS.radius,
     BLOOM_DEFAULTS.threshold,
   );
   bloomPass.enabled = bloomEnabled;
   composer.addPass(bloomPass);
+
+  const applyTargetsSize = (): void => {
+    const dims = computeTargetDims();
+    sceneTarget.setSize(dims.rtW, dims.rtH);
+    composer.setPixelRatio(dims.effPr);
+    composer.setSize(baseWidth, baseHeight);
+    bloomPass.resolution.set(Math.max(1, dims.rtW >> 1), Math.max(1, dims.rtH >> 1));
+    atmospherePass.uniforms.uResolution.value.set(dims.rtW, dims.rtH);
+    fxaaPass.uniforms.resolution.value.set(1 / dims.rtW, 1 / dims.rtH);
+  };
 
   // Pass 3: Camera/Dash Velocity Motion Blur + Cinematic Color Grading + Vignette
   const motionGradePass = new ShaderPass(MOTION_GRADE_SHADER);
@@ -488,16 +512,10 @@ export function createPostEffects(
       lastTriangles = renderer.info.render.triangles;
     },
     resize: (width: number, height: number, pixelRatio: number): void => {
-      const nextWidth = Math.max(1, width);
-      const nextHeight = Math.max(1, height);
-      const nextRtW = Math.max(1, Math.floor(nextWidth * pixelRatio));
-      const nextRtH = Math.max(1, Math.floor(nextHeight * pixelRatio));
-      sceneTarget.setSize(nextRtW, nextRtH);
-      composer.setPixelRatio(pixelRatio);
-      composer.setSize(nextWidth, nextHeight);
-      bloomPass.resolution.set(nextWidth, nextHeight);
-      atmospherePass.uniforms.uResolution.value.set(nextRtW, nextRtH);
-      fxaaPass.uniforms.resolution.value.set(1 / nextRtW, 1 / nextRtH);
+      baseWidth = Math.max(1, width);
+      baseHeight = Math.max(1, height);
+      basePixelRatio = pixelRatio;
+      applyTargetsSize();
     },
     setBloomEnabled: (enabled: boolean): void => {
       bloomEnabled = enabled;
@@ -520,6 +538,18 @@ export function createPostEffects(
     setDashBlurIntensity: (amount: number): void => {
       motionGradePass.uniforms.uDashBlur.value = Math.max(0, Math.min(1, amount));
     },
+    setMotionBlurScale: (scale: number): void => {
+      motionGradePass.uniforms.uMotionBlurScale.value = Math.max(0, Math.min(1, scale));
+    },
+    setRenderScale: (scale: number): void => {
+      const clamped = Math.max(0.6, Math.min(1.0, scale));
+      if (Math.abs(clamped - renderScale) < 0.02) {
+        return;
+      }
+      renderScale = clamped;
+      applyTargetsSize();
+    },
+    getRenderScale: (): number => renderScale,
     setMenuVignette: (amount: number): void => {
       motionGradePass.uniforms.uVignette.value = Math.max(0, Math.min(0.85, amount));
     },

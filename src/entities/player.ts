@@ -643,6 +643,7 @@ export class PlayerVisual {
   private readonly cloakMesh: THREE.Mesh;
   private readonly cloakBasePositions: Float32Array;
   private cloakPhase = 0;
+  private cloakAccum = 0;
 
   private stridePhase = 0;
   private dashLean = 0;
@@ -1493,8 +1494,8 @@ export class PlayerVisual {
     circletGem.userData.skipOutline = true;
     this.visualRoot.add(circlet, circletGem);
 
-    // Sculpted high-poly flowing crimson ranger cloak (Everpath reference centerpiece)
-    const cloakGeo = this.trackGeometry(new THREE.PlaneGeometry(0.68, 1.08, 14, 18));
+    // Sculpted high-poly flowing crimson ranger cloak (8x10 cloth grid, 30 Hz wave update)
+    const cloakGeo = this.trackGeometry(new THREE.PlaneGeometry(0.68, 1.08, 8, 10));
     // Anchor top edge at y=0, drape downward and flare gracefully toward hem
     const cPos = cloakGeo.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < cPos.count; i += 1) {
@@ -1598,6 +1599,12 @@ export class PlayerVisual {
   }
 
   private animateCloak(elapsedSeconds: number, speedFactor: number): void {
+    // Throttle cloth wave & normal recalculation to ~30 Hz for smooth motion with ~6x lower CPU cost
+    const dt = elapsedSeconds - this.cloakAccum;
+    if (dt >= 0 && dt < 1 / 30) {
+      return;
+    }
+    this.cloakAccum = elapsedSeconds;
     const pos = this.cloakMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const base = this.cloakBasePositions;
     const wind = 0.065 + speedFactor * 0.14;

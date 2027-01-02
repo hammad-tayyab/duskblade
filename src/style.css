@@ -1782,6 +1782,28 @@ body,
   );
 }
 
+.scenic-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 20px;
+  padding: 2px 0;
+}
+
+.scenic-preset-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: rgba(246, 218, 166, 0.68);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.scenic-quality-btn {
+  min-height: 30px;
+  letter-spacing: 0.16em;
+}
+
 .scenic-settings-footer {
   display: flex;
   justify-content: center;

@@ -12,6 +12,7 @@ export interface PlanarReflectionOptions {
   fresnelPower?: number;
   frostiness?: number;
   textureSize?: number;
+  maxDistance?: number;
   name?: string;
 }
 
@@ -123,7 +124,8 @@ export function createPlanarReflectionSurface(
 ): PlanarReflectionHandle {
   const mood = options.mood ?? 'countryside';
   const palette = MAP_PALETTES[mood];
-  const textureSize = options.textureSize ?? 512;
+  const textureSize = options.textureSize ?? 256;
+  const maxDistanceSq = (options.maxDistance ?? 46) ** 2;
 
   const reflector = new Reflector(options.geometry, {
     clipBias: 0.004,
@@ -133,6 +135,31 @@ export function createPlanarReflectionSurface(
     multisample: 0,
     shader: PLANAR_WATER_SHADER,
   });
+
+  // Throttle planar reflection updates to every other frame and cull when far from camera
+  const origBeforeRender = reflector.onBeforeRender.bind(reflector);
+  const worldPosScratch = new THREE.Vector3();
+  let frameCounter = 0;
+  let hasRenderedOnce = false;
+  reflector.onBeforeRender = (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    group: THREE.Group,
+  ): void => {
+    reflector.getWorldPosition(worldPosScratch);
+    if (hasRenderedOnce && camera.position.distanceToSquared(worldPosScratch) > maxDistanceSq) {
+      return;
+    }
+    frameCounter += 1;
+    if (hasRenderedOnce && frameCounter % 2 !== 0) {
+      return;
+    }
+    hasRenderedOnce = true;
+    origBeforeRender(renderer, scene, camera, geometry, material, group);
+  };
 
   const mat = reflector.material as THREE.ShaderMaterial;
   mat.uniforms.uSunDir.value.set(...palette.sunPosition).normalize();
@@ -201,7 +228,7 @@ export function createReflectivePond(
     distortionScale: frostiness > 0 ? 0.004 : 0.016,
     fresnelPower: frostiness > 0 ? 2.1 : 2.5,
     frostiness,
-    textureSize: 512,
+    textureSize: 256,
     name: `${mood}-pond-reflector`,
   });
   planar.mesh.position.y = 0.045;

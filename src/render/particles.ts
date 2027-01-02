@@ -74,17 +74,17 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
 
   const rand = makeSeeded(mood === 'urban' ? 313 : mood === 'countryside' ? 521 : 809);
 
-  // Layer 1: primary luminous dust motes / fireflies / diamond dust
-  const moteCount = mood === 'snow' ? 160 : 240;
+  // Layer 1: sparse luminous golden motes / fireflies / diamond dust (low overdraw)
+  const moteCount = mood === 'snow' ? 35 : 65;
   const motePositions = new Float32Array(moteCount * 3);
   const motePhases = new Float32Array(moteCount);
   const moteSpeeds = new Float32Array(moteCount);
   for (let i = 0; i < moteCount; i += 1) {
-    motePositions[i * 3] = (rand() - 0.5) * 48;
-    motePositions[i * 3 + 1] = 0.6 + rand() * 11;
-    motePositions[i * 3 + 2] = (rand() - 0.5) * 48;
+    motePositions[i * 3] = (rand() - 0.5) * 44;
+    motePositions[i * 3 + 1] = 0.8 + rand() * 10;
+    motePositions[i * 3 + 2] = (rand() - 0.5) * 44;
     motePhases[i] = rand() * Math.PI * 2;
-    moteSpeeds[i] = 0.35 + rand() * 0.7;
+    moteSpeeds[i] = 0.35 + rand() * 0.65;
   }
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
@@ -92,10 +92,10 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
 
   const moteMat = new THREE.PointsMaterial({
     color: mood === 'snow' ? 0xcceeff : mood === 'countryside' ? 0xffe48a : 0xffbe72,
-    size: mood === 'snow' ? 0.28 : 0.36,
-    map: softTex ?? undefined,
+    size: mood === 'snow' ? 0.22 : 0.26,
+    ...(softTex ? { map: softTex } : {}),
     transparent: true,
-    opacity: mood === 'snow' ? 0.68 : 0.72,
+    opacity: mood === 'snow' ? 0.52 : 0.56,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     sizeAttenuation: true,
@@ -105,15 +105,15 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
   motePoints.frustumCulled = false;
   group.add(motePoints);
 
-  // Layer 2: secondary falling embers / autumn leaves / soft snow flurries
-  const secondaryCount = mood === 'snow' ? 320 : 60;
+  // Layer 2: gentle falling embers / seeds / soft snow (lightweight single layer)
+  const secondaryCount = mood === 'snow' ? 110 : mood === 'urban' ? 16 : 14;
   const secPositions = new Float32Array(secondaryCount * 3);
   const secSpeeds = new Float32Array(secondaryCount);
   for (let i = 0; i < secondaryCount; i += 1) {
-    secPositions[i * 3] = (rand() - 0.5) * 56;
-    secPositions[i * 3 + 1] = rand() * 18;
-    secPositions[i * 3 + 2] = (rand() - 0.5) * 56;
-    secSpeeds[i] = mood === 'snow' ? 1.8 + rand() * 2.1 : 0.5 + rand() * 0.9;
+    secPositions[i * 3] = (rand() - 0.5) * 50;
+    secPositions[i * 3 + 1] = rand() * 17;
+    secPositions[i * 3 + 2] = (rand() - 0.5) * 50;
+    secSpeeds[i] = mood === 'snow' ? 1.8 + rand() * 1.9 : 0.5 + rand() * 0.8;
   }
   const secGeo = new THREE.BufferGeometry();
   secGeo.setAttribute('position', new THREE.BufferAttribute(secPositions, 3));
@@ -121,10 +121,10 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
 
   const secMat = new THREE.PointsMaterial({
     color: mood === 'snow' ? 0xf5faff : mood === 'countryside' ? 0xfff0c4 : 0xd96e3c,
-    size: mood === 'snow' ? 0.34 : 0.26,
-    map: softTex ?? undefined,
+    size: mood === 'snow' ? 0.26 : 0.22,
+    ...(softTex ? { map: softTex } : {}),
     transparent: true,
-    opacity: mood === 'snow' ? 0.76 : 0.64,
+    opacity: mood === 'snow' ? 0.65 : 0.52,
     blending: mood === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending,
     depthWrite: false,
     sizeAttenuation: true,
@@ -155,7 +155,7 @@ export function createAtmosphericParticles(mood: MapMood): AtmosphericParticlesH
     wingGeo.computeVertexNormals();
     geometries.push(wingGeo);
 
-    const birdCount = 12;
+    const birdCount = 6;
     for (let i = 0; i < birdCount; i += 1) {
       const bg = new THREE.Group();
       const leftWing = new THREE.Mesh(wingGeo, birdMat);

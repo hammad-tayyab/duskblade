@@ -74,13 +74,13 @@ export function createFacetedRockGeometry(
   seed = 1,
   squashY = 0.78,
 ): THREE.BufferGeometry {
-  const base = new THREE.IcosahedronGeometry(radius, Math.max(2, detail + 2));
+  const base = new THREE.IcosahedronGeometry(radius, Math.min(2, Math.max(2, detail + 1)));
   return perturbGeometry(base, 0.2, seed, squashY);
 }
 
 /** High-poly sculpted humanoid head with smooth brow ridge, cheeks, orbital taper, and jaw. */
 export function createSculptedHeadGeometry(radius = 0.24): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(radius, 28, 22);
+  const geo = new THREE.SphereGeometry(radius, 22, 18);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     let x = pos.getX(i);
@@ -128,10 +128,10 @@ export function createTaperedTorsoGeometry(
   waistRadius: number,
   height: number,
   depthScale = 0.72,
-  radialSegments = 24,
+  radialSegments = 20,
 ): THREE.BufferGeometry {
-  const segs = Math.max(22, radialSegments);
-  const geo = new THREE.CylinderGeometry(shoulderRadius, waistRadius, height, segs, 8);
+  const segs = Math.max(18, radialSegments);
+  const geo = new THREE.CylinderGeometry(shoulderRadius, waistRadius, height, segs, 7);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     let x = pos.getX(i);
@@ -165,10 +165,10 @@ export function createTaperedLimbGeometry(
   topRadius: number,
   bottomRadius: number,
   length: number,
-  segments = 16,
+  segments = 12,
 ): THREE.BufferGeometry {
-  const segs = Math.max(14, segments);
-  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, segs, 5);
+  const segs = Math.max(10, segments);
+  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, segs, 3);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
@@ -359,7 +359,7 @@ export function createMountainPeakGeometry(
   height: number,
   seed = 1,
 ): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(radius, height, 24, 9);
+  const geo = new THREE.ConeGeometry(radius, height, 16, 6);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i += 1) {
     const vx = pos.getX(i);

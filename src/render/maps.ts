@@ -1898,29 +1898,6 @@ export function buildSnowMap(
   ];
   group.add(buildInstancedMesh(driftGeo, capMat, driftSpots, { receiveShadow: true }));
 
-  // Falling snow particle system centered around the player
-  const flakeCount = 460;
-  const positions = new Float32Array(flakeCount * 3);
-  for (let i = 0; i < flakeCount; i += 1) {
-    positions[i * 3] = (((i * 73) % 100) - 50) * 0.9;
-    positions[i * 3 + 1] = (i * 19) % 24;
-    positions[i * 3 + 2] = (((i * 41) % 100) - 50) * 0.9;
-  }
-  const snowGeo = trackGeo(new THREE.BufferGeometry());
-  snowGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const snowMat = trackMat(
-    new THREE.PointsMaterial({
-      color: 0xf0f7ff,
-      size: 0.24,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    }),
-  );
-  const snowPoints = new THREE.Points(snowGeo, snowMat);
-  snowPoints.name = 'falling-snow';
-  group.add(snowPoints);
-
   const spawnPoints: Array<[number, number]> = [
     [0, -24], [0, 24], [-22, 0], [22, 0],
     [0, -37], [0, 36], [-37, 0], [38, 6],
@@ -1933,24 +1910,8 @@ export function buildSnowMap(
     group,
     staticColliders,
     spawnPoints,
-    update: (dt: number, elapsedSeconds: number, playerPos: Vec3, reducedMotion: boolean): void => {
+    update: (_dt: number, elapsedSeconds: number): void => {
       frozenPond.update(elapsedSeconds);
-      if (reducedMotion) {
-        return;
-      }
-      const attr = snowGeo.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < flakeCount; i += 1) {
-        let y = attr.getY(i) - dt * (3.2 + (i % 5) * 0.4);
-        let x = attr.getX(i) + Math.sin(elapsedSeconds * 0.7 + i) * dt * 0.8;
-        if (y < 0.2) {
-          y = 22 + (i % 4);
-        }
-        if (x > 40) x -= 80;
-        if (x < -40) x += 80;
-        attr.setXY(i, x, y);
-      }
-      attr.needsUpdate = true;
-      snowPoints.position.set(playerPos.x, 0, playerPos.z);
     },
     setReflectionsEnabled: (enabled: boolean): void => {
       frozenPond.setReflectionsEnabled(enabled);

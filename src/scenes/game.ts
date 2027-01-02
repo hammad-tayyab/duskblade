@@ -176,6 +176,10 @@ export class GameScene {
   private urbanPbrSets: PbrTextureSet[] = [];
   private wasPlayerGrounded = true;
   private footstepTimer = 0;
+  private readonly telemetryCache = new Map<string, string>();
+  private emaFrameMs = 16.6;
+  private slowFrameStreak = 0;
+  private fastFrameStreak = 0;
   private modelRegistry: LoadedModelRegistry | null = null;
   private physics: PhysicsWorld | null = null;
   private input: DesktopInput | null = null;
@@ -464,7 +468,7 @@ export class GameScene {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(pixelRatio);
@@ -1841,8 +1845,8 @@ export class GameScene {
       }),
     );
 
-    // True planar reflection puddles glistening along the golden-hour boulevard & SE plaza
-    const boulevardPuddleGeo = this.trackGeometry(new THREE.CircleGeometry(3.4, 36));
+    // Single hero planar reflection puddle on the golden-hour boulevard (256px, half-rate throttled)
+    const boulevardPuddleGeo = this.trackGeometry(new THREE.CircleGeometry(3.4, 32));
     const boulevardPuddle = createPlanarReflectionSurface({
       geometry: boulevardPuddleGeo,
       colorHex: 0xc2d8e8,
@@ -1850,7 +1854,8 @@ export class GameScene {
       mood: 'urban',
       distortionScale: 0.008,
       fresnelPower: 2.3,
-      textureSize: 512,
+      textureSize: 256,
+      maxDistance: 46,
       name: 'urban-boulevard-reflector',
     });
     boulevardPuddle.mesh.position.set(0, 0.036, -8.5);
@@ -1858,21 +1863,24 @@ export class GameScene {
     scene.add(boulevardPuddle.mesh);
     this.urbanReflectors.push(boulevardPuddle);
 
-    const plazaPoolGeo = this.trackGeometry(new THREE.CircleGeometry(4.2, 42));
-    const plazaPool = createPlanarReflectionSurface({
-      geometry: plazaPoolGeo,
-      colorHex: 0xbdd8ec,
-      waterTintHex: 0x1e4054,
-      mood: 'urban',
-      distortionScale: 0.012,
-      fresnelPower: 2.5,
-      textureSize: 512,
-      name: 'urban-plaza-reflector',
-    });
-    plazaPool.mesh.position.set(24.5, 0.04, 24.5);
-    plazaPool.setEnabled(this.graphicsSettings.planarReflections);
-    scene.add(plazaPool.mesh);
-    this.urbanReflectors.push(plazaPool);
+    // Distant SE plaza pool uses free Golden-Hour HDRI environment gloss (saves an entire extra scene pass)
+    const plazaPoolGeo = this.trackGeometry(new THREE.CircleGeometry(4.2, 32));
+    plazaPoolGeo.rotateX(-Math.PI / 2);
+    const plazaPoolMesh = new THREE.Mesh(
+      plazaPoolGeo,
+      this.trackMaterial(
+        new THREE.MeshStandardMaterial({
+          color: 0x2c5c75,
+          metalness: 0.25,
+          roughness: 0.08,
+          envMapIntensity: 2.2,
+        }),
+      ),
+    );
+    plazaPoolMesh.position.set(24.5, 0.04, 24.5);
+    plazaPoolMesh.receiveShadow = true;
+    plazaPoolMesh.name = 'urban-plaza-pool';
+    scene.add(plazaPoolMesh);
     const curbMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x9b9080,
@@ -3017,9 +3025,41 @@ export class GameScene {
       return;
     }
 
-    const deltaSeconds = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
+    const rawDeltaMs = Math.max(0, timestamp - this.lastTimestamp);
+    const deltaSeconds = Math.min(0.1, rawDeltaMs / 1000);
     this.lastTimestamp = timestamp;
     this.elapsedSeconds += deltaSeconds;
+
+    // Zero-flicker adaptive resolution scaling for integrated / low-end GPUs
+    if (this.mode !== 'paused' && rawDeltaMs > 1 && rawDeltaMs < 200) {
+      this.emaFrameMs = this.emaFrameMs * 0.92 + rawDeltaMs * 0.08;
+      if (this.emaFrameMs > 24.5) {
+        this.slowFrameStreak += 1;
+        this.fastFrameStreak = 0;
+        if (this.slowFrameStreak >= 45) {
+          const cur = this.effects.getRenderScale();
+          const next = cur > 0.85 ? 0.8 : 0.65;
+          if (next < cur) {
+            this.effects.setRenderScale(next);
+          }
+          this.slowFrameStreak = 0;
+        }
+      } else if (this.emaFrameMs < 13.5) {
+        this.fastFrameStreak += 1;
+        this.slowFrameStreak = 0;
+        if (this.fastFrameStreak >= 90) {
+          const cur = this.effects.getRenderScale();
+          const next = cur < 0.75 ? 0.8 : 1.0;
+          if (next > cur) {
+            this.effects.setRenderScale(next);
+          }
+          this.fastFrameStreak = 0;
+        }
+      } else {
+        this.slowFrameStreak = 0;
+        this.fastFrameStreak = 0;
+      }
+    }
 
     const mouseDelta = this.input.consumeMouseDelta();
     if (mouseDelta.x !== 0 || mouseDelta.y !== 0) {
@@ -3049,6 +3089,11 @@ export class GameScene {
     }
 
     if (this.mode === 'menu' || this.mode === 'paused') {
+      if (this.renderer) {
+        this.renderer.shadowMap.autoUpdate = this.mode !== 'paused';
+      }
+      // Keep the Main Menu vista razor sharp (no camera-sway motion blur)
+      this.effects.setMotionBlurScale(0);
       if (this.mode === 'menu') {
         // Everpath-inspired heroic foreground silhouette gazing out over the golden-hour vista
         this.playerVisual.setMenuShowcasePose(this.elapsedSeconds, 'melee');
@@ -4065,7 +4110,11 @@ export class GameScene {
       this.footstepTimer = 0.08;
     }
 
-    // Drive radial motion blur during high-velocity dashes
+    if (this.renderer && !this.renderer.shadowMap.autoUpdate) {
+      this.renderer.shadowMap.autoUpdate = true;
+    }
+    // Drive radial motion blur during high-velocity dashes & gameplay turns
+    this.effects.setMotionBlurScale(1.0);
     this.effects.setDashBlurIntensity(this.playerController.isDashing() ? 0.95 : 0.0);
     this.effects.setMenuVignette(0.22);
 
@@ -4136,73 +4185,73 @@ export class GameScene {
     if (!this.playerController || !this.cameraRig) {
       return;
     }
+    const setDs = (key: string, value: string): void => {
+      if (this.telemetryCache.get(key) === value) {
+        return;
+      }
+      this.telemetryCache.set(key, value);
+      this.container.dataset[key] = value;
+    };
     const pos = this.playerController.getPosition();
-    this.container.dataset.playerX = pos.x.toFixed(3);
-    this.container.dataset.playerY = pos.y.toFixed(3);
-    this.container.dataset.playerZ = pos.z.toFixed(3);
-    this.container.dataset.playerGrounded = String(this.playerController.isGrounded());
-    this.container.dataset.playerDashing = String(this.playerController.isDashing());
-    this.container.dataset.playerInvulnerable = String(this.playerController.isInvulnerable());
-    this.container.dataset.playerInBounds = String(this.playerController.isInsideBounds());
-    this.container.dataset.cameraYaw = this.cameraRig.getYaw().toFixed(3);
-    this.container.dataset.cameraPitch = this.cameraRig.getPitchDeg().toFixed(2);
-    this.container.dataset.cameraDistance = this.lastCameraDistance.toFixed(3);
-    this.container.dataset.cameraY = this.lastCameraY.toFixed(3);
-    this.container.dataset.pointerLocked = String(this.input?.isPointerLocked() ?? false);
-    this.container.dataset.playerHp = String(Math.ceil(this.playerController.getHp()));
-    this.container.dataset.playerAlive = String(this.playerController.isAlive());
+    setDs('playerX', pos.x.toFixed(3));
+    setDs('playerY', pos.y.toFixed(3));
+    setDs('playerZ', pos.z.toFixed(3));
+    setDs('playerGrounded', String(this.playerController.isGrounded()));
+    setDs('playerDashing', String(this.playerController.isDashing()));
+    setDs('playerInvulnerable', String(this.playerController.isInvulnerable()));
+    setDs('playerInBounds', String(this.playerController.isInsideBounds()));
+    setDs('cameraYaw', this.cameraRig.getYaw().toFixed(3));
+    setDs('cameraPitch', this.cameraRig.getPitchDeg().toFixed(2));
+    setDs('cameraDistance', this.lastCameraDistance.toFixed(3));
+    setDs('cameraY', this.lastCameraY.toFixed(3));
+    setDs('pointerLocked', String(this.input?.isPointerLocked() ?? false));
+    setDs('playerHp', String(Math.ceil(this.playerController.getHp())));
+    setDs('playerAlive', String(this.playerController.isAlive()));
     let aliveEnemies = 0;
     for (const v of this.villagers) {
       if (v.controller.isAlive()) {
         aliveEnemies += 1;
       }
     }
-    this.container.dataset.enemiesAlive = String(aliveEnemies);
+    setDs('enemiesAlive', String(aliveEnemies));
     const waveStatus = this.waveManager?.getStatus();
     const xpSnapshot = this.xpTracker?.getSnapshot();
-    this.container.dataset.enemiesSpawned = String(
-      waveStatus
-        ? waveStatus.totalEnemiesInStage - waveStatus.totalQueued
-        : 0,
+    setDs(
+      'enemiesSpawned',
+      String(waveStatus ? waveStatus.totalEnemiesInStage - waveStatus.totalQueued : 0),
     );
-    this.container.dataset.enemiesKilled = String(this.villagersKilled);
-    this.container.dataset.stage = String(xpSnapshot?.stage ?? 1);
-    this.container.dataset.playerLevel = String(xpSnapshot?.playerLevel ?? 1);
-    this.container.dataset.wave = String(waveStatus?.currentWave ?? 1);
-    this.container.dataset.wavePhase = waveStatus?.phase ?? 'wave1';
-    this.container.dataset.stageXp = String(Math.floor(xpSnapshot?.currentXp ?? 0));
-    this.container.dataset.stageXpTarget = String(Math.floor(xpSnapshot?.requiredXp ?? 0));
-    this.container.dataset.gold = String(this.gold);
-    this.container.dataset.stagesCleared = String(this.stagesCleared);
-    this.container.dataset.pickupsActive = String(this.pickupManager?.getActiveCount() ?? 0);
-    this.container.dataset.unopenedWaveChests = String(
-      this.chestManager?.getUnopenedCount('wave') ?? 0,
-    );
-    this.container.dataset.unopenedBossChests = String(
-      this.chestManager?.getUnopenedCount('boss') ?? 0,
-    );
-    this.container.dataset.timedChestsActive = String(
-      this.chestManager?.getUnopenedCount('timed') ?? 0,
-    );
-    this.container.dataset.itemsCollected = String(this.itemInventory.getTotalItemsCollected());
-    this.container.dataset.activeWeapon = this.weaponProgression.getActiveWeaponId();
-    this.container.dataset.mapId = this.currentMapId;
-    this.container.dataset.bossAlive = String(this.activeBoss?.controller.isAlive() ?? false);
-    this.container.dataset.godMode = String(this.godMode);
-    this.container.dataset.deathScreen = String(this.deathOverlay?.isVisible() ?? false);
-    this.container.dataset.victoryScreen = String(this.victoryOverlay?.isVisible() ?? false);
-    this.container.dataset.menuScreen = String(this.mainMenuOverlay?.isVisible() ?? false);
-    this.container.dataset.pauseScreen = String(this.pauseOverlay?.isVisible() ?? false);
-    this.container.dataset.bestStage = String(this.savedProgress.bestStage);
-    this.container.dataset.shadowsEnabled = String(this.settings.shadows);
-    this.container.dataset.bloomEnabled = String(this.settings.bloom);
-    this.container.dataset.screenShakeEnabled = String(this.settings.screenShake);
-    this.container.dataset.soundEnabled = String(this.settings.sound);
-    this.container.dataset.restartCount = String(this.restartCount);
+    setDs('enemiesKilled', String(this.villagersKilled));
+    setDs('stage', String(xpSnapshot?.stage ?? 1));
+    setDs('playerLevel', String(xpSnapshot?.playerLevel ?? 1));
+    setDs('wave', String(waveStatus?.currentWave ?? 1));
+    setDs('wavePhase', waveStatus?.phase ?? 'wave1');
+    setDs('stageXp', String(Math.floor(xpSnapshot?.currentXp ?? 0)));
+    setDs('stageXpTarget', String(Math.floor(xpSnapshot?.requiredXp ?? 0)));
+    setDs('gold', String(this.gold));
+    setDs('stagesCleared', String(this.stagesCleared));
+    setDs('pickupsActive', String(this.pickupManager?.getActiveCount() ?? 0));
+    setDs('unopenedWaveChests', String(this.chestManager?.getUnopenedCount('wave') ?? 0));
+    setDs('unopenedBossChests', String(this.chestManager?.getUnopenedCount('boss') ?? 0));
+    setDs('timedChestsActive', String(this.chestManager?.getUnopenedCount('timed') ?? 0));
+    setDs('itemsCollected', String(this.itemInventory.getTotalItemsCollected()));
+    setDs('activeWeapon', this.weaponProgression.getActiveWeaponId());
+    setDs('mapId', this.currentMapId);
+    setDs('bossAlive', String(this.activeBoss?.controller.isAlive() ?? false));
+    setDs('godMode', String(this.godMode));
+    setDs('deathScreen', String(this.deathOverlay?.isVisible() ?? false));
+    setDs('victoryScreen', String(this.victoryOverlay?.isVisible() ?? false));
+    setDs('menuScreen', String(this.mainMenuOverlay?.isVisible() ?? false));
+    setDs('pauseScreen', String(this.pauseOverlay?.isVisible() ?? false));
+    setDs('bestStage', String(this.savedProgress.bestStage));
+    setDs('shadowsEnabled', String(this.settings.shadows));
+    setDs('bloomEnabled', String(this.settings.bloom));
+    setDs('screenShakeEnabled', String(this.settings.screenShake));
+    setDs('soundEnabled', String(this.settings.sound));
+    setDs('restartCount', String(this.restartCount));
     if (this.effects) {
       const stats = this.effects.getLastFrameStats();
-      this.container.dataset.drawCalls = String(stats.calls);
-      this.container.dataset.triangles = String(stats.triangles);
+      setDs('drawCalls', String(stats.calls));
+      setDs('triangles', String(stats.triangles));
     }
   }
 
@@ -4214,7 +4263,7 @@ export class GameScene {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.lastViewportWidth = width;
     this.lastViewportHeight = height;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

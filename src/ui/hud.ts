@@ -400,8 +400,20 @@ export class HudOverlay {
   }
 
   public update(state: HudState): void {
-    this.stageLabelEl.textContent = `Stage ${state.xp.stage} · ${state.mapName} · Lv ${state.xp.playerLevel}`;
-    this.waveLabelEl.textContent = formatWaveLabel(state.wave, state.stageGateHint);
+    const setText = (el: HTMLElement, next: string): void => {
+      if (el.textContent !== next) {
+        el.textContent = next;
+      }
+    };
+    const setWidth = (el: HTMLElement, pct: number): void => {
+      const next = `${pct.toFixed(1)}%`;
+      if (el.style.width !== next) {
+        el.style.width = next;
+      }
+    };
+
+    setText(this.stageLabelEl, `Stage ${state.xp.stage} · ${state.mapName} · Lv ${state.xp.playerLevel}`);
+    setText(this.waveLabelEl, formatWaveLabel(state.wave, state.stageGateHint));
 
     const mapKey = state.mapId ?? 'urban';
     if (mapKey !== this.lastMapId) {
@@ -410,9 +422,9 @@ export class HudOverlay {
     }
 
     const xpPct = Math.max(0, Math.min(100, state.xp.progressRatio * 100));
-    this.xpFillEl.style.width = `${xpPct.toFixed(1)}%`;
-    this.xpTextEl.textContent = `${Math.floor(state.xp.currentXp)} / ${Math.floor(state.xp.requiredXp)} XP`;
-    this.timedChestEl.textContent = formatClock(state.timedChestCountdownSeconds);
+    setWidth(this.xpFillEl, xpPct);
+    setText(this.xpTextEl, `${Math.floor(state.xp.currentXp)} / ${Math.floor(state.xp.requiredXp)} XP`);
+    setText(this.timedChestEl, formatClock(state.timedChestCountdownSeconds));
 
     if (state.boss) {
       this.bossBarEl.dataset.visible = 'true';
@@ -456,33 +468,47 @@ export class HudOverlay {
     const hp = Math.max(0, Math.ceil(state.hp));
     const maxHp = Math.max(1, Math.ceil(state.maxHp));
     const hpPct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
-    this.hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
-    this.hpTextEl.textContent = `${hp} / ${maxHp}`;
+    setWidth(this.hpFillEl, hpPct);
+    setText(this.hpTextEl, `${hp} / ${maxHp}`);
     if (hpPct >= this.hpGhostPct) {
       this.hpGhostPct = hpPct;
     } else {
       this.hpGhostPct += (hpPct - this.hpGhostPct) * 0.08;
     }
-    this.hpTrailEl.style.width = `${this.hpGhostPct.toFixed(1)}%`;
-    this.hpBarEl.dataset.state =
-      hpPct <= 30 ? 'critical' : hpPct <= 60 ? 'wounded' : 'healthy';
+    setWidth(this.hpTrailEl, this.hpGhostPct);
+    const nextHpState = hpPct <= 30 ? 'critical' : hpPct <= 60 ? 'wounded' : 'healthy';
+    if (this.hpBarEl.dataset.state !== nextHpState) {
+      this.hpBarEl.dataset.state = nextHpState;
+    }
 
     // Dash cooldown meter
     const dashPct = Math.max(0, Math.min(100, (state.dashCooldownProgress ?? 1) * 100));
-    this.dashFillEl.style.width = `${dashPct.toFixed(1)}%`;
-    this.dashMeterEl.dataset.ready = dashPct >= 99.5 ? 'true' : 'false';
+    setWidth(this.dashFillEl, dashPct);
+    const nextDashReady = dashPct >= 99.5 ? 'true' : 'false';
+    if (this.dashMeterEl.dataset.ready !== nextDashReady) {
+      this.dashMeterEl.dataset.ready = nextDashReady;
+    }
 
     // Pocket Medkit slot ([M])
     const kits = Math.max(0, Math.floor(state.medkitCharges ?? 0));
-    this.medkitCountEl.textContent = `×${kits}`;
-    this.medkitSlotEl.dataset.ready = kits > 0 ? 'true' : 'false';
-    this.medkitSlotEl.dataset.urgent = kits > 0 && hpPct <= 40 ? 'true' : 'false';
+    setText(this.medkitCountEl, `×${kits}`);
+    const nextKitReady = kits > 0 ? 'true' : 'false';
+    const nextKitUrgent = kits > 0 && hpPct <= 40 ? 'true' : 'false';
+    if (this.medkitSlotEl.dataset.ready !== nextKitReady) {
+      this.medkitSlotEl.dataset.ready = nextKitReady;
+    }
+    if (this.medkitSlotEl.dataset.urgent !== nextKitUrgent) {
+      this.medkitSlotEl.dataset.urgent = nextKitUrgent;
+    }
 
     // Gold & active weapon
-    this.goldValueEl.textContent = `${Math.max(0, Math.floor(state.gold))}`;
-    this.weaponValueEl.textContent = state.weaponName;
-    this.ammoValueEl.textContent = state.ammoLabel;
-    this.ammoValueEl.dataset.low = String(state.ammoLow);
+    setText(this.goldValueEl, `${Math.max(0, Math.floor(state.gold))}`);
+    setText(this.weaponValueEl, state.weaponName);
+    setText(this.ammoValueEl, state.ammoLabel);
+    const nextAmmoLow = String(state.ammoLow);
+    if (this.ammoValueEl.dataset.low !== nextAmmoLow) {
+      this.ammoValueEl.dataset.low = nextAmmoLow;
+    }
 
     const wId = state.activeWeaponId ?? 'fists';
     if (wId !== this.lastWeaponId) {

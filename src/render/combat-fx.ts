@@ -13,7 +13,7 @@ interface ParticleSlot {
   active: boolean;
 }
 
-const MAX_PARTICLES = 180;
+const MAX_PARTICLES = 64;
 
 export class HitParticlePool {
   public readonly group = new THREE.Group();
@@ -23,8 +23,8 @@ export class HitParticlePool {
 
   public constructor() {
     this.group.name = 'hit-particles';
-    // Glowing faceted HDR sparks trigger subtle emissive bloom on combat impacts
-    this.geometry = new THREE.OctahedronGeometry(0.13, 1);
+    // Lightweight glowing faceted HDR sparks (8 tris vs 32) trigger subtle bloom with minimal overdraw
+    this.geometry = new THREE.OctahedronGeometry(0.11, 0);
 
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       const material = new THREE.MeshBasicMaterial({ color: 0xffd27d, toneMapped: false });
@@ -45,7 +45,7 @@ export class HitParticlePool {
     }
   }
 
-  public burst(origin: Vec3, colorHex: number, count = 12, scale = 1): void {
+  public burst(origin: Vec3, colorHex: number, count = 6, scale = 1): void {
     for (let i = 0; i < count; i += 1) {
       const slot = this.slots[this.cursor];
       this.cursor = (this.cursor + 1) % this.slots.length;
