@@ -1,6 +1,7 @@
 import type { ItemRarity, MapId } from '../data';
 import type { WaveStatusSnapshot } from '../systems/waves';
 import type { XpSnapshot } from '../systems/xp';
+import { createFiligreeDivider } from './filigree';
 import { createSvgIcon, getItemIconId, getMapIconId, getWeaponIconId } from './icons';
 
 export interface HudItemEntry {
@@ -39,6 +40,7 @@ export interface HudState {
 export type BannerTone = 'stage' | 'item' | 'boss' | 'weapon' | 'debug';
 
 const BANNER_DURATION_SECONDS = 2.6;
+const LEVEL_UP_DURATION_SECONDS = 2.8;
 const WEAPON_SLOT_ORDER = [
   'fists',
   'melee',
@@ -97,6 +99,10 @@ export class HudOverlay {
   private readonly bannerEl: HTMLDivElement;
   private readonly bannerIconWrap: HTMLSpanElement;
   private readonly bannerTextEl: HTMLSpanElement;
+  private readonly levelUpEl: HTMLDivElement;
+  private readonly levelUpKickerEl: HTMLDivElement;
+  private readonly levelUpTitleEl: HTMLDivElement;
+  private readonly levelUpDetailEl: HTMLDivElement;
   private readonly interactEl: HTMLDivElement;
   private readonly interactLabelEl: HTMLSpanElement;
 
@@ -126,6 +132,7 @@ export class HudOverlay {
   private hpGhostPct = 100;
   private bossGhostPct = 100;
   private bannerRemaining = 0;
+  private levelUpRemaining = 0;
 
   public constructor(container: HTMLElement) {
     // Top-center stage crest, wave status & segmented XP bar
@@ -231,6 +238,40 @@ export class HudOverlay {
     this.bannerIconWrap.append(createSvgIcon('spark', 'ui-icon'));
     this.bannerTextEl = document.createElement('span');
     this.bannerEl.append(this.bannerIconWrap, this.bannerTextEl);
+
+    // Non-blocking centered scenic LEVEL UP celebration overlay
+    this.levelUpEl = document.createElement('div');
+    this.levelUpEl.id = 'hud-levelup-banner';
+    this.levelUpEl.className = 'hud-levelup-banner';
+    this.levelUpEl.dataset.visible = 'false';
+    this.levelUpEl.setAttribute('role', 'status');
+    this.levelUpEl.setAttribute('aria-live', 'polite');
+
+    const levelUpStage = document.createElement('div');
+    levelUpStage.className = 'hud-levelup-stage';
+    this.levelUpKickerEl = document.createElement('div');
+    this.levelUpKickerEl.id = 'hud-levelup-kicker';
+    this.levelUpKickerEl.className = 'hud-levelup-kicker';
+    this.levelUpKickerEl.textContent = 'STAGE 1 CLEARED';
+
+    this.levelUpTitleEl = document.createElement('div');
+    this.levelUpTitleEl.id = 'hud-levelup-title';
+    this.levelUpTitleEl.className = 'hud-levelup-title';
+    this.levelUpTitleEl.textContent = 'LEVEL UP';
+
+    this.levelUpDetailEl = document.createElement('div');
+    this.levelUpDetailEl.id = 'hud-levelup-detail';
+    this.levelUpDetailEl.className = 'hud-levelup-detail';
+    this.levelUpDetailEl.textContent = 'LEVEL 2 · +1 MEDKIT';
+
+    levelUpStage.append(
+      createFiligreeDivider('top', 'gold'),
+      this.levelUpKickerEl,
+      this.levelUpTitleEl,
+      this.levelUpDetailEl,
+      createFiligreeDivider('bottom', 'gold'),
+    );
+    this.levelUpEl.append(levelUpStage);
 
     // Tactile chest interact prompt
     this.interactEl = document.createElement('div');
@@ -392,6 +433,7 @@ export class HudOverlay {
       this.stagePanel,
       this.bossBarEl,
       this.bannerEl,
+      this.levelUpEl,
       this.interactEl,
       this.vitalsPanel,
       this.itemsStripEl,
@@ -557,7 +599,19 @@ export class HudOverlay {
   }
 
   public showStageBanner(clearedStage: number, newLevel: number): void {
-    this.showBanner(`Stage ${clearedStage} Cleared · Level ${newLevel}`, 'stage');
+    this.showLevelUpBanner(clearedStage, newLevel, '+1 MEDKIT');
+  }
+
+  public showLevelUpBanner(clearedStage: number, newLevel: number, bonusSubtitle?: string): void {
+    this.levelUpKickerEl.textContent = `STAGE ${clearedStage} CLEARED`;
+    this.levelUpTitleEl.textContent = 'LEVEL UP';
+    this.levelUpDetailEl.textContent = bonusSubtitle
+      ? `LEVEL ${newLevel} · ${bonusSubtitle}`
+      : `LEVEL ${newLevel}`;
+    this.levelUpEl.dataset.visible = 'false';
+    void this.levelUpEl.offsetWidth;
+    this.levelUpEl.dataset.visible = 'true';
+    this.levelUpRemaining = LEVEL_UP_DURATION_SECONDS;
   }
 
   public showBanner(text: string, tone: BannerTone = 'stage'): void {
@@ -579,24 +633,33 @@ export class HudOverlay {
   }
 
   public tick(dt: number): void {
-    if (this.bannerRemaining <= 0) {
-      return;
+    const safeDt = Math.max(0, dt);
+    if (this.bannerRemaining > 0) {
+      this.bannerRemaining = Math.max(0, this.bannerRemaining - safeDt);
+      if (this.bannerRemaining <= 0) {
+        this.bannerEl.dataset.visible = 'false';
+      }
     }
-    this.bannerRemaining = Math.max(0, this.bannerRemaining - Math.max(0, dt));
-    if (this.bannerRemaining <= 0) {
-      this.bannerEl.dataset.visible = 'false';
+    if (this.levelUpRemaining > 0) {
+      this.levelUpRemaining = Math.max(0, this.levelUpRemaining - safeDt);
+      if (this.levelUpRemaining <= 0) {
+        this.levelUpEl.dataset.visible = 'false';
+      }
     }
   }
 
   public clearBanner(): void {
     this.bannerRemaining = 0;
     this.bannerEl.dataset.visible = 'false';
+    this.levelUpRemaining = 0;
+    this.levelUpEl.dataset.visible = 'false';
   }
 
   public dispose(): void {
     this.stagePanel.remove();
     this.bossBarEl.remove();
     this.bannerEl.remove();
+    this.levelUpEl.remove();
     this.interactEl.remove();
     this.vitalsPanel.remove();
     this.itemsStripEl.remove();

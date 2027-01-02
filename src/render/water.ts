@@ -81,10 +81,10 @@ const PLANAR_WATER_SHADER = {
       vec2 grad = vec2(w1 + w3 * 0.45, w2 - w3 * 0.45) * rippleAtten;
       vec3 N = normalize(vec3(grad.x * 0.06, 1.0, grad.y * 0.06));
 
-      // Projectively fetch distorted planar reflection texture
+      // Projectively fetch distorted planar reflection texture (clamped below HDR bloom threshold)
       vec4 projUv = vUvProj;
       projUv.xy += grad * uDistortion * projUv.w;
-      vec3 refl = texture2DProj(tDiffuse, projUv).rgb * color;
+      vec3 refl = min(texture2DProj(tDiffuse, projUv).rgb, vec3(0.95)) * color;
 
       // Schlick Fresnel blend between deep tinted water & mirror-like golden-hour sky reflection
       vec3 V = normalize(cameraPosition - vWorldPos);
@@ -99,11 +99,12 @@ const PLANAR_WATER_SHADER = {
         finalColor = mix(finalColor, vec3(0.92, 0.97, 1.0), crack * uFrostiness * 0.65);
       }
 
-      // Sparkling golden-hour sun specular reflection path across water ripples
+      // Restrained golden-hour sun specular sheen across water ripples (never blows out into bloom)
       vec3 L = normalize(uSunDir);
       vec3 H = normalize(L + V);
-      float spec = pow(max(dot(N, H), 0.0), mix(96.0, 28.0, uFrostiness));
-      finalColor += uSunColor * spec * (1.25 - uFrostiness * 0.5);
+      float spec = pow(max(dot(N, H), 0.0), mix(140.0, 36.0, uFrostiness));
+      finalColor += uSunColor * spec * (0.35 - uFrostiness * 0.14);
+      finalColor = min(finalColor, vec3(0.98));
 
       // Match scene exponential distance fog cleanly
       float dist = length(cameraPosition - vWorldPos);

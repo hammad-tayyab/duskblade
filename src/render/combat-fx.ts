@@ -323,6 +323,7 @@ export class PunchArcEffect {
   private readonly innerGeometry: THREE.BufferGeometry;
   private readonly material: THREE.MeshBasicMaterial;
   private readonly innerMaterial: THREE.MeshBasicMaterial;
+  private readonly isFullCircle: boolean;
   private age = 0;
   private readonly life = 0.2;
   private targetScale = 1;
@@ -330,9 +331,12 @@ export class PunchArcEffect {
   private baseYaw = 0;
   private active = false;
 
-  public constructor(arcDeg = 155) {
-    const halfArcRad = ((arcDeg / 2) * Math.PI) / 180;
-    this.geometry = new THREE.RingGeometry(0.56, 1.0, 22, 1, -halfArcRad, halfArcRad * 2);
+  public constructor(arcDeg = 360) {
+    this.isFullCircle = arcDeg >= 360;
+    const halfArcRad = ((Math.min(arcDeg, 360) / 2) * Math.PI) / 180;
+    this.geometry = this.isFullCircle
+      ? new THREE.RingGeometry(0.62, 1.0, 32, 1, 0, Math.PI * 2)
+      : new THREE.RingGeometry(0.56, 1.0, 22, 1, -halfArcRad, halfArcRad * 2);
     // Align ring center arc to point along local +Z when rotated flat onto XZ plane
     this.geometry.rotateX(-Math.PI / 2);
     this.geometry.rotateY(-Math.PI / 2);
@@ -349,7 +353,9 @@ export class PunchArcEffect {
     this.mesh.visible = false;
 
     // Hot white-gold leading edge crescent inside the outer slash arc
-    this.innerGeometry = new THREE.RingGeometry(0.84, 1.03, 22, 1, -halfArcRad * 0.85, halfArcRad * 1.7);
+    this.innerGeometry = this.isFullCircle
+      ? new THREE.RingGeometry(0.84, 1.03, 28, 1, -Math.PI * 0.7, Math.PI * 1.4)
+      : new THREE.RingGeometry(0.84, 1.03, 22, 1, -halfArcRad * 0.85, halfArcRad * 1.7);
     this.innerGeometry.rotateX(-Math.PI / 2);
     this.innerGeometry.rotateY(-Math.PI / 2);
     this.innerMaterial = new THREE.MeshBasicMaterial({
@@ -378,8 +384,13 @@ export class PunchArcEffect {
     this.sweepDir = hand === 'left' ? 1 : -1;
     this.baseYaw = Math.atan2(dirX, dirZ);
     this.material.color.setHex(colorHex);
-    this.mesh.position.set(origin.x + dirX * 0.25, origin.y + 1.06, origin.z + dirZ * 0.25);
-    this.mesh.rotation.set(0, this.baseYaw - this.sweepDir * 0.35, this.sweepDir * 0.14);
+    if (this.isFullCircle) {
+      this.mesh.position.set(origin.x, origin.y + 1.04, origin.z);
+      this.mesh.rotation.set(0, this.baseYaw - this.sweepDir * 0.8, this.sweepDir * 0.08);
+    } else {
+      this.mesh.position.set(origin.x + dirX * 0.25, origin.y + 1.06, origin.z + dirZ * 0.25);
+      this.mesh.rotation.set(0, this.baseYaw - this.sweepDir * 0.35, this.sweepDir * 0.14);
+    }
     this.mesh.scale.setScalar(this.targetScale * 0.55);
     this.material.opacity = 0.72;
     this.innerMaterial.opacity = 0.92;
@@ -399,8 +410,10 @@ export class PunchArcEffect {
     const t = this.age / this.life;
     const easeOut = 1 - (1 - t) * (1 - t);
     this.mesh.scale.setScalar(this.targetScale * (0.55 + easeOut * 0.5));
-    // Dynamic rotational cleave sweep across the strike arc
-    this.mesh.rotation.y = this.baseYaw + this.sweepDir * (-0.35 + easeOut * 0.7);
+    // Dynamic rotational cleave sweep across the strike arc (or full 360° whirlwind sweep)
+    this.mesh.rotation.y = this.isFullCircle
+      ? this.baseYaw + this.sweepDir * (-0.8 + easeOut * Math.PI * 1.6)
+      : this.baseYaw + this.sweepDir * (-0.35 + easeOut * 0.7);
     this.material.opacity = 0.72 * (1 - t);
     this.innerMaterial.opacity = 0.92 * Math.max(0, 1 - t * 1.25);
   }

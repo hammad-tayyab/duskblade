@@ -1845,42 +1845,7 @@ export class GameScene {
       }),
     );
 
-    // Single hero planar reflection puddle on the golden-hour boulevard (256px, half-rate throttled)
-    const boulevardPuddleGeo = this.trackGeometry(new THREE.CircleGeometry(3.4, 32));
-    const boulevardPuddle = createPlanarReflectionSurface({
-      geometry: boulevardPuddleGeo,
-      colorHex: 0xc2d8e8,
-      waterTintHex: 0x26323e,
-      mood: 'urban',
-      distortionScale: 0.008,
-      fresnelPower: 2.3,
-      textureSize: 256,
-      maxDistance: 46,
-      name: 'urban-boulevard-reflector',
-    });
-    boulevardPuddle.mesh.position.set(0, 0.036, -8.5);
-    boulevardPuddle.setEnabled(this.graphicsSettings.planarReflections);
-    scene.add(boulevardPuddle.mesh);
-    this.urbanReflectors.push(boulevardPuddle);
-
-    // Distant SE plaza pool uses free Golden-Hour HDRI environment gloss (saves an entire extra scene pass)
-    const plazaPoolGeo = this.trackGeometry(new THREE.CircleGeometry(4.2, 32));
-    plazaPoolGeo.rotateX(-Math.PI / 2);
-    const plazaPoolMesh = new THREE.Mesh(
-      plazaPoolGeo,
-      this.trackMaterial(
-        new THREE.MeshStandardMaterial({
-          color: 0x2c5c75,
-          metalness: 0.25,
-          roughness: 0.08,
-          envMapIntensity: 2.2,
-        }),
-      ),
-    );
-    plazaPoolMesh.position.set(24.5, 0.04, 24.5);
-    plazaPoolMesh.receiveShadow = true;
-    plazaPoolMesh.name = 'urban-plaza-pool';
-    scene.add(plazaPoolMesh);
+    // Curb material shared across sidewalks and courtyard fountain rim
     const curbMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x9b9080,
@@ -1889,6 +1854,32 @@ export class GameScene {
         flatShading: true,
       }),
     );
+
+    // Single hero planar reflection pool tucked in the SE plaza courtyard off the main street
+    const plazaPoolGeo = this.trackGeometry(new THREE.CircleGeometry(4.2, 32));
+    const plazaPool = createPlanarReflectionSurface({
+      geometry: plazaPoolGeo,
+      colorHex: 0xbdd8ec,
+      waterTintHex: 0x1e4054,
+      mood: 'urban',
+      distortionScale: 0.01,
+      fresnelPower: 2.5,
+      textureSize: 256,
+      maxDistance: 46,
+      name: 'urban-plaza-reflector',
+    });
+    plazaPool.mesh.position.set(24.5, 0.04, 24.5);
+    plazaPool.setEnabled(this.graphicsSettings.planarReflections);
+    scene.add(plazaPool.mesh);
+    this.urbanReflectors.push(plazaPool);
+
+    const plazaRimGeo = this.trackGeometry(new THREE.RingGeometry(4.15, 4.65, 32));
+    plazaRimGeo.rotateX(-Math.PI / 2);
+    const plazaRimMesh = new THREE.Mesh(plazaRimGeo, curbMat);
+    plazaRimMesh.position.set(24.5, 0.05, 24.5);
+    plazaRimMesh.receiveShadow = true;
+    plazaRimMesh.name = 'urban-plaza-rim';
+    scene.add(plazaRimMesh);
     const paintMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0xb5aa98,
@@ -3672,7 +3663,7 @@ export class GameScene {
             }
           } else {
             const range = activeWeapon.range ?? 3.8;
-            const arcDeg = activeWeapon.arcDeg ?? 135;
+            const arcDeg = activeWeapon.arcDeg ?? 360;
             const kbStrength = activeWeapon.knockback ?? 6.5;
             const slashColorMap: Record<string, number> = {
               fists: 0xffe4a8,

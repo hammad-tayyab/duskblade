@@ -141,6 +141,9 @@ describe('Next-level visual, audio & graphics settings upgrades', () => {
       maxDistance: 40,
     });
     expect(typeof surf.mesh.onBeforeRender).toBe('function');
+    const frag = (surf.mesh.material as THREE.ShaderMaterial).fragmentShader;
+    expect(frag).toContain('min(texture2DProj(tDiffuse, projUv).rgb, vec3(0.95))');
+    expect(frag).toContain('min(finalColor, vec3(0.98))');
     surf.dispose();
     geo.dispose();
   });

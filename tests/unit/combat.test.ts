@@ -75,6 +75,37 @@ describe('Combat rules (pure unit tests)', () => {
     expect(isTargetInMeleeArc(origin, forwardNorth, { x: 0, y: 0, z: 0.4 }, 0.4, 2.4, 110)).toBe(true);
   });
 
+  it('hits targets in all 360° directions regardless of facing when arcDeg >= 360 and sets melee weapons to 360°', () => {
+    const origin = { x: 0, y: 0, z: 0 };
+    const forwardNorth = { x: 0, z: -1 };
+    const directions = [
+      { x: 0, z: -2.5 }, // front
+      { x: 0, z: 2.5 }, // behind
+      { x: -2.5, z: 0 }, // left
+      { x: 2.5, z: 0 }, // right
+      { x: 1.8, z: 1.8 }, // back-right diagonal
+      { x: -1.8, z: 1.8 }, // back-left diagonal
+      { x: 1.8, z: -1.8 }, // front-right diagonal
+      { x: -1.8, z: -1.8 }, // front-left diagonal
+    ];
+
+    for (const d of directions) {
+      expect(isTargetInMeleeArc(origin, forwardNorth, { x: d.x, y: 0, z: d.z }, 0.4, 3.0, 360)).toBe(
+        true,
+      );
+    }
+    // Still rejects out-of-range targets behind the player
+    expect(isTargetInMeleeArc(origin, forwardNorth, { x: 0, y: 0, z: 5.0 }, 0.4, 3.0, 360)).toBe(
+      false,
+    );
+
+    const meleeWeapons = loadGameData().weapons.weapons.filter((w) => w.fireMode === 'melee');
+    expect(meleeWeapons.length).toBeGreaterThanOrEqual(7);
+    for (const weapon of meleeWeapons) {
+      expect(weapon.arcDeg).toBe(360);
+    }
+  });
+
   it('throws on negative or non-finite damage values', () => {
     const hp = createHealth(50);
     expect(() => applyDamage(hp, -5)).toThrow();

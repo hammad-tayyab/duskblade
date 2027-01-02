@@ -189,6 +189,7 @@ body,
 #app[data-death-screen='true'] .hud-vitals-panel,
 #app[data-death-screen='true'] .hud-combo-badge,
 #app[data-death-screen='true'] .hud-stage-banner,
+#app[data-death-screen='true'] .hud-levelup-banner,
 #app[data-death-screen='true'] .hud-pause-btn,
 #app[data-victory-screen='true'] .crosshair,
 #app[data-victory-screen='true'] .lock-hint,
@@ -199,6 +200,7 @@ body,
 #app[data-victory-screen='true'] .hud-vitals-panel,
 #app[data-victory-screen='true'] .hud-combo-badge,
 #app[data-victory-screen='true'] .hud-stage-banner,
+#app[data-victory-screen='true'] .hud-levelup-banner,
 #app[data-victory-screen='true'] .hud-pause-btn,
 #app[data-menu-screen='true'] .crosshair,
 #app[data-menu-screen='true'] .lock-hint,
@@ -209,6 +211,7 @@ body,
 #app[data-menu-screen='true'] .hud-vitals-panel,
 #app[data-menu-screen='true'] .hud-combo-badge,
 #app[data-menu-screen='true'] .hud-stage-banner,
+#app[data-menu-screen='true'] .hud-levelup-banner,
 #app[data-menu-screen='true'] .hud-pause-btn,
 #app[data-settings-from-menu='true'] .crosshair,
 #app[data-settings-from-menu='true'] .lock-hint,
@@ -219,6 +222,7 @@ body,
 #app[data-settings-from-menu='true'] .hud-vitals-panel,
 #app[data-settings-from-menu='true'] .hud-combo-badge,
 #app[data-settings-from-menu='true'] .hud-stage-banner,
+#app[data-settings-from-menu='true'] .hud-levelup-banner,
 #app[data-settings-from-menu='true'] .hud-pause-btn,
 #app[data-pause-screen='true'] .hud-stage-panel,
 #app[data-pause-screen='true'] .hud-boss-bar,
@@ -226,7 +230,8 @@ body,
 #app[data-pause-screen='true'] .hud-items-strip,
 #app[data-pause-screen='true'] .hud-vitals-panel,
 #app[data-pause-screen='true'] .hud-combo-badge,
-#app[data-pause-screen='true'] .hud-stage-banner {
+#app[data-pause-screen='true'] .hud-stage-banner,
+#app[data-pause-screen='true'] .hud-levelup-banner {
   display: none !important;
   opacity: 0;
   pointer-events: none;
@@ -1107,6 +1112,81 @@ body,
 .hud-stage-banner[data-tone='debug'] {
   border-color: rgba(223, 140, 255, 0.52);
   color: #ebd0ff;
+}
+
+/* Centered Scenic LEVEL UP Celebration */
+.hud-levelup-banner {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-bottom: 8vh;
+  pointer-events: none;
+  z-index: 36;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.hud-levelup-banner[data-visible='true'] {
+  opacity: 1;
+}
+
+.hud-levelup-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 56px;
+  text-align: center;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(16, 12, 10, 0.72) 0%,
+    rgba(16, 12, 10, 0.34) 48%,
+    rgba(16, 12, 10, 0) 76%
+  );
+  transform: scale(0.92);
+  transition: transform 280ms var(--ease-snappy);
+}
+
+.hud-levelup-banner[data-visible='true'] .hud-levelup-stage {
+  transform: scale(1);
+}
+
+.hud-levelup-stage .menu-filigree {
+  width: min(320px, 76vw);
+  color: rgba(238, 198, 128, 0.85);
+}
+
+.hud-levelup-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: #f3dfb8;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.78);
+}
+
+.hud-levelup-title {
+  font-family: var(--font-display);
+  font-size: clamp(38px, 5.4vw, 64px);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: 0.16em;
+  background: linear-gradient(180deg, #fffaf0 0%, #f5dfb8 56%, #d9a15a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.72)) drop-shadow(0 0 26px rgba(255, 196, 118, 0.32));
+  user-select: none;
+}
+
+.hud-levelup-detail {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #ffdfa0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.82);
 }
 
 /* Interact Chest Prompt */
@@ -2918,6 +2998,8 @@ body,
   .hud-boss-trail,
   .hud-interact-prompt,
   .hud-stage-banner,
+  .hud-levelup-banner,
+  .hud-levelup-stage,
   .hud-vitals-panel,
   .player-hp-fill,
   .player-hp-trail,

@@ -13,7 +13,7 @@
       "healDropMultiplier": 1,
       "damage": 25,
       "range": 3.8,
-      "arcDeg": 135,
+      "arcDeg": 360,
       "cooldownSeconds": 0.32,
       "knockback": 6.5
     },
@@ -28,7 +28,7 @@
       "healDropMultiplier": 1,
       "damage": 42,
       "range": 4.5,
-      "arcDeg": 155,
+      "arcDeg": 360,
       "cooldownSeconds": 0.35,
       "knockback": 8.5
     },
@@ -64,7 +64,7 @@
       "healDropMultiplier": 1,
       "damage": 48,
       "range": 4.95,
-      "arcDeg": 165,
+      "arcDeg": 360,
       "cooldownSeconds": 0.35,
       "knockback": 9.2
     },
@@ -79,7 +79,7 @@
       "healDropMultiplier": 1,
       "damage": 55,
       "range": 5.45,
-      "arcDeg": 175,
+      "arcDeg": 360,
       "cooldownSeconds": 0.34,
       "knockback": 10.0
     },
@@ -94,7 +94,7 @@
       "healDropMultiplier": 1,
       "damage": 64,
       "range": 6.0,
-      "arcDeg": 185,
+      "arcDeg": 360,
       "cooldownSeconds": 0.34,
       "knockback": 10.8
     },
@@ -109,7 +109,7 @@
       "healDropMultiplier": 1,
       "damage": 74,
       "range": 6.6,
-      "arcDeg": 195,
+      "arcDeg": 360,
       "cooldownSeconds": 0.33,
       "knockback": 11.6
     },
@@ -124,7 +124,7 @@
       "healDropMultiplier": 1,
       "damage": 85,
       "range": 7.25,
-      "arcDeg": 210,
+      "arcDeg": 360,
       "cooldownSeconds": 0.32,
       "knockback": 12.5
     }

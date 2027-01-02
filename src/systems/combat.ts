@@ -161,6 +161,9 @@ export function isTargetInMeleeArc(
   if (dist > range + targetRadius) {
     return false;
   }
+  if (arcDeg >= 360) {
+    return true;
+  }
   if (dist < 0.75) {
     return true;
   }
